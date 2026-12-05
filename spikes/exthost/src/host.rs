@@ -13,7 +13,7 @@ use tokio::process::{Child, Command};
 const IDLE: Duration = Duration::from_secs(60);
 const READY: u8 = 2;
 const INITIALIZED: u8 = 1;
-pub const TERMINATE: u8 = 3;
+const TERMINATE: u8 = 3;
 
 pub struct HostConfig {
     pub node: PathBuf,
@@ -44,6 +44,10 @@ fn capture(r: impl tokio::io::AsyncRead + Unpin + Send + 'static, tag: &'static 
 }
 
 impl Host {
+    pub fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+
     pub async fn start(cfg: HostConfig) -> Result<Host> {
         let t0 = std::time::Instant::now();
         let pipe_name = format!(r"\\.\pipe\edoctsur-exthost-{}", std::process::id());
@@ -70,8 +74,8 @@ impl Host {
         let mut host = Host { pipe, child, decoder: Decoder::default(), queue: VecDeque::new(), next_out_id: 0, last_in_id: 0, output };
         tokio::select! {
             r = host.pipe.connect() => r.context("accept ext host connection")?,
-            e = failure(&mut host.child, &host.output, "ext host exited before connecting") => return Err(e),
-            _ = tokio::time::sleep(IDLE) => return Err(failure(&mut host.child, &host.output, "timed out waiting for the ext host to connect").await),
+            s = host.child.wait() => return Err(failure(s.ok().and_then(|s| s.code()), &host.output, "ext host exited before connecting").await),
+            _ = tokio::time::sleep(IDLE) => return Err(failure(None, &host.output, "timed out waiting for the ext host to connect").await),
         }
 
         let ready = host.recv().await?;
@@ -89,6 +93,17 @@ impl Host {
         self.next_out_id += 1;
         let f = Frame { kind: FrameKind::Regular, id: self.next_out_id, ack: self.last_in_id, data: payload };
         self.pipe.write_all(&encode(&f)).await.context("write to ext host")
+    }
+
+    /// Asks the ext host to exit.
+    pub async fn terminate(&mut self) -> Result<()> {
+        self.send(vec![TERMINATE]).await
+    }
+
+    /// The pipe closed: give the child a moment to exit so its code can be reported.
+    async fn exit_failure(&mut self, what: &str) -> anyhow::Error {
+        let code = tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await.ok().and_then(|s| s.ok()).and_then(|s| s.code());
+        failure(code, &self.output, what).await
     }
 
     /// Next Regular payload. Acks it; ignores keep-alives, acks and resume frames.
@@ -111,23 +126,20 @@ impl Host {
             tokio::select! {
                 n = self.pipe.read(&mut buf) => {
                     let n = n.context("read from ext host")?;
-                    if n == 0 { return Err(failure(&mut self.child, &self.output, "ext host closed the pipe").await); }
+                    if n == 0 { return Err(self.exit_failure("ext host closed the pipe").await); }
                     self.queue.extend(self.decoder.push(&buf[..n])?);
                 }
-                e = failure(&mut self.child, &self.output, "ext host exited") => return Err(e),
-                _ = tokio::time::sleep_until(deadline) => return Err(failure(&mut self.child, &self.output, "nothing received for 60 s").await),
+                s = self.child.wait() => return Err(failure(s.ok().and_then(|s| s.code()), &self.output, "ext host exited").await),
+                _ = tokio::time::sleep_until(deadline) => return Err(failure(None, &self.output, "nothing received for 60 s").await),
             }
         }
     }
 }
 
-/// Waits for the child to exit (short grace) and builds an error with exit code and last output lines.
-async fn failure(child: &mut Child, output: &Mutex<VecDeque<String>>, what: &str) -> anyhow::Error {
-    let code = match tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
-        Ok(Ok(s)) => format!("exit code {:?} (55 = version mismatch, 81 = unexpected error)", s.code()),
-        _ => "still running".to_string(),
-    };
+/// Error with the exit code (if the process ended) and the last output lines.
+async fn failure(code: Option<i32>, output: &Mutex<VecDeque<String>>, what: &str) -> anyhow::Error {
     tokio::time::sleep(Duration::from_millis(200)).await; // let the capture tasks drain
     let tail = output.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
+    let code = code.map_or("no exit code".to_string(), |c| format!("exit code {c} (55 = version mismatch, 81 = unexpected error)"));
     anyhow!("{what}: {code}\n--- last output ---\n{tail}")
 }

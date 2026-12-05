@@ -10,7 +10,7 @@ URL=$(printf '%s' "$META" | node -e 'let s="";process.stdin.on("data",d=>s+=d).o
 VSIX=".cache/vsix/$NS.$NAME.vsix"
 curl -fsSL -o "$VSIX" "$URL"
 TMP=$(mktemp -d -p .cache)
-unzip -q "$VSIX" 'extension/*' -d "$TMP"
+unzip -q "$VSIX" -d "$TMP"
 rm -rf "$DEST"
 mkdir -p "$(dirname "$DEST")"
 mv "$TMP/extension" "$DEST"

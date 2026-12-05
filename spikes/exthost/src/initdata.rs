@@ -1,10 +1,32 @@
 //! Builds the IExtensionHostInitData JSON the renderer sends after the Ready message.
 use crate::uri::file_uri;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::Path;
 
-pub fn build(_ext_dir: &Path, storage_root: &Path, logs: &Path) -> Result<Value> {
+/// Reads the extension's package.json and wraps it as an IExtensionDescription.
+fn describe(ext_dir: &Path) -> Result<(String, Value, Vec<Value>)> {
+    let text = std::fs::read_to_string(ext_dir.join("package.json")).context("read extension package.json")?;
+    let mut desc: Value = serde_json::from_str(&text)?;
+    let field = |k: &str| desc[k].as_str().map(str::to_owned);
+    let id = format!(
+        "{}.{}",
+        field("publisher").context("package.json has no publisher")?,
+        field("name").context("package.json has no name")?
+    );
+    let events = desc["activationEvents"].as_array().cloned().unwrap_or_default();
+    desc["identifier"] = json!({ "value": id, "_lower": id.to_lowercase() });
+    desc["extensionLocation"] = file_uri(ext_dir);
+    desc["isBuiltin"] = json!(false);
+    desc["isUserBuiltin"] = json!(false);
+    desc["isUnderDevelopment"] = json!(false);
+    desc["targetPlatform"] = json!("undefined");
+    desc["preRelease"] = json!(false);
+    Ok((id, desc, events))
+}
+
+pub fn build(ext_dir: &Path, storage_root: &Path, logs: &Path) -> Result<Value> {
+    let (id, desc, events) = describe(ext_dir)?;
     Ok(json!({
         "version": "1.143.1",
         "parentPid": std::process::id(),
@@ -32,9 +54,9 @@ pub fn build(_ext_dir: &Path, storage_root: &Path, logs: &Path) -> Result<Value>
         },
         "extensions": {
             "versionId": 1,
-            "allExtensions": [],
-            "activationEvents": {},
-            "myExtensions": [],
+            "allExtensions": [desc],
+            "activationEvents": { id.clone(): events },
+            "myExtensions": [{ "value": id, "_lower": id.to_lowercase() }],
         },
     }))
 }
