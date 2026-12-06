@@ -66,6 +66,7 @@ impl EntityInputHandler for EditorView {
     }
 
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        self.mark_input();
         let composing = self.marked.is_some();
         if self.state.selections().len() > 1 && (range.is_some() || composing) && let Some(prev) = self.replace_prev(&range) {
             self.compose(text, prev);

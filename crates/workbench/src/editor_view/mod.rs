@@ -84,6 +84,14 @@ pub struct EditorView {
     focused: bool,
     font: EditorFont,
     lang: ViewLanguage,
+    /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
+    input_at: Option<Instant>,
+}
+
+/// `EDOCTSUR_TRACE_LATENCY=1` logs input-handler-to-end-of-paint CPU time for each edit.
+fn trace_latency() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("EDOCTSUR_TRACE_LATENCY").is_some())
 }
 
 impl EditorView {
@@ -116,6 +124,7 @@ impl EditorView {
             slider_hover: false,
             focused: false,
             lang,
+            input_at: None,
         }
     }
 
@@ -178,6 +187,7 @@ impl EditorView {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = command_for(&keystroke_name(&ev.keystroke)) else { return };
+        self.mark_input();
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);
         } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
@@ -188,6 +198,12 @@ impl EditorView {
             return;
         }
         cx.stop_propagation();
+    }
+
+    pub(crate) fn mark_input(&mut self) {
+        if trace_latency() {
+            self.input_at.get_or_insert_with(Instant::now);
+        }
     }
 
     pub(crate) fn max_scroll(&self) -> f32 {

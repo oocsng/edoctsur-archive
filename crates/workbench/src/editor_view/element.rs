@@ -227,6 +227,9 @@ impl EditorView {
         }
 
         self.listen_mouse(b, window, cx);
+        if let Some(t) = self.input_at.take() {
+            eprintln!("edoctsur: input to end of paint {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     /// The IME composition on every cursor's line (UTF-16 columns): all cursors compose the same text.

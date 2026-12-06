@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::sync::{Arc, OnceLock};
 
 use common::{ALL_FIXTURES, FlatToken, env, tokenize_fixture};
-use edoctsur_syntax::{FontStyle, TokenTheme};
+use edoctsur_syntax::{FontStyle, TokenCache, TokenTheme};
 use edoctsur_theme::{Rgba, Theme};
 use serde_json::Value;
 
@@ -307,4 +307,26 @@ fn empty_scope_rule_acts_as_default_and_unknown_font_style_does_not_panic() {
     let kw_reset = theme.style(&scopes(&["source.plain", "keyword.reset"]));
     assert_eq!(kw_reset.foreground, rgb(0xab, 0xcd, 0xef));
     assert_eq!(kw_reset.font_style, FontStyle::NONE);
+}
+
+/// Release-only timing: `cargo test --release -p edoctsur-syntax --test token_colors -- --ignored --nocapture`.
+/// Colours a 100k-line Rust file the way the editor does: 4 ms slices, one per frame.
+#[test]
+#[ignore]
+fn bench_colour_100k_rust_lines() {
+    let e = env();
+    let theme = load_bundled_theme("2026-dark");
+    let grammar = e.registry.grammar(e.registry.scope_for_language("rust").unwrap()).unwrap();
+    let fixture = std::fs::read_to_string(e.fixtures_dir.join("test.rs")).unwrap();
+    let lines: Vec<String> = common::split_lines(&fixture).into_iter().cycle().take(100_000).map(str::to_owned).collect();
+    let last = (lines.len() - 1) as u32;
+    let mut cache = TokenCache::new(lines.len() as u32);
+    let started = std::time::Instant::now();
+    let mut frames = 1u32;
+    while !cache.tokenize(&grammar, &e.registry, &theme, &|i| lines[i as usize].clone(), last, std::time::Duration::from_millis(4)) {
+        frames += 1;
+    }
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("bench_colour_100k_rust_lines: {} lines in {ms:.0} ms CPU, {frames} frames of 4 ms", lines.len());
+    assert!(cache.line(last).is_some());
 }
