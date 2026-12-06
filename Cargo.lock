@@ -1185,6 +1185,7 @@ dependencies = [
 name = "edoctsur-extensions"
 version = "0.0.0"
 dependencies = [
+ "regex",
  "serde_json",
 ]
 

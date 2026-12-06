@@ -1,0 +1,967 @@
+{
+  "cases": [
+    {
+      "file": "main.rs",
+      "firstLine": "",
+      "id": "rust"
+    },
+    {
+      "file": "a.h",
+      "firstLine": "",
+      "id": "cpp"
+    },
+    {
+      "file": "a.hpp",
+      "firstLine": "",
+      "id": "cpp"
+    },
+    {
+      "file": "CMakeLists.txt",
+      "firstLine": "",
+      "id": "plaintext"
+    },
+    {
+      "file": "Makefile",
+      "firstLine": "",
+      "id": "makefile"
+    },
+    {
+      "file": "Dockerfile",
+      "firstLine": "",
+      "id": "dockerfile"
+    },
+    {
+      "file": ".gitignore",
+      "firstLine": "",
+      "id": "ignore"
+    },
+    {
+      "file": "a.d.ts",
+      "firstLine": "",
+      "id": "typescript"
+    },
+    {
+      "file": "a.test.ts",
+      "firstLine": "",
+      "id": "typescript"
+    },
+    {
+      "file": "x.JSON",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": "settings.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "package.json",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": "tsconfig.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env python3",
+      "id": "python"
+    },
+    {
+      "file": "README",
+      "firstLine": "",
+      "id": "plaintext"
+    },
+    {
+      "file": "a.unknownext",
+      "firstLine": "",
+      "id": "plaintext"
+    },
+    {
+      "file": "MAKEFILE",
+      "firstLine": "",
+      "id": "makefile"
+    },
+    {
+      "file": "GNUmakefile",
+      "firstLine": "",
+      "id": "makefile"
+    },
+    {
+      "file": "launch.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "tasks.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "keybindings.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "devcontainer.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "bun.lock",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "composer.lock",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": ".watchmanconfig",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": ".vscodeignore",
+      "firstLine": "",
+      "id": "ignore"
+    },
+    {
+      "file": ".npmignore",
+      "firstLine": "",
+      "id": "ignore"
+    },
+    {
+      "file": "gitconfig",
+      "firstLine": "",
+      "id": "properties"
+    },
+    {
+      "file": ".editorconfig",
+      "firstLine": "",
+      "id": "properties"
+    },
+    {
+      "file": ".npmrc",
+      "firstLine": "",
+      "id": "properties"
+    },
+    {
+      "file": "COMMIT_EDITMSG",
+      "firstLine": "",
+      "id": "git-commit"
+    },
+    {
+      "file": "git-rebase-todo",
+      "firstLine": "",
+      "id": "git-rebase"
+    },
+    {
+      "file": ".env",
+      "firstLine": "",
+      "id": "dotenv"
+    },
+    {
+      "file": ".bashrc",
+      "firstLine": "",
+      "id": "shellscript"
+    },
+    {
+      "file": ".zprofile",
+      "firstLine": "",
+      "id": "shellscript"
+    },
+    {
+      "file": "a.hpp.in",
+      "firstLine": "",
+      "id": "cpp"
+    },
+    {
+      "file": "a.h.in",
+      "firstLine": "",
+      "id": "cpp"
+    },
+    {
+      "file": "bundle.js.map",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": "style.css.map",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": "app.ts.map",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": ".eslintrc",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": ".eslintrc.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "app.eslintrc.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "my.toolset.jsonc",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "dark-color-theme.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "my-icon-theme.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "language-configuration.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "review.prompt.md",
+      "firstLine": "",
+      "id": "prompt"
+    },
+    {
+      "file": "coding.instructions.md",
+      "firstLine": "",
+      "id": "instructions"
+    },
+    {
+      "file": "copilot-instructions.md",
+      "firstLine": "",
+      "id": "instructions"
+    },
+    {
+      "file": "helper.agent.md",
+      "firstLine": "",
+      "id": "chatagent"
+    },
+    {
+      "file": "mode.chatmode.md",
+      "firstLine": "",
+      "id": "chatagent"
+    },
+    {
+      "file": "app.csproj.user",
+      "firstLine": "",
+      "id": "xml"
+    },
+    {
+      "file": "app.vcxproj.filters",
+      "firstLine": "",
+      "id": "xml"
+    },
+    {
+      "file": "app.log",
+      "firstLine": "",
+      "id": "log"
+    },
+    {
+      "file": "my.log.1",
+      "firstLine": "",
+      "id": "plaintext"
+    },
+    {
+      "file": ".json",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": ".rs",
+      "firstLine": "",
+      "id": "rust"
+    },
+    {
+      "file": ".claude/agents/helper.md",
+      "firstLine": "",
+      "id": "chatagent"
+    },
+    {
+      "file": ".claude/agents/copilot-instructions.md",
+      "firstLine": "",
+      "id": "chatagent"
+    },
+    {
+      "file": ".claude/rules/style.md",
+      "firstLine": "",
+      "id": "instructions"
+    },
+    {
+      "file": ".claude/rules/nested/deep/style.md",
+      "firstLine": "",
+      "id": "instructions"
+    },
+    {
+      "file": ".claude/rules-extra/style.md",
+      "firstLine": "",
+      "id": "markdown"
+    },
+    {
+      "file": ".config/git/config",
+      "firstLine": "",
+      "id": "properties"
+    },
+    {
+      "file": ".cursor/rule.mdc",
+      "firstLine": "",
+      "id": "markdown"
+    },
+    {
+      "file": ".cursor/sub/rule.mdc",
+      "firstLine": "",
+      "id": "markdown"
+    },
+    {
+      "file": ".git/config",
+      "firstLine": "",
+      "id": "properties"
+    },
+    {
+      "file": "not.git/config",
+      "firstLine": "",
+      "id": "plaintext"
+    },
+    {
+      "file": ".github/agents/bot.md",
+      "firstLine": "",
+      "id": "chatagent"
+    },
+    {
+      "file": ".github/hooks/pre.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": ".github/hooks/snippets.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "User/profiles/default/snippets/rust.json",
+      "firstLine": "",
+      "id": "snippets"
+    },
+    {
+      "file": "User/profiles/a/b/snippets/rust.json",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": "User/snippets/rust.json",
+      "firstLine": "",
+      "id": "snippets"
+    },
+    {
+      "file": "User/snippets/settings.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "User/snippets/tsconfig.app.json",
+      "firstLine": "",
+      "id": "snippets"
+    },
+    {
+      "file": "rebase-merge/done",
+      "firstLine": "",
+      "id": "git-rebase"
+    },
+    {
+      "file": "snippets.json",
+      "firstLine": "",
+      "id": "snippets"
+    },
+    {
+      "file": "sub/snippets-extra.json",
+      "firstLine": "",
+      "id": "snippets"
+    },
+    {
+      "file": "mysnippets.json",
+      "firstLine": "",
+      "id": "json"
+    },
+    {
+      "file": "docker-compose.yml",
+      "firstLine": "",
+      "id": "dockercompose"
+    },
+    {
+      "file": "DOCKER-COMPOSE.YAML",
+      "firstLine": "",
+      "id": "dockercompose"
+    },
+    {
+      "file": "compose.yaml",
+      "firstLine": "",
+      "id": "dockercompose"
+    },
+    {
+      "file": "compose.yml",
+      "firstLine": "",
+      "id": "dockercompose"
+    },
+    {
+      "file": "compose.prod.yaml",
+      "firstLine": "",
+      "id": "dockercompose"
+    },
+    {
+      "file": "compose.dev.yml",
+      "firstLine": "",
+      "id": "dockercompose"
+    },
+    {
+      "file": ".env.local",
+      "firstLine": "",
+      "id": "dotenv"
+    },
+    {
+      "file": "Containerfile.dev",
+      "firstLine": "",
+      "id": "dockerfile"
+    },
+    {
+      "file": "Dockerfile.prod",
+      "firstLine": "",
+      "id": "dockerfile"
+    },
+    {
+      "file": "dockerfile.PROD",
+      "firstLine": "",
+      "id": "dockerfile"
+    },
+    {
+      "file": "Jenkinsfile",
+      "firstLine": "",
+      "id": "groovy"
+    },
+    {
+      "file": "Jenkinsfile.ci",
+      "firstLine": "",
+      "id": "groovy"
+    },
+    {
+      "file": "jsconfig-base.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "jsconfig.app.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "tsconfig-base.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "tsconfig.app.json",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "TSCONFIG.APP.JSON",
+      "firstLine": "",
+      "id": "jsonc"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env groovy",
+      "id": "groovy"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env node",
+      "id": "javascript"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env julia",
+      "id": "julia"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/make -f",
+      "id": "makefile"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env perl",
+      "id": "perl"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env perl6",
+      "id": "raku"
+    },
+    {
+      "file": "script",
+      "firstLine": "use v6;",
+      "id": "raku"
+    },
+    {
+      "file": "script",
+      "firstLine": "hello raku",
+      "id": "raku"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env php",
+      "id": "php"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env pwsh",
+      "id": "powershell"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/python",
+      "id": "python"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env ruby",
+      "id": "ruby"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/bin/bash",
+      "id": "shellscript"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/bin/sh",
+      "id": "shellscript"
+    },
+    {
+      "file": "script",
+      "firstLine": "# -*- mode: shell-script -*-",
+      "id": "shellscript"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env deno",
+      "id": "typescript"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env bun",
+      "id": "typescript"
+    },
+    {
+      "file": "script",
+      "firstLine": "<?xml version=\"1.0\"?>",
+      "id": "xml"
+    },
+    {
+      "file": "script",
+      "firstLine": "<svg xmlns=\"http://www.w3.org/2000/svg\">",
+      "id": "xml"
+    },
+    {
+      "file": "script",
+      "firstLine": "<!doctype svg>",
+      "id": "xml"
+    },
+    {
+      "file": "script",
+      "firstLine": "#cloud-config",
+      "id": "yaml"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env PYTHON3",
+      "id": "plaintext"
+    },
+    {
+      "file": "script",
+      "firstLine": "  #!/usr/bin/env python3",
+      "id": "plaintext"
+    },
+    {
+      "file": "script",
+      "firstLine": "<?XML version=\"1.0\"?>",
+      "id": "plaintext"
+    },
+    {
+      "file": "script",
+      "firstLine": "#!/usr/bin/env python3 # raku",
+      "id": "python"
+    },
+    {
+      "file": "a.txt",
+      "firstLine": "#!/usr/bin/env python3",
+      "id": "plaintext"
+    },
+    {
+      "file": "a.rs",
+      "firstLine": "#!/usr/bin/env python3",
+      "id": "rust"
+    },
+    {
+      "file": "a.unknownext",
+      "firstLine": "#!/usr/bin/env python3",
+      "id": "python"
+    },
+    {
+      "file": "main.c",
+      "firstLine": "",
+      "id": "c"
+    },
+    {
+      "file": "main.cpp",
+      "firstLine": "",
+      "id": "cpp"
+    },
+    {
+      "file": "main.cu",
+      "firstLine": "",
+      "id": "cuda-cpp"
+    },
+    {
+      "file": "main.m",
+      "firstLine": "",
+      "id": "objective-c"
+    },
+    {
+      "file": "main.mm",
+      "firstLine": "",
+      "id": "objective-cpp"
+    },
+    {
+      "file": "main.cs",
+      "firstLine": "",
+      "id": "csharp"
+    },
+    {
+      "file": "main.fs",
+      "firstLine": "",
+      "id": "fsharp"
+    },
+    {
+      "file": "main.go",
+      "firstLine": "",
+      "id": "go"
+    },
+    {
+      "file": "main.java",
+      "firstLine": "",
+      "id": "java"
+    },
+    {
+      "file": "main.js",
+      "firstLine": "",
+      "id": "javascript"
+    },
+    {
+      "file": "main.jsx",
+      "firstLine": "",
+      "id": "javascriptreact"
+    },
+    {
+      "file": "main.mjs",
+      "firstLine": "",
+      "id": "javascript"
+    },
+    {
+      "file": "main.cjs",
+      "firstLine": "",
+      "id": "javascript"
+    },
+    {
+      "file": "main.ts",
+      "firstLine": "",
+      "id": "typescript"
+    },
+    {
+      "file": "main.tsx",
+      "firstLine": "",
+      "id": "typescriptreact"
+    },
+    {
+      "file": "main.mts",
+      "firstLine": "",
+      "id": "typescript"
+    },
+    {
+      "file": "main.cts",
+      "firstLine": "",
+      "id": "typescript"
+    },
+    {
+      "file": "main.py",
+      "firstLine": "",
+      "id": "python"
+    },
+    {
+      "file": "main.rb",
+      "firstLine": "",
+      "id": "ruby"
+    },
+    {
+      "file": "main.php",
+      "firstLine": "",
+      "id": "php"
+    },
+    {
+      "file": "main.pl",
+      "firstLine": "",
+      "id": "perl"
+    },
+    {
+      "file": "main.raku",
+      "firstLine": "",
+      "id": "raku"
+    },
+    {
+      "file": "main.ps1",
+      "firstLine": "",
+      "id": "powershell"
+    },
+    {
+      "file": "main.bat",
+      "firstLine": "",
+      "id": "bat"
+    },
+    {
+      "file": "main.sh",
+      "firstLine": "",
+      "id": "shellscript"
+    },
+    {
+      "file": "main.swift",
+      "firstLine": "",
+      "id": "swift"
+    },
+    {
+      "file": "main.lua",
+      "firstLine": "",
+      "id": "lua"
+    },
+    {
+      "file": "main.dart",
+      "firstLine": "",
+      "id": "dart"
+    },
+    {
+      "file": "main.r",
+      "firstLine": "",
+      "id": "r"
+    },
+    {
+      "file": "main.jl",
+      "firstLine": "",
+      "id": "julia"
+    },
+    {
+      "file": "main.groovy",
+      "firstLine": "",
+      "id": "groovy"
+    },
+    {
+      "file": "main.clj",
+      "firstLine": "",
+      "id": "clojure"
+    },
+    {
+      "file": "main.coffee",
+      "firstLine": "",
+      "id": "coffeescript"
+    },
+    {
+      "file": "main.html",
+      "firstLine": "",
+      "id": "html"
+    },
+    {
+      "file": "main.css",
+      "firstLine": "",
+      "id": "css"
+    },
+    {
+      "file": "main.scss",
+      "firstLine": "",
+      "id": "scss"
+    },
+    {
+      "file": "main.less",
+      "firstLine": "",
+      "id": "less"
+    },
+    {
+      "file": "main.xml",
+      "firstLine": "",
+      "id": "xml"
+    },
+    {
+      "file": "main.svg",
+      "firstLine": "",
+      "id": "xml"
+    },
+    {
+      "file": "main.yaml",
+      "firstLine": "",
+      "id": "yaml"
+    },
+    {
+      "file": "main.yml",
+      "firstLine": "",
+      "id": "yaml"
+    },
+    {
+      "file": "main.ini",
+      "firstLine": "",
+      "id": "ini"
+    },
+    {
+      "file": "main.sql",
+      "firstLine": "",
+      "id": "sql"
+    },
+    {
+      "file": "main.md",
+      "firstLine": "",
+      "id": "markdown"
+    },
+    {
+      "file": "main.tex",
+      "firstLine": "",
+      "id": "latex"
+    },
+    {
+      "file": "main.bib",
+      "firstLine": "",
+      "id": "bibtex"
+    },
+    {
+      "file": "main.diff",
+      "firstLine": "",
+      "id": "diff"
+    },
+    {
+      "file": "main.hlsl",
+      "firstLine": "",
+      "id": "hlsl"
+    },
+    {
+      "file": "main.vb",
+      "firstLine": "",
+      "id": "vb"
+    },
+    {
+      "file": "main.pug",
+      "firstLine": "",
+      "id": "jade"
+    },
+    {
+      "file": "main.handlebars",
+      "firstLine": "",
+      "id": "handlebars"
+    },
+    {
+      "file": "main.cshtml",
+      "firstLine": "",
+      "id": "razor"
+    },
+    {
+      "file": "notes.txt",
+      "firstLine": "",
+      "id": "plaintext"
+    }
+  ],
+  "displayNames": {
+    "bat": "Batch",
+    "bibtex": "BibTeX",
+    "c": "C",
+    "chatagent": "Agent",
+    "clojure": "Clojure",
+    "coffeescript": "CoffeeScript",
+    "cpp": "C++",
+    "csharp": "C#",
+    "css": "CSS",
+    "cuda-cpp": "CUDA C++",
+    "dart": "Dart",
+    "diff": "Diff",
+    "dockercompose": "Compose",
+    "dockerfile": "Docker",
+    "dotenv": "Dotenv",
+    "fsharp": "F#",
+    "git-commit": "Git Commit Message",
+    "git-rebase": "Git Rebase Message",
+    "go": "Go",
+    "groovy": "Groovy",
+    "handlebars": "Handlebars",
+    "hlsl": "HLSL",
+    "html": "HTML",
+    "ignore": "Ignore",
+    "ini": "Ini",
+    "instructions": "Instructions",
+    "jade": "Pug",
+    "java": "Java",
+    "javascript": "JavaScript",
+    "javascriptreact": "JavaScript JSX",
+    "json": "JSON",
+    "jsonc": "JSON with Comments",
+    "jsonl": "JSON Lines",
+    "julia": "Julia",
+    "juliamarkdown": "Julia Markdown",
+    "latex": "LaTeX",
+    "less": "Less",
+    "log": "Log",
+    "lua": "Lua",
+    "makefile": "Makefile",
+    "markdown": "Markdown",
+    "objective-c": "Objective-C",
+    "objective-cpp": "Objective-C++",
+    "perl": "Perl",
+    "php": "PHP",
+    "plaintext": "Plain Text",
+    "powershell": "PowerShell",
+    "prompt": "Prompt",
+    "properties": "Properties",
+    "python": "Python",
+    "r": "R",
+    "raku": "Raku",
+    "razor": "Razor",
+    "restructuredtext": "reStructuredText",
+    "ruby": "Ruby",
+    "rust": "Rust",
+    "scss": "SCSS",
+    "search-result": "Search Result",
+    "shaderlab": "ShaderLab",
+    "shellscript": "Shell Script",
+    "skill": "Skill",
+    "snippets": "Code Snippets",
+    "sql": "MS SQL",
+    "swift": "Swift",
+    "tex": "TeX",
+    "typescript": "TypeScript",
+    "typescriptreact": "TypeScript JSX",
+    "vb": "Visual Basic",
+    "xml": "XML",
+    "xsl": "XSL",
+    "yaml": "YAML"
+  }
+}
