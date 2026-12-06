@@ -41,8 +41,8 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .bg(color(cx, "statusBarItem.remoteBackground"))
-                            .child(icon("remote", 16., color(cx, "statusBarItem.remoteForeground"))),
+                            // VS Code paints statusBarItem.remoteBackground only while connected to a remote; edoctsur never is.
+                            .child(icon("remote", 16., fg)),
                     )
                     .child(item().child(icon("error", 16., fg)).child("0").child(icon("warning", 16., fg)).child("0")),
             )
