@@ -7,14 +7,28 @@ use edoctsur_editor::{Command, Selection, col_len, col_to_byte, word_at};
 use edoctsur_text::Position;
 use gpui::{
     Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent,
-    ShapedLine, TextAlign, TextRun, Window, fill, point, px, quad, size,
+    ShapedLine, TextAlign, TextRun, UnderlineStyle, Window, fill, point, px, quad, size,
 };
 
 const FONT_SIZE: f32 = 14.0;
 
 pub(super) fn shape(window: &Window, text: &str, color: Hsla) -> ShapedLine {
-    let runs = [TextRun { len: text.len(), font: gpui::font("Consolas"), color, background_color: None, underline: None, strikethrough: None }];
-    window.text_system().shape_line(text.to_string().into(), px(FONT_SIZE), if text.is_empty() { &[] } else { &runs }, None)
+    shape_marked(window, text, color, None)
+}
+
+/// Like `shape`, with an underline under a byte range: the IME composition.
+fn shape_marked(window: &Window, text: &str, color: Hsla, marked: Option<std::ops::Range<usize>>) -> ShapedLine {
+    let run = |len: usize, underlined: bool| TextRun {
+        len,
+        font: gpui::font("Consolas"),
+        color,
+        background_color: None,
+        underline: underlined.then(|| UnderlineStyle { thickness: px(1.0), color: Some(color), wavy: false }),
+        strikethrough: None,
+    };
+    let m = marked.unwrap_or(0..0);
+    let runs: Vec<TextRun> = [(m.start, false), (m.end - m.start, true), (text.len() - m.end, false)].into_iter().filter(|(len, _)| *len > 0).map(|(len, u)| run(len, u)).collect();
+    window.text_system().shape_line(text.to_string().into(), px(FONT_SIZE), &runs, None)
 }
 
 struct Shaped {
@@ -60,7 +74,8 @@ impl EditorView {
             .map(|line| {
                 let text = self.state.buffer.line(line);
                 let display = Display::new(&text, tab);
-                let shaped = shape(window, &display.text, fg);
+                let marked = self.marked.filter(|m| m.start.line == line).map(|m| display.to_display(col_to_byte(&text, m.start.column))..display.to_display(col_to_byte(&text, m.end.column)));
+                let shaped = shape_marked(window, &display.text, fg, marked);
                 Shaped { line, text, display, shaped }
             })
             .collect();
