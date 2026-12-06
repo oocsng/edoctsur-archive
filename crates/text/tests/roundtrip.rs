@@ -219,3 +219,15 @@ fn load_reads_file_and_rejects_too_large_without_reading() {
     assert!(matches!(load(&big), Err(LoadError::TooLarge { bytes }) if bytes == MAX_OPEN_BYTES + 1));
     assert!(matches!(load(&dir.path().join("missing")), Err(LoadError::Io(_))));
 }
+
+#[test]
+fn line_edits_report_each_change_in_order_and_drain() {
+    let mut b = Buffer::from_bytes(b"one\ntwo\nthree").unwrap();
+    b.apply(&[ed(rng(1, 1, 1, 1), "x")], false); // in place
+    b.apply(&[ed(rng(0, 3, 0, 3), "\na\nb")], false); // split: 2 new lines
+    b.apply(&[ed(rng(0, 1, 2, 1), "")], false); // join: 2 line breaks removed
+    assert_eq!(b.take_line_edits(), [(1, 0, 0), (0, 0, 2), (0, 2, 0)]);
+    assert!(b.take_line_edits().is_empty());
+    b.undo();
+    assert_eq!(b.take_line_edits(), [(0, 0, 2)]);
+}

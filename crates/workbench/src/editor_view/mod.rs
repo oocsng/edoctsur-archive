@@ -2,6 +2,7 @@
 mod element;
 pub mod gutter;
 mod input;
+mod syntax;
 pub mod text;
 
 use crate::app::{StatusInfo, keystroke_name};
@@ -16,6 +17,8 @@ use gpui::{
 use crate::settings::EditorFontSettings;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+pub use syntax::{Syntax, SyntaxGlobal};
+use syntax::ViewLanguage;
 use text::Display;
 
 pub(crate) const SCROLLBAR_WIDTH: f32 = 14.0;
@@ -80,10 +83,12 @@ pub struct EditorView {
     /// Whether the editor had focus when it was last rendered.
     focused: bool,
     font: EditorFont,
+    lang: ViewLanguage,
 }
 
 impl EditorView {
-    pub fn new(state: EditorState, path: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(mut state: EditorState, path: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+        let lang = ViewLanguage::new(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut state, path.as_deref());
         // Wakes the view at each blink phase boundary, only while it has focus (checked in paint through last_input).
         cx.spawn(async move |this, cx| {
             loop {
@@ -110,6 +115,7 @@ impl EditorView {
             font: cx.try_global::<EditorFont>().cloned().unwrap_or_default(),
             slider_hover: false,
             focused: false,
+            lang,
         }
     }
 
@@ -132,7 +138,7 @@ impl EditorView {
                 Eol::Lf => "LF",
                 Eol::CrLf => "CRLF",
             },
-            language: "Plain Text".to_string(),
+            language: self.lang.name.clone(),
         }
     }
 
@@ -143,7 +149,7 @@ impl EditorView {
 
     /// Runs a command; copy and cut hand their text to the clipboard.
     pub(crate) fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
-        if let Effect::Clipboard { text, per_cursor, whole_line } = self.state.exec(cmd) {
+        if let Effect::Clipboard { text, per_cursor, whole_line } = self.state.exec_with(cmd, &self.lang.kinds()) {
             let text = if self.state.buffer.eol() == Eol::CrLf { text.replace('\n', "\r\n") } else { text };
             let meta = serde_json::json!({ "per_cursor": per_cursor, "whole_line": whole_line });
             cx.write_to_clipboard(gpui::ClipboardItem::new_string_with_metadata(text, meta.to_string()));
@@ -153,6 +159,7 @@ impl EditorView {
 
     /// Something changed the text or the cursors: end any composition, show the cursor, scroll to it.
     pub(crate) fn edited(&mut self, cx: &mut Context<Self>) {
+        self.lang.sync_edits(&mut self.state.buffer);
         self.marked = None;
         self.reveal = true;
         self.last_input = Instant::now();
@@ -244,6 +251,40 @@ impl Render for EditorView {
             .bg(color(cx, "editor.background"))
             .on_key_down(cx.listener(Self::on_key_down))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
+    }
+}
+
+#[cfg(test)]
+mod paint_tests {
+    use super::*;
+    use crate::colors::ThemeGlobal;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn painting_a_rust_file_tokenizes_the_visible_lines(cx: &mut TestAppContext) {
+        let res = crate::resources::resources_dir();
+        let theme = edoctsur_theme::Theme::load(&res.join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        let (exts, _) = edoctsur_extensions::scan(&[(res.join("extensions"), true)]);
+        let syntax = Syntax::new(&edoctsur_extensions::contributions(&exts), &theme);
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(SyntaxGlobal(std::sync::Arc::new(syntax)));
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("main.rs");
+        std::fs::write(&path, "fn main() {\n\tlet s = \"\u{1ebf}\u{1f600}\";\n    if (s) { 1 }\n}\n").unwrap();
+        let buffer = edoctsur_text::load(&path).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(path), cx));
+        vcx.run_until_parked();
+        let coloured = view.read_with(vcx, |v, _| (0..4).all(|l| v.lang.tokens(l).is_some_and(|t| !t.is_empty())));
+        assert!(coloured, "the paint pass should have tokenized every line");
+        view.update(vcx, |v, cx| {
+            v.run(Command::SelectAll, cx);
+            v.run(Command::Type("let x = (1);\n".into()), cx);
+        });
+        vcx.run_until_parked();
+        let coloured = view.read_with(vcx, |v, _| v.lang.tokens(0).is_some_and(|t| t.len() > 1));
+        assert!(coloured, "an edit re-tokenizes the changed line");
     }
 }
 

@@ -1233,6 +1233,7 @@ version = "0.0.0"
 dependencies = [
  "edoctsur-editor",
  "edoctsur-extensions",
+ "edoctsur-syntax",
  "edoctsur-text",
  "edoctsur-theme",
  "futures",

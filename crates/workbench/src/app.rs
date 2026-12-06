@@ -291,6 +291,7 @@ pub fn run(folder: Option<PathBuf>) {
             eprintln!("edoctsur: icon font rejected: {e}");
         }
         cx.set_global(icons);
+        cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(crate::editor_view::Syntax::new(&contribs, &theme))));
         cx.set_global(ThemeGlobal(theme));
         let installed = cx.text_system().all_font_names();
         cx.set_global(crate::editor_view::EditorFont::resolve(&crate::settings::load_editor_font(), &installed));
@@ -386,6 +387,58 @@ mod tests {
         let (picked, warn) = select_theme(&themes, "No Such Theme");
         assert_eq!(picked.unwrap().id, "Dark 2026");
         assert!(warn.is_some());
+    }
+
+    fn with_syntax(cx: &mut TestAppContext) {
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        let (exts, _) = edoctsur_extensions::scan(&[(crate::resources::resources_dir().join("extensions"), true)]);
+        let syntax = crate::editor_view::Syntax::new(&edoctsur_extensions::contributions(&exts), &theme);
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(syntax)));
+        });
+    }
+
+    #[gpui::test]
+    fn opening_rs_file_sets_language_and_status(cx: &mut TestAppContext) {
+        with_syntax(cx);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+        let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
+        let language = win
+            .update(cx, |wb, window, cx| {
+                wb.open_path(dir.path().join("main.rs"), false, window, cx);
+                wb.area.active_view().unwrap().read(cx).status().language
+            })
+            .unwrap();
+        assert_eq!(language, "Rust");
+    }
+
+    #[gpui::test]
+    fn ime_composition_keeps_all_cursors(cx: &mut TestAppContext) {
+        use edoctsur_editor::Selection;
+        use edoctsur_text::Position;
+        use gpui::EntityInputHandler;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "\n\n").unwrap();
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
+        let (text, cursors) = win
+            .update(cx, |wb, window, cx| {
+                wb.open_path(dir.path().join("a.txt"), false, window, cx);
+                let view = wb.area.active_view().unwrap().clone();
+                view.update(cx, |v, cx| {
+                    let caret = |line| Selection::caret(Position { line, column: 0 });
+                    v.state.exec(Command::SetCursors(vec![caret(0), caret(1), caret(2)]));
+                    v.replace_and_mark_text_in_range(None, "e", None, window, cx);
+                    v.replace_and_mark_text_in_range(None, "\u{ea}", None, window, cx);
+                    v.replace_text_in_range(None, "\u{1ebf}", window, cx);
+                    (String::from_utf8(v.state.buffer.to_bytes()).unwrap(), v.state.selections().len())
+                })
+            })
+            .unwrap();
+        assert_eq!((text.as_str(), cursors), ("\u{1ebf}\n\u{1ebf}\n\u{1ebf}", 3));
     }
 
     #[gpui::test]

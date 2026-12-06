@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 edoctsur-editor = { version = "0.0.0", path = "../editor" }
 edoctsur-extensions = { version = "0.0.0", path = "../extensions" }
+edoctsur-syntax = { version = "0.0.0", path = "../syntax" }
 edoctsur-text = { version = "0.0.0", path = "../text" }
 edoctsur-theme = { path = "../theme" }
 gpui.workspace = true

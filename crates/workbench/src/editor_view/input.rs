@@ -2,7 +2,7 @@
 use super::EditorView;
 use super::element::shape;
 use super::text::Display;
-use edoctsur_editor::{Command, Selection, col_to_byte};
+use edoctsur_editor::{Command, Selection, col_len, col_to_byte};
 use edoctsur_text::{Position, Range as TextRange};
 use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, point, px, size};
 use std::ops::Range;
@@ -16,6 +16,23 @@ impl EditorView {
         let len = self.state.buffer.line_len(line) as usize;
         let (a, z) = (r.start.min(len) as u32, r.end.min(len) as u32);
         TextRange { start: Position { line, column: a.min(z) }, end: Position { line, column: a.max(z) } }
+    }
+
+    /// With several cursors: how many columns before every cursor an IME step replaces, or None when it can't be told that way
+    /// (the platform's range doesn't end at the primary caret). Without a range it is the composition so far.
+    fn replace_prev(&self, range: &Option<Range<usize>>) -> Option<u32> {
+        let head = self.state.primary().head;
+        match range {
+            None => Some(self.marked.map_or(0, |m| m.end.column - m.start.column)),
+            Some(r) => {
+                let r = self.cols(head.line, r);
+                (self.state.primary().is_empty() && r.end == head && r.start.line == head.line).then(|| head.column - r.start.column)
+            }
+        }
+    }
+
+    fn compose(&mut self, text: &str, replace_prev: u32) {
+        self.state.exec_with(Command::CompositionType { text: text.to_string(), replace_prev }, &self.lang.kinds());
     }
 
     /// The range an input call without an explicit range acts on: the composition, else the selection.
@@ -50,6 +67,10 @@ impl EntityInputHandler for EditorView {
 
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
         let composing = self.marked.is_some();
+        if self.state.selections().len() > 1 && (range.is_some() || composing) && let Some(prev) = self.replace_prev(&range) {
+            self.compose(text, prev);
+            return self.edited(cx);
+        }
         match (range, self.marked) {
             (Some(r), _) => {
                 let target = self.cols(self.input_line(), &r);
@@ -58,13 +79,24 @@ impl EntityInputHandler for EditorView {
             (None, Some(m)) => self.state.replace(m, text, true),
             // plain typing goes to every cursor
             (None, None) => {
-                self.state.exec(Command::Type(text.to_string()));
+                self.state.exec_with(Command::Type(text.to_string()), &self.lang.kinds());
             }
         }
         self.edited(cx);
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, new_text: &str, new_selected: Option<Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.state.selections().len() > 1 && let Some(prev) = self.replace_prev(&range) {
+            // every cursor composes the same text; a selection inside the composition can't be shown on all of them
+            self.compose(new_text, prev);
+            let head = self.state.primary().head;
+            self.edited(cx);
+            if !new_text.is_empty() {
+                let start = Position { line: head.line, column: head.column.saturating_sub(col_len(new_text)) };
+                self.marked = Some(TextRange { start, end: head });
+            }
+            return;
+        }
         let target = match range {
             Some(r) => self.cols(self.input_line(), &r),
             None => self.default_target(),

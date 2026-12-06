@@ -1,31 +1,49 @@
 //! Painting and mouse handling. Only the visible lines are shaped; gpui caches shaped lines between frames.
 use super::gutter::{gutter_width, line_numbers_width};
+use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, SCROLLBAR_WIDTH};
-use crate::colors::color;
-use edoctsur_editor::{Command, Selection, col_len, col_to_byte, word_at};
-use edoctsur_text::Position;
+use crate::colors::{ThemeGlobal, color, hsla};
+use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, indent_guides, matching_bracket, word_at};
+use edoctsur_syntax::{FontStyle, TokenStyle};
+use edoctsur_text::{Position, Range as TextRange};
+use edoctsur_theme::Rgba;
 use gpui::{
-    Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent,
-    ShapedLine, TextAlign, TextRun, UnderlineStyle, Window, fill, point, px, quad, size,
+    Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent,
+    ShapedLine, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, fill, point, px, quad, size,
 };
+use std::ops::Range;
 
+/// One colour, no styles: line numbers, whitespace marks and measuring.
 pub(super) fn shape(window: &Window, font: &EditorFont, text: &str, color: Hsla) -> ShapedLine {
-    shape_marked(window, font, text, color, None)
+    let one = Run { len: text.len(), style: TokenStyle { foreground: Rgba { r: 0, g: 0, b: 0, a: 255 }, font_style: FontStyle::NONE }, marked: false };
+    let runs: Vec<TextRun> = (!text.is_empty()).then(|| TextRun { color, ..text_run(font, &one) }).into_iter().collect();
+    window.text_system().shape_line(text.to_string().into(), px(font.size), &runs, None)
 }
 
-/// Like `shape`, with an underline under a byte range: the IME composition.
-fn shape_marked(window: &Window, font: &EditorFont, text: &str, color: Hsla, marked: Option<std::ops::Range<usize>>) -> ShapedLine {
-    let run = |len: usize, underlined: bool| TextRun {
-        len,
-        font: font.font.clone(),
+/// Bold, italic, underline and strikethrough come from the token style; composition text is underlined.
+fn text_run(font: &EditorFont, r: &Run) -> TextRun {
+    let color = hsla(r.style.foreground);
+    let has = |s| r.style.font_style.contains(s);
+    let mut f = font.font.clone();
+    if has(FontStyle::BOLD) {
+        f.weight = FontWeight::BOLD;
+    }
+    if has(FontStyle::ITALIC) {
+        f.style = gpui::FontStyle::Italic;
+    }
+    TextRun {
+        len: r.len,
+        font: f,
         color,
         background_color: None,
-        underline: underlined.then(|| UnderlineStyle { thickness: px(1.0), color: Some(color), wavy: false }),
-        strikethrough: None,
-    };
-    let m = marked.unwrap_or(0..0);
-    let runs: Vec<TextRun> = [(m.start, false), (m.end - m.start, true), (text.len() - m.end, false)].into_iter().filter(|(len, _)| *len > 0).map(|(len, u)| run(len, u)).collect();
+        underline: (r.marked || has(FontStyle::UNDERLINE)).then(|| UnderlineStyle { thickness: px(1.0), color: Some(color), wavy: false }),
+        strikethrough: has(FontStyle::STRIKETHROUGH).then(|| StrikethroughStyle { thickness: px(1.0), color: Some(color) }),
+    }
+}
+
+fn shape_runs(window: &Window, font: &EditorFont, text: &str, runs: &[Run]) -> ShapedLine {
+    let runs: Vec<TextRun> = runs.iter().map(|r| text_run(font, r)).collect();
     window.text_system().shape_line(text.to_string().into(), px(font.size), &runs, None)
 }
 
@@ -70,15 +88,42 @@ impl EditorView {
         let first = (self.scroll_y / line_h).floor() as u32;
         let end = (((self.scroll_y + h) / line_h).ceil() as u32).min(n);
         let tab = self.state.options.tab_size;
+
+        // Syntax: feed the edits to the token cache, then tokenize to the last visible line within the frame budget.
+        self.lang.sync_edits(&mut self.state.buffer);
+        if !self.lang.tokenize(&self.state.buffer, end.saturating_sub(1)) {
+            let me = cx.entity();
+            window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
+        }
+        let (default_style, bracket_colors, unexpected) = {
+            let theme = &cx.global::<ThemeGlobal>().0;
+            let rgba = |key: &str| theme.color(key).unwrap_or(Rgba { r: 255, g: 0, b: 255, a: 255 });
+            (
+                TokenStyle { foreground: rgba("editor.foreground"), font_style: FontStyle::NONE },
+                [1, 2, 3, 4, 5, 6].map(|i| rgba(&format!("editorBracketHighlight.foreground{i}"))),
+                rgba("editorBracketHighlight.unexpectedBracket.foreground"),
+            )
+        };
+        let kinds = self.lang.kinds();
+        let config = self.lang.config.clone();
+        let brackets = config.as_deref().map(|c| brackets_in(&self.state.buffer, c, &kinds, first..end)).unwrap_or_default();
+        let marked_cols = self.marked_ranges();
         let lines: Vec<Shaped> = (first..end)
             .map(|line| {
                 let text = self.state.buffer.line(line);
                 let display = Display::new(&text, tab);
-                let marked = self.marked.filter(|m| m.start.line == line).map(|m| display.to_display(col_to_byte(&text, m.start.column))..display.to_display(col_to_byte(&text, m.end.column)));
-                let shaped = shape_marked(window, &font, &display.text, fg, marked);
+                let br: Vec<(Range<u32>, Rgba)> = brackets
+                    .iter()
+                    .filter(|b| b.range.start.line == line && b.range.end.line == line)
+                    .map(|b| (b.range.start.column..b.range.end.column, if b.unmatched { unexpected } else { bracket_colors[b.depth as usize % 6] }))
+                    .collect();
+                let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
+                let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
+                let shaped = shape_runs(window, &font, &display.text, &runs);
                 Shaped { line, text, display, shaped }
             })
             .collect();
+        let guides = indent_guides(&self.state.buffer, tab, first..end, head.line);
         let widest = lines.iter().map(|l| f32::from(l.shaped.width)).fold(0.0, f32::max);
         if self.reveal {
             if let Some(l) = lines.iter().find(|l| l.line == head.line) {
@@ -103,6 +148,13 @@ impl EditorView {
         let (hl_bg, hl_border) = (color(cx, "editor.lineHighlightBackground"), color(cx, "editor.lineHighlightBorder"));
         let sel_bg = color(cx, if focused { "editor.selectionBackground" } else { "editor.inactiveSelectionBackground" });
         let cursor = color(cx, "editorCursor.foreground");
+        let (guide, guide_active, ws) = (color(cx, "editorIndentGuide.background1"), color(cx, "editorIndentGuide.activeBackground1"), color(cx, "editorWhitespace.foreground"));
+        let (match_bg, match_border) = (color(cx, "editorBracketMatch.background"), color(cx, "editorBracketMatch.border"));
+        let matches: Vec<(TextRange, TextRange)> = config
+            .as_deref()
+            .map(|c| sels.iter().filter(|s| s.is_empty() && (first..end).contains(&s.head.line)).filter_map(|s| matching_bracket(&self.state.buffer, c, &kinds, s.head)).collect())
+            .unwrap_or_default();
+        let (dot, arrow) = (shape(window, &font, "\u{b7}", ws), shape(window, &font, "\u{2192}", ws));
 
         window.handle_input(&self.focus, ElementInputHandler::new(b, cx.entity()), cx);
         window.with_content_mask(Some(ContentMask { bounds: content }), |window| {
@@ -121,7 +173,33 @@ impl EditorView {
                     }
                     window.paint_quad(fill(Bounds::new(point(text_x + px(from), y), size(px(to - from), lh)), sel_bg));
                 }
+                if let Some(g) = guides.get((l.line - first) as usize) {
+                    for level in 0..g.levels {
+                        let x = text_x + px(level as f32 * tab as f32 * digit_w);
+                        window.paint_quad(fill(Bounds::new(point(x, y), size(px(1.0), lh)), if g.active == Some(level) { guide_active } else { guide }));
+                    }
+                }
+                for r in matches.iter().flat_map(|(a, b)| [a, b]).filter(|r| r.start.line == l.line && r.end.line == l.line) {
+                    let (x0, x1) = (l.x_at(r.start.column), l.x_at(r.end.column));
+                    window.paint_quad(quad(Bounds::new(point(text_x + px(x0), y), size(px(x1 - x0), lh)), 0.0, match_bg, 1.0, match_border, gpui::BorderStyle::Solid));
+                }
                 let _ = l.shaped.paint(point(text_x, y), lh, TextAlign::Left, None, window, cx);
+                // renderWhitespace "selection": spaces and tabs inside a selection
+                for s in sels.iter().filter(|s| !s.is_empty() && s.start().line <= l.line && l.line <= s.end().line) {
+                    let from = if l.line == s.start().line { s.start().column } else { 0 };
+                    let to = if l.line == s.end().line { s.end().column } else { u32::MAX };
+                    let mut col = 0;
+                    for (byte, c) in l.text.char_indices() {
+                        if col >= to {
+                            break;
+                        }
+                        if col >= from && (c == ' ' || c == '\t') {
+                            let x = f32::from(l.shaped.x_for_index(l.display.to_display(byte)));
+                            let _ = (if c == ' ' { &dot } else { &arrow }).paint(point(text_x + px(x), y), lh, TextAlign::Left, None, window, cx);
+                        }
+                        col += c.len_utf16() as u32;
+                    }
+                }
                 if focused && blink_on {
                     for s in sels.iter().filter(|s| s.head.line == l.line) {
                         window.paint_quad(fill(Bounds::new(point(text_x + px(l.x_at(s.head.column)), y), size(px(2.0), lh)), cursor));
@@ -149,6 +227,17 @@ impl EditorView {
         }
 
         self.listen_mouse(b, window, cx);
+    }
+
+    /// The IME composition on every cursor's line (UTF-16 columns): all cursors compose the same text.
+    fn marked_ranges(&self) -> Vec<(u32, Range<u32>)> {
+        let Some(m) = self.marked else { return vec![] };
+        let sels = self.state.selections();
+        if sels.len() < 2 {
+            return vec![(m.start.line, m.start.column..m.end.column)];
+        }
+        let len = m.end.column - m.start.column;
+        sels.iter().map(|s| (s.head.line, s.head.column.saturating_sub(len)..s.head.column)).collect()
     }
 
     fn listen_mouse(&self, b: Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {

@@ -30,6 +30,8 @@ pub struct Buffer {
     next_version: u64,
     /// Set by save, undo and redo: the next edit may not merge into the previous undo step.
     sealed: bool,
+    /// (first line, line breaks removed, line breaks inserted) of each change since `take_line_edits`.
+    line_edits: Vec<(u32, u32, u32)>,
 }
 
 impl Default for Buffer {
@@ -40,7 +42,7 @@ impl Default for Buffer {
 
 impl Buffer {
     pub fn new() -> Self {
-        Buffer { rope: Rope::new(), eol: Eol::Lf, bom: false, history: History::default(), version: 0, saved_version: 0, next_version: 0, sealed: false }
+        Buffer { rope: Rope::new(), eol: Eol::Lf, bom: false, history: History::default(), version: 0, saved_version: 0, next_version: 0, sealed: false, line_edits: Vec::new() }
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, LoadError> {
@@ -188,6 +190,11 @@ impl Buffer {
             inverse.push(Repl { start: new_start, remove: ins_len, insert: self.rope.slice(r.start..r.start + r.remove).to_string(), order: r.order });
         }
         for r in change.iter().rev() {
+            if r.remove > 0 || !r.insert.is_empty() {
+                let breaks = |s: ropey::RopeSlice| s.chars().filter(|c| *c == '\n').count() as u32;
+                let (removed, inserted) = (breaks(self.rope.slice(r.start..r.start + r.remove)), r.insert.chars().filter(|c| *c == '\n').count() as u32);
+                self.line_edits.push((self.rope.char_to_line(r.start) as u32, removed, inserted));
+            }
             self.rope.remove(r.start..r.start + r.remove);
             self.rope.insert(r.start, &r.insert);
         }
@@ -225,6 +232,11 @@ impl Buffer {
         self.sealed = true;
         self.history.undo.push(Group { changes: inverses, before: g.before, after: g.after });
         Some(ranges.into_iter().map(|(_, r)| r).collect())
+    }
+
+    /// Drains the line spans of every text change since the last call, in the order they happened: the input of an incremental per-line cache.
+    pub fn take_line_edits(&mut self) -> Vec<(u32, u32, u32)> {
+        std::mem::take(&mut self.line_edits)
     }
 
     pub fn eol(&self) -> Eol {
