@@ -185,4 +185,15 @@ impl IconTheme {
     pub fn hides_explorer_arrows(&self) -> bool {
         self.hides_arrows
     }
+
+    /// VS Code's `hasFileIcons`: the theme gives files any icon.
+    pub fn has_file_icons(&self) -> bool {
+        self.file.is_some() || !(self.file_names.is_empty() && self.file_extensions.is_empty() && self.language_ids.is_empty())
+    }
+
+    /// VS Code's `hasFolderIcons`: the theme gives folders any icon.
+    pub fn has_folder_icons(&self) -> bool {
+        [&self.folder, &self.folder_expanded, &self.root_folder, &self.root_folder_expanded].iter().any(|i| i.is_some())
+            || [&self.folder_names, &self.folder_names_expanded, &self.root_folder_names, &self.root_folder_names_expanded].iter().any(|m| !m.is_empty())
+    }
 }

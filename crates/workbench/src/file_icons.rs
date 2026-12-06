@@ -61,6 +61,11 @@ pub fn hides_explorer_arrows(cx: &App) -> bool {
     cx.try_global::<FileIcons>().is_some_and(FileIcons::hides_explorer_arrows)
 }
 
+/// VS Code's `align-icons-and-twisties`: with file icons but no folder icons, a file's icon takes the place of the chevron.
+pub fn aligns_icons_and_twisties(cx: &App) -> bool {
+    cx.try_global::<FileIcons>().and_then(|f| f.theme.as_ref()).is_some_and(|t| t.has_file_icons() && !t.has_folder_icons())
+}
+
 /// The file's icon in a 16 px slot, or nothing when there is no theme or no match. `fg` paints glyphs the theme gives no colour.
 pub fn file_icon(cx: &App, file_name: &str, fg: Hsla) -> Option<AnyElement> {
     render(cx.try_global::<FileIcons>()?.for_file(file_name)?, fg, ui_scale(cx))
@@ -110,6 +115,12 @@ mod tests {
         let none = bundled(None);
         assert!(none.fonts().is_empty() && none.for_file("main.rs").is_none());
         assert!(bundled(Some("no-such-theme")).for_file("main.rs").is_none());
+    }
+
+    #[test]
+    fn seti_aligns_file_icons_with_twisties() {
+        let t = bundled(Some("vs-seti")).theme.unwrap();
+        assert!(t.has_file_icons() && !t.has_folder_icons());
     }
 
     #[test]

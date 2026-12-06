@@ -89,7 +89,7 @@ impl Workbench {
             .bg(color(cx, "sideBar.background"))
             .text_color(color(cx, "sideBarSectionHeader.foreground"))
             .hover(move |s| s.bg(hover_bg))
-            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "sideBarSectionHeader.foreground")))
+            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "sideBarSectionHeader.foreground")).mx(px(2. * s)))
             .child(name)
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(ex) = &mut this.explorer {
@@ -141,9 +141,11 @@ impl Workbench {
         let is_dir = row.is_dir;
         let row_fg = if selected { sel_fg } else { color(cx, "foreground") };
         let file_icon = if is_dir { file_icons::folder_icon(cx, &row.name, row.expanded, row_fg) } else { file_icons::file_icon(cx, &row.name, row_fg) };
-        let arrows = !file_icons::hides_explorer_arrows(cx);
+        // VS Code drops the twistie's space when the theme hides arrows, and for files when their icons take its place.
+        let twistie = !file_icons::hides_explorer_arrows(cx) && (is_dir || !file_icons::aligns_icons_and_twisties(cx));
+        let has_icon = file_icon.is_some();
         let guides = (0..row.depth).filter(|_| ex.hovered).map(move |d| {
-            div().absolute().top_0().h_full().left(px((d as f32 * INDENT + TWISTIE / 2.0) * s)).w(px(1.)).bg(guide)
+            div().absolute().top_0().h_full().left(px(((d + 1) as f32 * INDENT + TWISTIE / 2.0) * s)).w(px(1.)).bg(guide)
         });
         div()
             .w_full()
@@ -157,15 +159,18 @@ impl Workbench {
                     .rounded(px(4. * s))
                     .flex()
                     .items_center()
-                    .pl(px(row.depth as f32 * INDENT * s))
+                    .pl(px((row.depth + 1) as f32 * INDENT * s))
                     .when(selected, |d| d.bg(sel_bg).text_color(sel_fg))
                     .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
                     .children(guides)
-                    .child(div().w(px(TWISTIE * s)).h(px(TWISTIE * s)).flex_none().when(is_dir && arrows, |d| {
-                        d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "foreground")))
-                    }))
+                    .when(twistie, |d| {
+                        // VS Code's twistie: 16 px plus 6 px after it, the chevron drawn 3 px right.
+                        d.child(div().w(px(TWISTIE * s)).h(px(TWISTIE * s)).mr(px(6. * s)).flex_none().relative().left(px(3. * s)).when(is_dir, |d| {
+                            d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "foreground")))
+                        }))
+                    })
                     .children(file_icon)
-                    .child(div().pl(px(6. * s)).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
+                    .child(div().when(has_icon, |d| d.pl(px(6. * s))).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                         this.explorer_activate(i, path.clone(), is_dir, ev.click_count() >= 2, window, cx);
                     })),
