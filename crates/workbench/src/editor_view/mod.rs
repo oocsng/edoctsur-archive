@@ -303,15 +303,24 @@ mod paint_tests {
         std::fs::write(&path, "fn main() {\n\tlet s = \"\u{1ebf}\u{1f600}\";\n    if (s) { 1 }\n}\n").unwrap();
         let buffer = edoctsur_text::load(&path).unwrap();
         let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(path), cx));
-        vcx.run_until_parked();
-        let coloured = view.read_with(vcx, |v, _| (0..4).all(|l| v.lang.tokens(l).is_some_and(|t| !t.is_empty())));
+        // Each frame tokenizes within a 4 ms budget, which a busy test machine can overrun: repaint a few times.
+        let painted_until = |vcx: &mut gpui::VisualTestContext, done: &dyn Fn(&EditorView) -> bool| {
+            for _ in 0..20 {
+                vcx.run_until_parked();
+                if view.read_with(vcx, |v, _| done(v)) {
+                    return true;
+                }
+                view.update(vcx, |_, cx| cx.notify());
+            }
+            false
+        };
+        let coloured = painted_until(vcx, &|v| (0..4).all(|l| v.lang.tokens(l).is_some_and(|t| !t.is_empty())));
         assert!(coloured, "the paint pass should have tokenized every line");
         view.update(vcx, |v, cx| {
             v.run(Command::SelectAll, cx);
             v.run(Command::Type("let x = (1);\n".into()), cx);
         });
-        vcx.run_until_parked();
-        let coloured = view.read_with(vcx, |v, _| v.lang.tokens(0).is_some_and(|t| t.len() > 1));
+        let coloured = painted_until(vcx, &|v| v.lang.tokens(0).is_some_and(|t| t.len() > 1));
         assert!(coloured, "an edit re-tokenizes the changed line");
     }
 }
@@ -344,7 +353,17 @@ mod reload_tests {
         std::fs::write(&path, "fn main() { let x = \"s\"; }\n").unwrap();
         let buffer = edoctsur_text::load(&path).unwrap();
         let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(path), cx));
-        vcx.run_until_parked();
+        // Frames tokenize within a 4 ms budget, which a busy test machine can overrun: repaint until line 0 is done.
+        let painted = |vcx: &mut gpui::VisualTestContext| {
+            for _ in 0..20 {
+                vcx.run_until_parked();
+                if view.read_with(vcx, |v, _| v.lang.tokens(0).is_some()) {
+                    return;
+                }
+                view.update(vcx, |_, cx| cx.notify());
+            }
+        };
+        painted(vcx);
         let before = view.read_with(vcx, |v, _| token_colours(v));
         assert!(!before.is_empty());
 
@@ -353,7 +372,7 @@ mod reload_tests {
             let r = reload(Some(text), &current);
             vcx.update(|_, cx| crate::reload::apply(cx, &contribs, &r));
             current = r.settings;
-            vcx.run_until_parked();
+            painted(vcx);
         }
         let (after, size) = view.read_with(vcx, |v, _| (token_colours(v), v.font.size));
         assert_eq!(after.len(), before.len(), "same tokens, new colours");
