@@ -178,28 +178,14 @@ colorize_tests! {
     (dockerfile, "Dockerfile"),
     (basic_java, "basic.java"),
     (git_rebase_todo, "git-rebase-todo"),
-    // begin/while: source.yaml root uses begin/while to enter source.yaml.1.2
-    #[ignore = "Task 6"]
     (issue_1550_yaml, "issue-1550.yaml"),
-    // begin/while: source.yaml root uses begin/while to enter source.yaml.1.2
-    #[ignore = "Task 6"]
     (issue_224862_yaml, "issue-224862.yaml"),
-    // begin/while + embedded language: markdown fenced_code_block_csharp uses while
-    #[ignore = "Task 6"]
     (issue_279576_md, "issue-279576.md"),
-    // grammar injections: text.html.php injects <?php into embedded JS/HTML
-    #[ignore = "Task 6"]
     (issue_28354_php, "issue-28354.php"),
-    // begin/while: source.yaml root uses begin/while to enter source.yaml.1.2
-    #[ignore = "Task 6"]
     (issue_4008_yaml, "issue-4008.yaml"),
-    // begin/while: source.yaml root uses begin/while to enter source.yaml.1.2
-    #[ignore = "Task 6"]
     (issue_6303_yaml, "issue-6303.yaml"),
     (issue_76997_php, "issue-76997.php"),
     (makefile, "makefile"),
-    // injectTo + begin/while: markdown.math.* injected into text.html.markdown
-    #[ignore = "Task 6"]
     (md_math_md, "md-math.md"),
     (test_13777_go, "test-13777.go"),
     (test_166781_rs, "test-166781.rs"),
@@ -209,8 +195,6 @@ colorize_tests! {
     (test_23630_cpp, "test-23630.cpp"),
     (test_23850_cpp, "test-23850.cpp"),
     (test_241001_ts, "test-241001.ts"),
-    // begin/while: text.html.markdown #html <pre> block uses while
-    #[ignore = "Task 6"]
     (test_33886_md, "test-33886.md"),
     (test_4287_pug, "test-4287.pug"),
     (test_6611_rs, "test-6611.rs"),
@@ -229,8 +213,6 @@ colorize_tests! {
     (test_issue5431_ts, "test-issue5431.ts"),
     (test_issue5465_ts, "test-issue5465.ts"),
     (test_issue5566_ts, "test-issue5566.ts"),
-    // injectTo + begin/while: documentation.injection.ts injected into source.ts
-    #[ignore = "Task 6"]
     (test_jsdoc_multiline_type_ts, "test-jsdoc-multiline-type.ts"),
     (test_keywords_ts, "test-keywords.ts"),
     (test_members_ts, "test-members.ts"),
@@ -247,11 +229,7 @@ colorize_tests! {
     (test_code_snippets, "test.code-snippets"),
     (test_coffee, "test.coffee"),
     (test_cpp, "test.cpp"),
-    // begin/while: source.cs #comment uses begin/while for // line comments
-    #[ignore = "Task 6"]
     (test_cs, "test.cs"),
-    // begin/while + grammar injections: text.html.cshtml embeds source.cs #comment and uses injections
-    #[ignore = "Task 6"]
     (test_cshtml, "test.cshtml"),
     (test_css, "test.css"),
     (test_cu, "test.cu"),
@@ -274,13 +252,9 @@ colorize_tests! {
     (test_log, "test.log"),
     (test_lua, "test.lua"),
     (test_m, "test.m"),
-    // begin/while: text.html.markdown #paragraph and block rules use while
-    #[ignore = "Task 6"]
     (test_md, "test.md"),
     (test_mm, "test.mm"),
     (test_p6, "test.p6"),
-    // grammar injections: text.html.php injects <?php into HTML
-    #[ignore = "Task 6"]
     (test_php, "test.php"),
     (test_pl, "test.pl"),
     (test_ps1, "test.ps1"),
@@ -290,8 +264,6 @@ colorize_tests! {
     (test_rb, "test.rb"),
     (test_regexp_ts, "test.regexp.ts"),
     (test_rs, "test.rs"),
-    // begin/while: source.rst #literal-block and block rules use while
-    #[ignore = "Task 6"]
     (test_rst, "test.rst"),
     (test_scss, "test.scss"),
     (test_sh, "test.sh"),
@@ -303,8 +275,6 @@ colorize_tests! {
     (test_ts, "test.ts"),
     (test_vb, "test.vb"),
     (test_xml, "test.xml"),
-    // begin/while: source.yaml root uses begin/while to enter source.yaml.1.2
-    #[ignore = "Task 6"]
     (test_yaml, "test.yaml"),
     (test2_pl, "test2.pl"),
     (test6916_js, "test6916.js"),
@@ -457,4 +427,170 @@ fn largest_fixture_tokenizes_well_under_one_second() {
         elapsed.as_millis() < 1000,
         "test.scss took {elapsed:?} in debug, expected well under 1s"
     );
+}
+
+#[test]
+fn injection_priority_orders_left_local_default_right() {
+    let dir = tempfile::tempdir().unwrap();
+    let host_path = dir.path().join("host.tmLanguage.json");
+    let left_path = dir.path().join("left.tmLanguage.json");
+    std::fs::write(
+        &host_path,
+        r#"{
+            "scopeName": "source.host",
+            "patterns": [
+                { "match": "alpha|beta", "name": "local.hit" }
+            ],
+            "injections": {
+                "R:source.host": {
+                    "patterns": [
+                        { "match": "gamma|delta", "name": "right.hit" }
+                    ]
+                },
+                "source.host": {
+                    "patterns": [
+                        { "match": "beta|gamma", "name": "default.hit" }
+                    ]
+                }
+            }
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &left_path,
+        r#"{
+            "scopeName": "source.left",
+            "injectionSelector": "L:source.host",
+            "patterns": [
+                { "match": "alpha", "name": "left.hit" }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let reg = Registry::new(&[
+        GrammarContribution {
+            language: Some("host".into()),
+            scope_name: "source.host".into(),
+            path: host_path,
+            embedded_languages: Default::default(),
+            injection_to: Vec::new(),
+        },
+        GrammarContribution {
+            language: None,
+            scope_name: "source.left".into(),
+            path: left_path,
+            embedded_languages: Default::default(),
+            injection_to: vec!["source.host".into()],
+        },
+    ]);
+    let grammar = reg.grammar("source.host").expect("host grammar loads");
+    let line = "alpha beta gamma delta";
+    let res = grammar.tokenize_line(&reg, line, &grammar.initial_state());
+    let hits: Vec<(&str, &str)> = res
+        .tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tok)| {
+            let end = res.tokens.get(i + 1).map_or(line.len(), |n| n.start);
+            let text = line[tok.start..end].trim();
+            if text.is_empty() {
+                None
+            } else {
+                Some((text, tok.scopes.last().unwrap().as_ref()))
+            }
+        })
+        .collect();
+    assert_eq!(
+        hits,
+        vec![
+            ("alpha", "left.hit"),
+            ("beta", "local.hit"),
+            ("gamma", "default.hit"),
+            ("delta", "right.hit"),
+        ]
+    );
+}
+
+#[test]
+fn begin_while_backrefs_distinguish_states_and_terminate_when_while_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quote.tmLanguage.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "scopeName": "source.quote",
+            "patterns": [
+                {
+                    "name": "markup.quote",
+                    "begin": "^(>+)\\s*",
+                    "while": "^\\1\\s*",
+                    "whileCaptures": {
+                        "0": { "name": "punctuation.quote.cont" }
+                    },
+                    "patterns": [
+                        { "match": "hi", "name": "keyword.hi" }
+                    ]
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let reg = Registry::new(&[GrammarContribution {
+        language: Some("quote".into()),
+        scope_name: "source.quote".into(),
+        path,
+        embedded_languages: Default::default(),
+        injection_to: Vec::new(),
+    }]);
+    let grammar = reg.grammar("source.quote").expect("quote grammar loads");
+    let init = grammar.initial_state();
+
+    let s_one = grammar.tokenize_line(&reg, "> a", &init).end_state;
+    let s_two = grammar.tokenize_line(&reg, ">> a", &init).end_state;
+    assert_ne!(s_one, s_two, "different while backrefs must produce distinct states");
+
+    let cont = grammar.tokenize_line(&reg, ">> hi", &s_two);
+    assert_eq!(cont.end_state, s_two);
+    let cont_scopes: Vec<&str> = cont.tokens.last().unwrap().scopes.iter().map(|s| s.as_ref()).collect();
+    assert_eq!(cont_scopes, vec!["source.quote", "markup.quote", "keyword.hi"]);
+
+    // Only one `>` fails the `>>` while condition and pops back to root.
+    let ended = grammar.tokenize_line(&reg, "plain", &s_two);
+    assert_eq!(ended.end_state, grammar.tokenize_line(&reg, "plain", &init).end_state);
+}
+
+#[test]
+fn invalid_while_and_injection_rules_do_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken_t6.tmLanguage.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "scopeName": "source.broken6",
+            "patterns": [
+                { "begin": "^go", "while": "[unclosed", "name": "meta.broken" },
+                { "match": "ok", "name": "keyword.ok" }
+            ],
+            "injections": {
+                "((invalid": { "patterns": [{ "match": "x", "name": "x" }] },
+                "L:source.broken6": { "patterns": [{ "match": "[bad", "name": "bad" }] }
+            }
+        }"#,
+    )
+    .unwrap();
+
+    let reg = Registry::new(&[GrammarContribution {
+        language: Some("broken6".into()),
+        scope_name: "source.broken6".into(),
+        path,
+        embedded_languages: Default::default(),
+        injection_to: vec!["source.broken6".into()],
+    }]);
+    let grammar = reg.grammar("source.broken6").expect("grammar still loads");
+    let s1 = grammar.tokenize_line(&reg, "go", &grammar.initial_state()).end_state;
+    let l2 = grammar.tokenize_line(&reg, "ok", &s1);
+    let scopes: Vec<&str> = l2.tokens[0].scopes.iter().map(|s| s.as_ref()).collect();
+    assert_eq!(scopes, vec!["source.broken6", "keyword.ok"]);
 }

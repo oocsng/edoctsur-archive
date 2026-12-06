@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 
 use crate::regex::{CompiledRegex, has_backrefs};
 use crate::rule::{
-    CaptureRule, EndPattern, IncludeTarget, LazyRegex, PatternItem, RepoId, Rule, RuleId, RuleKind,
+    CaptureRule, EndPattern, IncludeTarget, InjectionClause, InjectionRule, LazyRegex, PatternItem,
+    RepoId, Rule, RuleId, RuleKind, WhilePattern, parse_selector_clauses,
 };
 use crate::state::{StateFrame, StateStack};
 use crate::tokenizer::{LineTokens, tokenize_line_impl};
@@ -17,6 +18,8 @@ use crate::tokenizer::{LineTokens, tokenize_line_impl};
 pub struct Registry {
     paths: HashMap<String, PathBuf>,
     scopes_by_lang: HashMap<String, String>,
+    injectors_by_target: HashMap<String, Vec<String>>,
+    embedded_languages: HashMap<String, BTreeMap<String, String>>,
     cache: RwLock<HashMap<String, Option<Arc<Grammar>>>>,
 }
 
@@ -24,15 +27,31 @@ impl Registry {
     pub fn new(grammars: &[GrammarContribution]) -> Self {
         let mut paths = HashMap::new();
         let mut scopes_by_lang = HashMap::new();
+        let mut injectors_by_target: HashMap<String, Vec<String>> = HashMap::new();
+        let mut embedded_languages: HashMap<String, BTreeMap<String, String>> = HashMap::new();
         for g in grammars {
             paths.insert(g.scope_name.clone(), g.path.clone());
             if let Some(lang) = &g.language {
                 scopes_by_lang.insert(lang.clone(), g.scope_name.clone());
             }
+            for target in &g.injection_to {
+                let list = injectors_by_target.entry(target.clone()).or_default();
+                if !list.contains(&g.scope_name) {
+                    list.push(g.scope_name.clone());
+                }
+            }
+            if !g.embedded_languages.is_empty() {
+                embedded_languages
+                    .entry(g.scope_name.clone())
+                    .or_default()
+                    .extend(g.embedded_languages.clone());
+            }
         }
         Self {
             paths,
             scopes_by_lang,
+            injectors_by_target,
+            embedded_languages,
             cache: RwLock::new(HashMap::new()),
         }
     }
@@ -56,6 +75,52 @@ impl Registry {
     /// Returns the TextMate scope name registered for `language_id`, if any.
     pub fn scope_for_language(&self, language_id: &str) -> Option<&str> {
         self.scopes_by_lang.get(language_id).map(String::as_str)
+    }
+
+    pub(crate) fn has_injectors_for(&self, target_scope: &str) -> bool {
+        if self.injectors_by_target.is_empty() {
+            return false;
+        }
+        let mut prefix = target_scope;
+        loop {
+            if self.injectors_by_target.contains_key(prefix) {
+                return true;
+            }
+            match prefix.rfind('.') {
+                Some(dot) => prefix = &prefix[..dot],
+                None => return false,
+            }
+        }
+    }
+
+    pub(crate) fn injector_grammars(&self, target_scope: &str) -> Vec<Arc<GrammarInner>> {
+        if !self.has_injectors_for(target_scope) {
+            return Vec::new();
+        }
+        let mut scopes: Vec<&str> = Vec::new();
+        let mut prefix = target_scope;
+        loop {
+            if let Some(list) = self.injectors_by_target.get(prefix) {
+                for s in list {
+                    if !scopes.contains(&s.as_str()) {
+                        scopes.push(s.as_str());
+                    }
+                }
+            }
+            match prefix.rfind('.') {
+                Some(dot) => prefix = &prefix[..dot],
+                None => break,
+            }
+        }
+        scopes
+            .into_iter()
+            .filter_map(|s| self.grammar(s).map(|g| Arc::clone(&g.inner)))
+            .collect()
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn embedded_languages(&self, scope_name: &str) -> Option<&BTreeMap<String, String>> {
+        self.embedded_languages.get(scope_name)
     }
 
     fn load_grammar(&self, scope_name: &str) -> Option<Arc<Grammar>> {
@@ -118,7 +183,13 @@ pub(crate) struct CandidateRule {
     pub(crate) rule_id: RuleId,
 }
 
-type ExpandedCandidatesMap = HashMap<(RuleId, Arc<str>), Arc<Vec<CandidateRule>>>;
+pub(crate) struct ExpandedRule {
+    pub(crate) candidates: Vec<CandidateRule>,
+    /// Distinct external grammars referenced while expanding this rule.
+    pub(crate) referenced_grammars: Vec<Arc<GrammarInner>>,
+}
+
+type ExpandedCandidatesMap = HashMap<(RuleId, Arc<str>), Arc<ExpandedRule>>;
 
 pub(crate) struct GrammarInner {
     pub(crate) scope_name: Arc<str>,
@@ -126,11 +197,15 @@ pub(crate) struct GrammarInner {
     pub(crate) rules: Vec<Rule>,
     /// Lexical repositories: index 0 is the grammar's top-level `repository`.
     pub(crate) repos: Vec<HashMap<String, RuleId>>,
+    /// Grammar-level `"injections"` map (selector -> rule).
+    pub(crate) own_injections: Vec<InjectionRule>,
+    /// Top-level `"injectionSelector"` used when this grammar is contributed via `injectTo`.
+    pub(crate) injection_selector: Vec<InjectionClause>,
     /// Cached root frame for lines starting at depth 1 (root grammar).
     root_frame: OnceLock<Arc<StateFrame>>,
     /// Expanded candidate rule lists keyed by `(container_rule_id, base_scope_name)`.
     expanded_cache: RwLock<ExpandedCandidatesMap>,
-    /// Cache of dynamically resolved `end` regexes (after backref substitution).
+    /// Cache of dynamically resolved `end`/`while` regexes (after backref substitution).
     dynamic_end_cache: RwLock<HashMap<String, Arc<CompiledRegex>>>,
     /// Ensures at most one invalid-regex warning is printed per grammar.
     warned_invalid_regex: AtomicBool,
@@ -168,11 +243,42 @@ impl GrammarInner {
             kind: RuleKind::IncludeOnly { patterns },
         };
 
+        let mut own_injections = Vec::new();
+        if let Some(inj_obj) = obj.get("injections").and_then(Value::as_object) {
+            for (selector_str, rule_val) in inj_obj {
+                let Some(rule_obj) = rule_val.as_object() else {
+                    continue;
+                };
+                if is_disabled(rule_obj) {
+                    continue;
+                }
+                let clauses = parse_selector_clauses(selector_str);
+                if clauses.is_empty() {
+                    continue;
+                }
+                let id = builder.alloc_placeholder();
+                let rule = builder.parse_rule_body(rule_obj, &repo_chain);
+                builder.rules[id.0 as usize] = rule;
+                own_injections.push(InjectionRule {
+                    clauses,
+                    rule_id: id,
+                });
+            }
+        }
+
+        let injection_selector = obj
+            .get("injectionSelector")
+            .and_then(Value::as_str)
+            .map(parse_selector_clauses)
+            .unwrap_or_default();
+
         Self {
             scope_name,
             root_rule,
             rules: builder.rules,
             repos: builder.repos,
+            own_injections,
+            injection_selector,
             root_frame: OnceLock::new(),
             expanded_cache: RwLock::new(HashMap::new()),
             dynamic_end_cache: RwLock::new(HashMap::new()),
@@ -223,31 +329,36 @@ impl GrammarInner {
         )
     }
 
-    /// Returns the flattened, priority-ordered candidate rules for `rule_id`
-    /// when tokenizing under `base_grammar`.
-    pub(crate) fn candidates(
+    /// Returns the flattened, priority-ordered candidate rules and referenced external grammars
+    /// for `rule_id` when tokenizing under `base_grammar`.
+    pub(crate) fn expanded(
         self: &Arc<Self>,
         rule_id: RuleId,
         base_grammar: &Arc<GrammarInner>,
         reg: &Registry,
-    ) -> Arc<Vec<CandidateRule>> {
+    ) -> Arc<ExpandedRule> {
         let key = (rule_id, Arc::clone(&base_grammar.scope_name));
         if let Some(cached) = self.expanded_cache.read().unwrap().get(&key) {
             return Arc::clone(cached);
         }
 
-        let mut out = Vec::new();
+        let mut candidates = Vec::new();
+        let mut referenced_grammars = Vec::new();
+        let mut seen_grammars = HashSet::new();
+        seen_grammars.insert(Arc::as_ptr(self));
         let mut visited_containers = HashSet::new();
         let mut added_rules = HashSet::new();
-        // Start expanding the container's patterns without blocking a BeginEnd rule
+        // Start expanding the container's patterns without blocking a BeginEnd/BeginWhile rule
         // from matching recursively inside its own body.
         let patterns = match &self.rule(rule_id).kind {
             RuleKind::IncludeOnly { patterns } => {
                 visited_containers.insert((Arc::as_ptr(self), rule_id));
                 patterns.as_slice()
             }
-            RuleKind::BeginEnd { patterns, .. } => patterns.as_slice(),
-            RuleKind::Match { .. } | RuleKind::BeginWhileUnsupported => &[],
+            RuleKind::BeginEnd { patterns, .. } | RuleKind::BeginWhile { patterns, .. } => {
+                patterns.as_slice()
+            }
+            RuleKind::Match { .. } => &[],
         };
         expand_pattern_list(
             self,
@@ -256,15 +367,43 @@ impl GrammarInner {
             reg,
             &mut visited_containers,
             &mut added_rules,
-            &mut out,
+            &mut seen_grammars,
+            &mut referenced_grammars,
+            &mut candidates,
         );
-        let arc = Arc::new(out);
+        let arc = Arc::new(ExpandedRule {
+            candidates,
+            referenced_grammars,
+        });
 
         let mut cache = self.expanded_cache.write().unwrap();
         Arc::clone(cache.entry(key).or_insert_with(|| Arc::clone(&arc)))
     }
+
+    /// Expands an injection's target rule into candidates (handles both `IncludeOnly` wrappers
+    /// and direct `Match` / `BeginEnd` / `BeginWhile` injection rules).
+    pub(crate) fn injection_candidates(
+        self: &Arc<Self>,
+        rule_id: RuleId,
+        base_grammar: &Arc<GrammarInner>,
+        reg: &Registry,
+    ) -> Arc<ExpandedRule> {
+        match &self.rule(rule_id).kind {
+            RuleKind::IncludeOnly { .. } => self.expanded(rule_id, base_grammar, reg),
+            RuleKind::Match { .. }
+            | RuleKind::BeginEnd { .. }
+            | RuleKind::BeginWhile { .. } => Arc::new(ExpandedRule {
+                candidates: vec![CandidateRule {
+                    grammar: Arc::clone(self),
+                    rule_id,
+                }],
+                referenced_grammars: Vec::new(),
+            }),
+        }
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expand_container(
     grammar: &Arc<GrammarInner>,
     rule_id: RuleId,
@@ -272,8 +411,13 @@ fn expand_container(
     reg: &Registry,
     visited_containers: &mut HashSet<(*const GrammarInner, RuleId)>,
     added_rules: &mut HashSet<(*const GrammarInner, RuleId)>,
+    seen_grammars: &mut HashSet<*const GrammarInner>,
+    referenced_grammars: &mut Vec<Arc<GrammarInner>>,
     out: &mut Vec<CandidateRule>,
 ) {
+    if seen_grammars.insert(Arc::as_ptr(grammar)) {
+        referenced_grammars.push(Arc::clone(grammar));
+    }
     let key = (Arc::as_ptr(grammar), rule_id);
     if !visited_containers.insert(key) {
         return;
@@ -281,8 +425,10 @@ fn expand_container(
 
     let patterns = match &grammar.rule(rule_id).kind {
         RuleKind::IncludeOnly { patterns } => patterns.as_slice(),
-        RuleKind::BeginEnd { patterns, .. } => patterns.as_slice(),
-        RuleKind::Match { .. } | RuleKind::BeginWhileUnsupported => return,
+        RuleKind::BeginEnd { patterns, .. } | RuleKind::BeginWhile { patterns, .. } => {
+            patterns.as_slice()
+        }
+        RuleKind::Match { .. } => return,
     };
 
     expand_pattern_list(
@@ -292,10 +438,13 @@ fn expand_container(
         reg,
         visited_containers,
         added_rules,
+        seen_grammars,
+        referenced_grammars,
         out,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expand_rule_ref(
     grammar: &Arc<GrammarInner>,
     rule_id: RuleId,
@@ -303,10 +452,17 @@ fn expand_rule_ref(
     reg: &Registry,
     visited_containers: &mut HashSet<(*const GrammarInner, RuleId)>,
     added_rules: &mut HashSet<(*const GrammarInner, RuleId)>,
+    seen_grammars: &mut HashSet<*const GrammarInner>,
+    referenced_grammars: &mut Vec<Arc<GrammarInner>>,
     out: &mut Vec<CandidateRule>,
 ) {
+    if seen_grammars.insert(Arc::as_ptr(grammar)) {
+        referenced_grammars.push(Arc::clone(grammar));
+    }
     match &grammar.rule(rule_id).kind {
-        RuleKind::Match { .. } | RuleKind::BeginEnd { .. } => {
+        RuleKind::Match { .. }
+        | RuleKind::BeginEnd { .. }
+        | RuleKind::BeginWhile { .. } => {
             let key = (Arc::as_ptr(grammar), rule_id);
             if added_rules.insert(key) {
                 out.push(CandidateRule {
@@ -323,13 +479,15 @@ fn expand_rule_ref(
                 reg,
                 visited_containers,
                 added_rules,
+                seen_grammars,
+                referenced_grammars,
                 out,
             );
         }
-        RuleKind::BeginWhileUnsupported => {}
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expand_pattern_list(
     grammar: &Arc<GrammarInner>,
     patterns: &[PatternItem],
@@ -337,6 +495,8 @@ fn expand_pattern_list(
     reg: &Registry,
     visited_containers: &mut HashSet<(*const GrammarInner, RuleId)>,
     added_rules: &mut HashSet<(*const GrammarInner, RuleId)>,
+    seen_grammars: &mut HashSet<*const GrammarInner>,
+    referenced_grammars: &mut Vec<Arc<GrammarInner>>,
     out: &mut Vec<CandidateRule>,
 ) {
     for item in patterns {
@@ -349,6 +509,8 @@ fn expand_pattern_list(
                     reg,
                     visited_containers,
                     added_rules,
+                    seen_grammars,
+                    referenced_grammars,
                     out,
                 );
             }
@@ -361,6 +523,8 @@ fn expand_pattern_list(
                         reg,
                         visited_containers,
                         added_rules,
+                        seen_grammars,
+                        referenced_grammars,
                         out,
                     );
                 }
@@ -372,6 +536,8 @@ fn expand_pattern_list(
                         reg,
                         visited_containers,
                         added_rules,
+                        seen_grammars,
+                        referenced_grammars,
                         out,
                     );
                 }
@@ -386,6 +552,8 @@ fn expand_pattern_list(
                                 reg,
                                 visited_containers,
                                 added_rules,
+                                seen_grammars,
+                                referenced_grammars,
                                 out,
                             );
                             break;
@@ -403,6 +571,8 @@ fn expand_pattern_list(
                                     reg,
                                     visited_containers,
                                     added_rules,
+                                    seen_grammars,
+                                    referenced_grammars,
                                     out,
                                 );
                             }
@@ -414,6 +584,8 @@ fn expand_pattern_list(
                                 reg,
                                 visited_containers,
                                 added_rules,
+                                seen_grammars,
+                                referenced_grammars,
                                 out,
                             );
                         }
@@ -532,10 +704,41 @@ impl GrammarBuilder {
         }
 
         if let Some(begin_pat) = obj.get("begin").and_then(Value::as_str) {
-            if obj.get("while").and_then(Value::as_str).is_some() {
-                // begin/while rules are implemented in Task 6.
+            let fallback_captures = obj.get("captures").and_then(Value::as_object);
+            let begin_captures = obj
+                .get("beginCaptures")
+                .and_then(Value::as_object)
+                .or(fallback_captures)
+                .map(|m| self.parse_captures(m, repo_chain))
+                .unwrap_or_default();
+            let patterns = obj
+                .get("patterns")
+                .and_then(Value::as_array)
+                .map(|arr| self.parse_patterns(arr, repo_chain))
+                .unwrap_or_default();
+
+            if let Some(while_pat) = obj.get("while").and_then(Value::as_str) {
+                let while_pattern = if has_backrefs(while_pat) {
+                    WhilePattern::Dynamic(while_pat.to_owned())
+                } else {
+                    WhilePattern::Static(LazyRegex::new(while_pat.to_owned()))
+                };
+                let while_captures = obj
+                    .get("whileCaptures")
+                    .and_then(Value::as_object)
+                    .or(fallback_captures)
+                    .map(|m| self.parse_captures(m, repo_chain))
+                    .unwrap_or_default();
                 return Rule {
-                    kind: RuleKind::BeginWhileUnsupported,
+                    kind: RuleKind::BeginWhile {
+                        begin: LazyRegex::new(begin_pat.to_owned()),
+                        while_pattern,
+                        name,
+                        content_name,
+                        begin_captures,
+                        while_captures,
+                        patterns,
+                    },
                 };
             }
 
@@ -545,24 +748,11 @@ impl GrammarBuilder {
                 None => EndPattern::Never,
             };
 
-            let fallback_captures = obj.get("captures").and_then(Value::as_object);
-            let begin_captures = obj
-                .get("beginCaptures")
-                .and_then(Value::as_object)
-                .or(fallback_captures)
-                .map(|m| self.parse_captures(m, repo_chain))
-                .unwrap_or_default();
             let end_captures = obj
                 .get("endCaptures")
                 .and_then(Value::as_object)
                 .or(fallback_captures)
                 .map(|m| self.parse_captures(m, repo_chain))
-                .unwrap_or_default();
-
-            let patterns = obj
-                .get("patterns")
-                .and_then(Value::as_array)
-                .map(|arr| self.parse_patterns(arr, repo_chain))
                 .unwrap_or_default();
 
             let apply_end_pattern_last = is_truthy(obj.get("applyEndPatternLast"));
@@ -735,5 +925,28 @@ fn plist_to_json(v: plist::Value) -> Value {
         }
         plist::Value::Real(f) => Value::from(f),
         _ => Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_carries_embedded_languages() {
+        let mut embedded = BTreeMap::new();
+        embedded.insert("meta.embedded.block.js".into(), "javascript".into());
+        embedded.insert("meta.embedded.block.css".into(), "css".into());
+
+        let reg = Registry::new(&[GrammarContribution {
+            language: Some("html".into()),
+            scope_name: "text.html.test".into(),
+            path: PathBuf::from("nonexistent.json"),
+            embedded_languages: embedded.clone(),
+            injection_to: Vec::new(),
+        }]);
+
+        assert_eq!(reg.embedded_languages("text.html.test"), Some(&embedded));
+        assert_eq!(reg.embedded_languages("source.unknown"), None);
     }
 }
