@@ -114,6 +114,7 @@ pub struct EditorView {
     hover: HoverState,
     pub(crate) suggest: SuggestState,
     pub(crate) hints: HintsState,
+    pub(crate) rename: Option<crate::rename::Rename>,
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
@@ -192,6 +193,7 @@ impl EditorView {
             hover: HoverState::default(),
             suggest: SuggestState::default(),
             hints: HintsState::default(),
+            rename: None,
             link: None,
             input_at: None,
         }
@@ -349,6 +351,10 @@ impl EditorView {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.rename_key(&keystroke_name(&ev.keystroke), cx) {
+            cx.stop_propagation();
+            return;
+        }
         if ev.keystroke.key == "escape" && self.hover.is_visible() {
             self.hover.hide(cx);
             cx.stop_propagation();
@@ -367,6 +373,8 @@ impl EditorView {
             crate::lsp::apply::format_document(cx.entity(), cx).detach();
         } else if id == "editor.action.triggerSuggest" {
             self.suggest_request(Trigger::Invoked, None, cx);
+        } else if id == "editor.action.rename" {
+            self.rename_start(cx);
         } else if id == "editor.action.triggerParameterHints" {
             self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
         } else if let Some(kind) = GotoKind::from_command(id) {
@@ -474,6 +482,8 @@ impl Render for EditorView {
         let suggest = self.suggest.render(word_start, self.bounds, &self.font, cx);
         let hints_at = self.hints.model.is_some().then(|| self.point_at(window, self.state.primary().head));
         let hints = self.hints.render(hints_at, self.bounds, &self.font, cx);
+        let measure = |t: &str| f32::from(element::shape(window, &self.font, t, gpui::transparent_black()).width);
+        let rename = self.rename.as_ref().and_then(|r| r.render(self.point_at(window, r.at), &self.font, &measure, cx));
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -490,6 +500,7 @@ impl Render for EditorView {
             .children(hover)
             .children(suggest)
             .children(hints)
+            .children(rename)
     }
 }
 

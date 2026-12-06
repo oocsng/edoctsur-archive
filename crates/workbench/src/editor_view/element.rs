@@ -461,6 +461,7 @@ impl EditorView {
         self.hover.hide(cx);
         self.suggest_close(cx);
         self.hints_close(cx);
+        self.rename_close(cx);
         window.focus(&self.focus, cx);
         let b = self.bounds;
         if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - scrollbar_width(ui_scale(cx)) {

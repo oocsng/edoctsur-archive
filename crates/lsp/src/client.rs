@@ -14,7 +14,7 @@ use std::time::Duration;
 use lsp_types::{
     ApplyWorkspaceEditParams, ClientCapabilities, CompletionClientCapabilities, CompletionItemCapability,
     CompletionItemCapabilityResolveSupport, DiagnosticTag, DynamicRegistrationClientCapabilities, GotoCapability, HoverClientCapabilities, MarkupKind,
-    ParameterInformationSettings, PublishDiagnosticsClientCapabilities, SignatureHelpClientCapabilities, SignatureInformationSettings, TagSupport, TextDocumentClientCapabilities,
+    ParameterInformationSettings, PublishDiagnosticsClientCapabilities, RenameClientCapabilities, SignatureHelpClientCapabilities, SignatureInformationSettings, TagSupport, TextDocumentClientCapabilities,
     WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
 };
 use serde::de::DeserializeOwned;
@@ -346,6 +346,7 @@ pub fn capabilities() -> ClientCapabilities {
                 }),
                 context_support: Some(true),
             }),
+            rename: Some(RenameClientCapabilities { dynamic_registration: Some(false), prepare_support: Some(true), ..Default::default() }),
             definition: Some(goto),
             implementation: Some(goto),
             type_definition: Some(goto),

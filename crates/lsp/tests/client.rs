@@ -268,3 +268,9 @@ fn signature_help_takes_markdown_offsets_and_per_signature_active_parameter() {
     assert_eq!(info.active_parameter_support, Some(true));
     assert_eq!(help.context_support, Some(true));
 }
+
+#[test]
+fn rename_asks_for_prepare_support() {
+    let rename = capabilities().text_document.unwrap().rename.unwrap();
+    assert_eq!(rename.prepare_support, Some(true));
+}

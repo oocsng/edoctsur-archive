@@ -43,6 +43,9 @@ impl EditorView {
 
 impl EntityInputHandler for EditorView {
     fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+        if let Some(input) = self.rename_input() {
+            return Some(input.text_for_range(range, adjusted));
+        }
         let line = self.input_line();
         let r = self.cols(line, &range);
         *adjusted = Some(r.start.column as usize..r.end.column as usize);
@@ -50,6 +53,9 @@ impl EntityInputHandler for EditorView {
     }
 
     fn selected_text_range(&mut self, _ignore_disabled_input: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+        if let Some(input) = self.rename_input() {
+            return Some(input.selection());
+        }
         let line = self.input_line();
         let s = self.state.primary();
         let clamp = |p: Position| if p.line < line { 0 } else if p.line > line { self.state.buffer.line_len(line) } else { p.column } as usize;
@@ -57,15 +63,26 @@ impl EntityInputHandler for EditorView {
     }
 
     fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
+        if let Some(input) = self.rename_input() {
+            return input.marked();
+        }
         self.marked.map(|m| m.start.column as usize..m.end.column as usize)
     }
 
     fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = self.rename_input_mut() {
+            input.unmark();
+            return cx.notify();
+        }
         self.marked = None;
         cx.notify();
     }
 
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = self.rename_input_mut() {
+            input.replace(range, text);
+            return cx.notify();
+        }
         self.mark_input();
         let composing = self.marked.is_some();
         let plain = range.is_none() && !composing;
@@ -94,6 +111,10 @@ impl EntityInputHandler for EditorView {
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, new_text: &str, new_selected: Option<Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = self.rename_input_mut() {
+            input.replace_and_mark(range, new_text, new_selected);
+            return cx.notify();
+        }
         if self.state.selections().len() > 1 && let Some(prev) = self.replace_prev(&range) {
             // every cursor composes the same text; a selection inside the composition can't be shown on all of them
             self.compose(new_text, prev);
@@ -124,6 +145,13 @@ impl EntityInputHandler for EditorView {
     }
 
     fn bounds_for_range(&mut self, range: Range<usize>, element_bounds: Bounds<Pixels>, w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        if let (Some(rename), Some(input)) = (self.rename.as_ref(), self.rename_input()) {
+            let text = input.text();
+            let shaped = shape(w, &self.font, &text, gpui::transparent_black());
+            let x = |col: usize| f32::from(shaped.x_for_index(col_to_byte(&text, col as u32)));
+            let (at_x, at_y) = self.point_at(w, rename.at);
+            return Some(Bounds::new(point(element_bounds.left() + px(at_x + x(range.start)), element_bounds.top() + px(at_y)), size(px(x(range.end) - x(range.start)), px(self.font.line_height))));
+        }
         let line = self.input_line();
         let text = self.state.buffer.line(line);
         let d = Display::new(&text, self.state.options.tab_size);

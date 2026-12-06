@@ -59,6 +59,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-space", "editor.action.triggerSuggest"),
     ("ctrl-shift-space", "editor.action.triggerParameterHints"),
     ("alt-shift-f", "editor.action.formatDocument"),
+    ("f2", "editor.action.rename"),
     ("f12", "editor.action.revealDefinition"),
     ("ctrl-f12", "editor.action.goToImplementation"),
     ("shift-f12", "editor.action.goToReferences"),
@@ -128,6 +129,7 @@ mod tests {
                 || *id == "editor.action.formatDocument"
                 || *id == "editor.action.triggerSuggest"
                 || *id == "editor.action.triggerParameterHints"
+                || *id == "editor.action.rename"
                 || crate::references::GotoKind::from_command(id).is_some();
             assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");
         }

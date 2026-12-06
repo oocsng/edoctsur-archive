@@ -15,6 +15,7 @@ pub mod panel;
 pub mod parameter_hints;
 pub mod problems;
 pub mod references;
+pub mod rename;
 pub mod reload;
 pub mod resources;
 pub mod scale;
