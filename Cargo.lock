@@ -1223,6 +1223,7 @@ dependencies = [
  "edoctsur-extensions",
  "edoctsur-text",
  "edoctsur-theme",
+ "lsp-types",
  "onig",
  "plist",
  "serde_json",

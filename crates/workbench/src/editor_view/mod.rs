@@ -117,6 +117,7 @@ pub struct EditorView {
     pub(crate) hints: HintsState,
     pub(crate) rename: Option<crate::rename::Rename>,
     pub(crate) code_actions: CodeActionsState,
+    pub(crate) semantic: syntax::SemanticState,
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
@@ -165,6 +166,10 @@ impl EditorView {
             cx.notify();
         })
         .detach();
+        cx.observe_global::<crate::colors::ThemeGlobal>(|v, cx| {
+            v.semantic_restyle(cx);
+        })
+        .detach();
         cx.observe_global::<EditorFont>(|v, cx| {
             v.font = cx.global::<EditorFont>().clone();
             cx.notify();
@@ -180,11 +185,12 @@ impl EditorView {
                         v.code_actions_schedule(cx);
                     }
                 }
+                v.semantic_maybe_schedule(cx);
                 cx.notify();
             })
             .detach();
         }
-        EditorView {
+        let mut view = EditorView {
             state,
             path,
             focus: cx.focus_handle(),
@@ -207,9 +213,12 @@ impl EditorView {
             hints: HintsState::default(),
             rename: None,
             code_actions: CodeActionsState::default(),
+            semantic: syntax::SemanticState::default(),
             link: None,
             input_at: None,
-        }
+        };
+        view.semantic_maybe_schedule(cx);
+        view
     }
 
     pub fn lsp_doc(&self) -> Option<DocId> {
@@ -272,6 +281,7 @@ impl EditorView {
             return;
         }
         self.close_lsp(cx);
+        self.semantic_reset();
         self.path = Some(new_path.clone());
         self.lang = ViewLanguage::new(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, Some(&new_path));
         self.lsp_buffer_version = self.state.buffer.version();
@@ -281,6 +291,7 @@ impl EditorView {
             let lang_id = self.lang.id.clone();
             self.lsp_doc = lsp.update(cx, |s, cx| s.open(&new_path, &lang_id, text, cx));
         }
+        self.semantic_maybe_schedule(cx);
     }
 
     fn notify_if_focused(&self, cx: &mut Context<Self>) {
@@ -343,6 +354,7 @@ impl EditorView {
                     s.changed(doc, || buf.text_in(Range { start: Position { line: 0, column: 0 }, end: Position { line: u32::MAX, column: u32::MAX } }), cx);
                 });
             }
+            self.semantic_on_edit(cx);
         }
         self.hover.hide(cx);
         self.suggest_sync(cx);

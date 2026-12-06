@@ -369,6 +369,7 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::suggest_settings_from_json(&lsp_settings));
+        cx.set_global(crate::settings::semantic_highlighting_settings_from_json(&lsp_settings));
         let lsp_folder = folder.clone();
         let lsp = cx.new(|_| {
             let mut servers = crate::lsp::LanguageServers::new(lsp_settings);

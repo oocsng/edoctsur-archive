@@ -285,7 +285,7 @@ impl EditorView {
                     .map(|b| (b.range.start.column..b.range.end.column, if b.unmatched { unexpected } else { bracket_colors[b.depth as usize % 6] }))
                     .collect();
                 let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
-                let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
+                let runs = line_runs(&text, &display, self.lang.tokens(line), self.semantic.tokens_for_line(line), default_style, &br, &mk);
                 let text_runs = apply_diagnostics(&font, &runs, &text, &display, self.line_info(line, n), &diags, &palette);
                 let shaped = window.text_system().shape_line(display.text.clone().into(), px(font.size), &text_runs, None);
                 Shaped { line, text, display, shaped }
@@ -857,7 +857,7 @@ impl EditorView {
             .map(|b| (b.range.start.column..b.range.end.column, if b.unmatched { unexpected } else { bracket_colors[b.depth as usize % 6] }))
             .collect();
         let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
-        let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
+        let runs = line_runs(&text, &display, self.lang.tokens(line), self.semantic.tokens_for_line(line), default_style, &br, &mk);
         apply_diagnostics(&self.font, &runs, &text, &display, self.line_info(line, n), &diags, &palette)
     }
 }

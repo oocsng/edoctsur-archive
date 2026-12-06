@@ -4,6 +4,7 @@ mod cache;
 mod grammar;
 mod regex;
 mod rule;
+pub mod semantic;
 mod state;
 mod theme;
 mod tokenizer;

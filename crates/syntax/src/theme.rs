@@ -134,6 +134,15 @@ impl TokenTheme {
 
     /// Resolves `scopes` (outermost to innermost) to its [`TokenStyle`].
     pub fn style(&self, scopes: &[Arc<str>]) -> TokenStyle {
+        let (foreground, font_style) = self.match_scopes(scopes);
+        TokenStyle {
+            foreground: foreground.unwrap_or(self.default_foreground),
+            font_style: font_style.unwrap_or(self.default_font_style),
+        }
+    }
+
+    /// Matches `scopes` against `tokenColors` without falling back to the theme defaults.
+    pub(crate) fn match_scopes(&self, scopes: &[Arc<str>]) -> (Option<Rgba>, Option<FontStyle>) {
         let mut foreground: Option<Rgba> = None;
         let mut font_style: Option<FontStyle> = None;
 
@@ -146,9 +155,13 @@ impl TokenTheme {
             }
         }
 
+        (foreground, font_style)
+    }
+
+    pub(crate) fn default_style(&self) -> TokenStyle {
         TokenStyle {
-            foreground: foreground.unwrap_or(self.default_foreground),
-            font_style: font_style.unwrap_or(self.default_font_style),
+            foreground: self.default_foreground,
+            font_style: self.default_font_style,
         }
     }
 }

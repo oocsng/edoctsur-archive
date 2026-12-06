@@ -3,4 +3,4 @@ mod load;
 mod registry;
 
 pub use color::{Rgba, ThemeKind};
-pub use load::{Theme, TokenColorRule};
+pub use load::{SemanticTokenStyle, Theme, TokenColorRule};

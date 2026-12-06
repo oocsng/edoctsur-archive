@@ -148,6 +148,44 @@ pub fn suggest_settings_from_json(json: &Value) -> SuggestSettings {
     s
 }
 
+/// `editor.semanticHighlighting.enabled` (default: `"configuredByTheme"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SemanticHighlightingMode {
+    True,
+    False,
+    #[default]
+    ConfiguredByTheme,
+}
+
+/// Semantic highlighting keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SemanticHighlightingSettings {
+    pub enabled: SemanticHighlightingMode,
+}
+
+impl gpui::Global for SemanticHighlightingSettings {}
+
+impl SemanticHighlightingSettings {
+    pub fn is_enabled(self, theme: &edoctsur_theme::Theme) -> bool {
+        match self.enabled {
+            SemanticHighlightingMode::True => true,
+            SemanticHighlightingMode::False => false,
+            SemanticHighlightingMode::ConfiguredByTheme => theme.semantic_highlighting(),
+        }
+    }
+}
+
+/// Reads `editor.semanticHighlighting.enabled` from an already-parsed settings JSON value.
+pub fn semantic_highlighting_settings_from_json(json: &Value) -> SemanticHighlightingSettings {
+    let enabled = match json.get("editor.semanticHighlighting.enabled") {
+        Some(Value::Bool(true)) => SemanticHighlightingMode::True,
+        Some(Value::Bool(false)) => SemanticHighlightingMode::False,
+        Some(Value::String(s)) if s == "configuredByTheme" => SemanticHighlightingMode::ConfiguredByTheme,
+        _ => SemanticHighlightingMode::ConfiguredByTheme,
+    };
+    SemanticHighlightingSettings { enabled }
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
@@ -473,5 +511,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(wrong, FormatSettings::default());
+    }
+
+    #[test]
+    fn semantic_highlighting_settings_default_and_parse() {
+        let def = SemanticHighlightingSettings::default();
+        assert_eq!(def.enabled, SemanticHighlightingMode::ConfiguredByTheme);
+        assert_eq!(semantic_highlighting_settings_from_json(&serde_json::json!({})), def);
+        assert_eq!(
+            semantic_highlighting_settings_from_json(&serde_json::json!({"editor.semanticHighlighting.enabled": true})).enabled,
+            SemanticHighlightingMode::True
+        );
+        assert_eq!(
+            semantic_highlighting_settings_from_json(&serde_json::json!({"editor.semanticHighlighting.enabled": false})).enabled,
+            SemanticHighlightingMode::False
+        );
+        assert_eq!(
+            semantic_highlighting_settings_from_json(&serde_json::json!({"editor.semanticHighlighting.enabled": "configuredByTheme"})).enabled,
+            SemanticHighlightingMode::ConfiguredByTheme
+        );
+        assert_eq!(
+            semantic_highlighting_settings_from_json(&serde_json::json!({"editor.semanticHighlighting.enabled": 42})),
+            def
+        );
     }
 }

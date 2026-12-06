@@ -14,17 +14,30 @@ pub struct TokenColorRule {
     pub font_style: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SemanticTokenStyle {
+    pub foreground: Option<Rgba>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strikethrough: Option<bool>,
+}
+
 pub struct Theme {
     pub name: String,
     pub kind: ThemeKind,
     colors: HashMap<String, Rgba>,
     token_colors: Vec<TokenColorRule>,
+    semantic_highlighting: bool,
+    semantic_token_colors: Vec<(String, SemanticTokenStyle)>,
 }
 
 struct Loaded {
     name: Option<String>,
     colors: HashMap<String, Rgba>,
     token_colors: Vec<TokenColorRule>,
+    semantic_highlighting: Option<bool>,
+    semantic_token_colors: Vec<(String, SemanticTokenStyle)>,
 }
 
 fn load_file(path: &Path, depth: usize) -> Result<Loaded> {
@@ -35,7 +48,13 @@ fn load_file(path: &Path, depth: usize) -> Result<Loaded> {
     let json: serde_json::Value = jsonc_parser::parse_to_serde_value(&text, &Default::default()).with_context(|| format!("parsing {}", path.display()))?;
     let mut out = match json.get("include").and_then(|v| v.as_str()) {
         Some(inc) => load_file(&path.parent().unwrap_or(Path::new("")).join(inc), depth + 1)?,
-        None => Loaded { name: None, colors: HashMap::new(), token_colors: Vec::new() },
+        None => Loaded {
+            name: None,
+            colors: HashMap::new(),
+            token_colors: Vec::new(),
+            semantic_highlighting: None,
+            semantic_token_colors: Vec::new(),
+        },
     };
     if let Some(name) = json.get("name").and_then(|v| v.as_str()) {
         out.name = Some(name.to_string());
@@ -58,7 +77,68 @@ fn load_file(path: &Path, depth: usize) -> Result<Loaded> {
             out.token_colors.push(TokenColorRule { scopes, foreground, background, font_style });
         }
     }
+    if let Some(enabled) = json.get("semanticHighlighting").and_then(|v| v.as_bool()) {
+        out.semantic_highlighting = Some(enabled);
+    }
+    if let Some(sem) = json.get("semanticTokenColors").and_then(|v| v.as_object()) {
+        for (selector, val) in sem {
+            if let Some(style) = parse_semantic_token_style(val) {
+                if let Some(idx) = out.semantic_token_colors.iter().position(|(k, _)| k == selector) {
+                    out.semantic_token_colors.remove(idx);
+                }
+                out.semantic_token_colors.push((selector.clone(), style));
+            }
+        }
+    }
     Ok(out)
+}
+
+fn parse_semantic_token_style(val: &serde_json::Value) -> Option<SemanticTokenStyle> {
+    match val {
+        serde_json::Value::String(s) => Rgba::parse(s).map(|fg| SemanticTokenStyle {
+            foreground: Some(fg),
+            ..Default::default()
+        }),
+        serde_json::Value::Object(obj) => {
+            let mut style = SemanticTokenStyle {
+                foreground: obj.get("foreground").and_then(|v| v.as_str()).and_then(Rgba::parse),
+                ..Default::default()
+            };
+            if let Some(fs) = obj.get("fontStyle").and_then(|v| v.as_str()) {
+                let mut bold = false;
+                let mut italic = false;
+                let mut underline = false;
+                let mut strikethrough = false;
+                for part in fs.split_ascii_whitespace() {
+                    match part {
+                        "bold" => bold = true,
+                        "italic" => italic = true,
+                        "underline" => underline = true,
+                        "strikethrough" => strikethrough = true,
+                        _ => {}
+                    }
+                }
+                style.bold = Some(bold);
+                style.italic = Some(italic);
+                style.underline = Some(underline);
+                style.strikethrough = Some(strikethrough);
+            }
+            if let Some(b) = obj.get("bold").and_then(|v| v.as_bool()) {
+                style.bold = Some(b);
+            }
+            if let Some(b) = obj.get("italic").and_then(|v| v.as_bool()) {
+                style.italic = Some(b);
+            }
+            if let Some(b) = obj.get("underline").and_then(|v| v.as_bool()) {
+                style.underline = Some(b);
+            }
+            if let Some(b) = obj.get("strikethrough").and_then(|v| v.as_bool()) {
+                style.strikethrough = Some(b);
+            }
+            Some(style)
+        }
+        _ => None,
+    }
 }
 
 fn parse_scopes(val: Option<&serde_json::Value>) -> Vec<String> {
@@ -89,7 +169,14 @@ impl Theme {
             "hc-light" => ThemeKind::HcLight,
             _ => ThemeKind::Dark,
         };
-        Ok(Theme { name: l.name.unwrap_or_default(), kind, colors: l.colors, token_colors: l.token_colors })
+        Ok(Theme {
+            name: l.name.unwrap_or_default(),
+            kind,
+            colors: l.colors,
+            token_colors: l.token_colors,
+            semantic_highlighting: l.semantic_highlighting.unwrap_or(false),
+            semantic_token_colors: l.semantic_token_colors,
+        })
     }
 
     pub fn color(&self, key: &str) -> Option<Rgba> {
@@ -101,6 +188,14 @@ impl Theme {
 
     pub fn token_colors(&self) -> &[TokenColorRule] {
         &self.token_colors
+    }
+
+    pub fn semantic_highlighting(&self) -> bool {
+        self.semantic_highlighting
+    }
+
+    pub fn semantic_token_colors(&self) -> &[(String, SemanticTokenStyle)] {
+        &self.semantic_token_colors
     }
 }
 
@@ -196,5 +291,50 @@ mod tests {
         fs::write(d.path().join("b.json"), r#"{ "include": "./a.json" }"#).unwrap();
         assert!(Theme::load(&d.path().join("a.json"), "vs-dark").is_err());
         assert!(Theme::load(&d.path().join("nope.json"), "vs-dark").is_err());
+    }
+
+    #[test]
+    fn semantic_highlighting_and_token_colors_merge_through_include() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join("parent.json"),
+            r##"{
+                "semanticHighlighting": true,
+                "semanticTokenColors": {
+                    "newOperator": "#111111",
+                    "variable.readonly": { "foreground": "#222222", "italic": true }
+                }
+            }"##,
+        )
+        .unwrap();
+        fs::write(
+            d.path().join("child.json"),
+            r##"{
+                "include": "./parent.json",
+                "semanticTokenColors": {
+                    "newOperator": "#333333",
+                    "macro": { "foreground": "#444444", "fontStyle": "bold underline" }
+                }
+            }"##,
+        )
+        .unwrap();
+        let t = Theme::load(&d.path().join("child.json"), "vs-dark").unwrap();
+        assert!(t.semantic_highlighting());
+        let find = |k: &str| t.semantic_token_colors().iter().find(|(s, _)| s == k).map(|(_, v)| *v);
+        assert_eq!(find("newOperator"), Some(SemanticTokenStyle { foreground: Some(rgb(0x33, 0x33, 0x33)), ..Default::default() }));
+        assert_eq!(
+            find("variable.readonly"),
+            Some(SemanticTokenStyle { foreground: Some(rgb(0x22, 0x22, 0x22)), italic: Some(true), ..Default::default() })
+        );
+        assert_eq!(
+            find("macro"),
+            Some(SemanticTokenStyle {
+                foreground: Some(rgb(0x44, 0x44, 0x44)),
+                bold: Some(true),
+                italic: Some(false),
+                underline: Some(true),
+                strikethrough: Some(false),
+            })
+        );
     }
 }
