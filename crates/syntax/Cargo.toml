@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 edoctsur-extensions = { path = "../extensions" }
+edoctsur-text = { path = "../text" }
 edoctsur-theme = { path = "../theme" }
 onig = { version = "6", default-features = false }
 plist = "1"
