@@ -3,6 +3,7 @@ use super::TabContent;
 use super::model::TabInfo;
 use crate::app::{Workbench, at};
 use crate::colors::color;
+use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::*;
 use gpui::{AnyElement, ClickEvent, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, StatefulInteractiveElement, Styled, div, prelude::*, px};
@@ -54,6 +55,7 @@ impl Workbench {
             _ if active || hovered => Some("close"),
             _ => None,
         };
+        let file_icon = t.path.is_some().then(|| file_icons::file_icon(cx, &t.title, fg)).flatten();
         div()
             .id(("tab", id as usize))
             .relative()
@@ -68,6 +70,7 @@ impl Workbench {
             .text_color(fg)
             .text_size(px(13.))
             .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
+            .children(file_icon)
             .child(div().when(t.preview, |d| d.italic()).child(t.title.clone()))
             .child(
                 div()

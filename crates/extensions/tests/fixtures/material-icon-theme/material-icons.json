@@ -1,0 +1,43 @@
+{
+  "hidesExplorerArrows": true,
+  "iconDefinitions": {
+    "file": { "iconPath": "./icons/file.svg" },
+    "file_light": { "iconPath": "./icons/file-light.svg" },
+    "rust": { "iconPath": "./icons/rust.svg" },
+    "folder": { "iconPath": "./icons/folder.svg" },
+    "folder_open": { "iconPath": "./icons/folder-open.svg" },
+    "folder_src": { "iconPath": "./icons/folder-src.svg" },
+    "folder_src_open": { "iconPath": "./icons/folder-src-open.svg" },
+    "folder_src_light": { "iconPath": "./icons/folder-src-light.svg" },
+    "folder_root": { "iconPath": "./icons/folder-root.svg" },
+    "folder_root_open": { "iconPath": "./icons/folder-root-open.svg" },
+    "folder_root_ws": { "iconPath": "./icons/folder-root-ws.svg" },
+    "folder_root_ws_open": { "iconPath": "./icons/folder-root-ws-open.svg" }
+  },
+  "file": "file",
+  "folder": "folder",
+  "folderExpanded": "folder_open",
+  "rootFolder": "folder_root",
+  "rootFolderExpanded": "folder_root_open",
+  "fileExtensions": {
+    "rs": "rust"
+  },
+  "folderNames": {
+    "src": "folder_src"
+  },
+  "folderNamesExpanded": {
+    "src": "folder_src_open"
+  },
+  "rootFolderNames": {
+    "workspace": "folder_root_ws"
+  },
+  "rootFolderNamesExpanded": {
+    "workspace": "folder_root_ws_open"
+  },
+  "light": {
+    "file": "file_light",
+    "folderNames": {
+      "src": "folder_src_light"
+    }
+  }
+}

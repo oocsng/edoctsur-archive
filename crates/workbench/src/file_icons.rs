@@ -1,0 +1,119 @@
+//! File icons from the chosen icon theme (`workbench.iconTheme`), for the explorer and the tabs.
+use crate::icons::glyph;
+use edoctsur_extensions::{Contributions, Icon, IconTheme, LanguageRegistry};
+use edoctsur_theme::ThemeKind;
+use gpui::{AnyElement, App, Global, Hsla, IntoElement, ParentElement, Styled, div, img, px, rgba};
+
+/// Width and height of an icon slot, in px.
+pub const ICON_SLOT: f32 = 16.0;
+/// What a font size in percent is relative to: the 13 px UI text.
+const TEXT_SIZE: f32 = 13.0;
+
+pub struct FileIcons {
+    theme: Option<IconTheme>,
+    languages: LanguageRegistry,
+}
+
+impl Global for FileIcons {}
+
+impl FileIcons {
+    /// Loads the icon theme called `name` (an id from an extension's `iconThemes`). An unknown or broken
+    /// theme gives no icons, with a warning. `None` gives no icons.
+    pub fn load(contribs: &Contributions, name: Option<&str>, kind: ThemeKind) -> FileIcons {
+        let languages = LanguageRegistry::new(&contribs.languages);
+        let theme = name.and_then(|name| {
+            let Some(c) = contribs.icon_themes.iter().find(|t| t.id == name) else {
+                eprintln!("edoctsur: unknown workbench.iconTheme {name:?}, showing no icons");
+                return None;
+            };
+            match IconTheme::load(&c.path, kind) {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    eprintln!("edoctsur: can't load icon theme {name:?} ({}): {e:#}", c.path.display());
+                    None
+                }
+            }
+        });
+        FileIcons { theme, languages }
+    }
+
+    /// Font files the theme draws with; register them with gpui before painting.
+    pub fn fonts(&self) -> &[std::path::PathBuf] {
+        self.theme.as_ref().map_or(&[], |t| t.fonts())
+    }
+
+    pub fn hides_explorer_arrows(&self) -> bool {
+        self.theme.as_ref().is_some_and(|t| t.hides_explorer_arrows())
+    }
+
+    pub fn for_file(&self, file_name: &str) -> Option<Icon> {
+        self.theme.as_ref()?.file_icon(file_name, self.languages.detect(file_name, ""))
+    }
+
+    pub fn for_folder(&self, name: &str, expanded: bool) -> Option<Icon> {
+        self.theme.as_ref()?.folder_icon(name, expanded, false)
+    }
+}
+
+/// True when the chosen theme asks for the explorer's chevrons to be left out.
+pub fn hides_explorer_arrows(cx: &App) -> bool {
+    cx.try_global::<FileIcons>().is_some_and(FileIcons::hides_explorer_arrows)
+}
+
+/// The file's icon in a 16 px slot, or nothing when there is no theme or no match. `fg` paints glyphs the theme gives no colour.
+pub fn file_icon(cx: &App, file_name: &str, fg: Hsla) -> Option<AnyElement> {
+    render(cx.try_global::<FileIcons>()?.for_file(file_name)?, fg)
+}
+
+pub fn folder_icon(cx: &App, name: &str, expanded: bool, fg: Hsla) -> Option<AnyElement> {
+    render(cx.try_global::<FileIcons>()?.for_folder(name, expanded)?, fg)
+}
+
+fn render(icon: Icon, fg: Hsla) -> Option<AnyElement> {
+    let slot = div().w(px(ICON_SLOT)).h(px(ICON_SLOT)).flex_none().flex().items_center().justify_center();
+    Some(match icon {
+        // gpui::img draws SVG files in their own colours; gpui::svg() would paint a one-colour mask.
+        Icon::Image(path) => slot.child(img(path).w(px(ICON_SLOT)).h(px(ICON_SLOT))).into_any_element(),
+        Icon::Glyph { font_family, ch, color: c, size } => {
+            let c = c.map_or(fg, |c| rgba(u32::from_be_bytes([c.r, c.g, c.b, c.a])).into());
+            let px_size = size.as_deref().map_or(ICON_SLOT, font_px);
+            slot.child(glyph(font_family, Some(ch), px_size, c).flex_none()).into_any_element()
+        }
+    })
+}
+
+/// A theme font size: a percentage of the UI text, or px. Anything else draws at the slot size.
+fn font_px(size: &str) -> f32 {
+    let size = size.trim();
+    if let Some(p) = size.strip_suffix('%').and_then(|n| n.trim().parse::<f32>().ok()) {
+        return TEXT_SIZE * p / 100.0;
+    }
+    size.strip_suffix("px").and_then(|n| n.trim().parse().ok()).unwrap_or(ICON_SLOT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bundled(name: Option<&str>) -> FileIcons {
+        let (exts, _) = edoctsur_extensions::scan(&[(crate::resources::resources_dir().join("extensions"), true)]);
+        FileIcons::load(&edoctsur_extensions::contributions(&exts), name, ThemeKind::Dark)
+    }
+
+    #[test]
+    fn default_vs_seti_gives_rust_glyph_and_no_theme_gives_nothing() {
+        let seti = bundled(Some("vs-seti"));
+        assert_eq!(seti.fonts().len(), 1);
+        assert!(matches!(seti.for_file("main.rs"), Some(Icon::Glyph { ch: '\u{E082}', .. })));
+        let none = bundled(None);
+        assert!(none.fonts().is_empty() && none.for_file("main.rs").is_none());
+        assert!(bundled(Some("no-such-theme")).for_file("main.rs").is_none());
+    }
+
+    #[test]
+    fn font_sizes() {
+        assert_eq!(font_px("150%"), 19.5);
+        assert_eq!(font_px("20px"), 20.0);
+        assert_eq!(font_px("1.2em"), ICON_SLOT);
+    }
+}

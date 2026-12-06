@@ -28,11 +28,13 @@ impl Default for EditorFontSettings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkbenchSettings {
     pub color_theme: String,
+    /// `workbench.iconTheme`; `None` (JSON null) means no file icons.
+    pub icon_theme: Option<String>,
 }
 
 impl Default for WorkbenchSettings {
     fn default() -> Self {
-        WorkbenchSettings { color_theme: "Dark 2026".to_string() }
+        WorkbenchSettings { color_theme: "Dark 2026".to_string(), icon_theme: Some("vs-seti".to_string()) }
     }
 }
 
@@ -47,6 +49,11 @@ pub fn parse_workbench_settings(text: &str) -> Result<WorkbenchSettings, String>
     let mut s = WorkbenchSettings::default();
     if let Some(theme) = json.get("workbench.colorTheme").and_then(Value::as_str).filter(|t| !t.is_empty()) {
         s.color_theme = theme.to_string();
+    }
+    match json.get("workbench.iconTheme") {
+        Some(Value::String(t)) if !t.is_empty() => s.icon_theme = Some(t.clone()),
+        Some(Value::Null) => s.icon_theme = None,
+        _ => {}
     }
     Ok(s)
 }
@@ -191,6 +198,24 @@ mod tests {
     fn wrong_type_color_theme_falls_back_to_default() {
         let s = parse_workbench_settings(r#"{"workbench.colorTheme": 42}"#).unwrap();
         assert_eq!(s.color_theme, "Dark 2026");
+    }
+
+    #[test]
+    fn icon_theme_defaults_to_vs_seti() {
+        assert_eq!(parse_workbench_settings("{}").unwrap().icon_theme.as_deref(), Some("vs-seti"));
+    }
+
+    #[test]
+    fn reads_icon_theme_and_null_means_none() {
+        let s = parse_workbench_settings(r#"{"workbench.iconTheme": "material-icon-theme"}"#).unwrap();
+        assert_eq!(s.icon_theme.as_deref(), Some("material-icon-theme"));
+        assert_eq!(parse_workbench_settings(r#"{"workbench.iconTheme": null}"#).unwrap().icon_theme, None);
+    }
+
+    #[test]
+    fn wrong_type_icon_theme_falls_back_to_default() {
+        let s = parse_workbench_settings(r#"{"workbench.iconTheme": 42}"#).unwrap();
+        assert_eq!(s.icon_theme.as_deref(), Some("vs-seti"));
     }
 
     #[test]

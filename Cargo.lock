@@ -1188,8 +1188,12 @@ dependencies = [
 name = "edoctsur-extensions"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
+ "edoctsur-theme",
+ "jsonc-parser",
  "regex",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

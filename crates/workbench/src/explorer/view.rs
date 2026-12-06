@@ -1,6 +1,7 @@
 use super::tree::FileTree;
 use crate::app::Workbench;
 use crate::colors::color;
+use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::*;
 use gpui::{
@@ -129,6 +130,9 @@ impl Workbench {
         };
         let path = row.path.clone();
         let is_dir = row.is_dir;
+        let row_fg = if selected { sel_fg } else { color(cx, "foreground") };
+        let file_icon = if is_dir { file_icons::folder_icon(cx, &row.name, row.expanded, row_fg) } else { file_icons::file_icon(cx, &row.name, row_fg) };
+        let arrows = !file_icons::hides_explorer_arrows(cx);
         let guides = (0..row.depth).filter(|_| ex.hovered).map(move |d| {
             div().absolute().top_0().h_full().left(px(d as f32 * INDENT + TWISTIE / 2.0)).w(px(1.)).bg(guide)
         });
@@ -143,9 +147,10 @@ impl Workbench {
             .when(selected, |d| d.bg(sel_bg).text_color(sel_fg))
             .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
             .children(guides)
-            .child(div().w(px(TWISTIE)).h(px(TWISTIE)).flex_none().when(is_dir, |d| {
+            .child(div().w(px(TWISTIE)).h(px(TWISTIE)).flex_none().when(is_dir && arrows, |d| {
                 d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16., color(cx, "foreground")))
             }))
+            .children(file_icon)
             .child(div().pl(px(6.)).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.explorer_activate(i, path.clone(), is_dir, ev.click_count() >= 2, window, cx);

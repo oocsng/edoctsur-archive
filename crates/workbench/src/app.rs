@@ -275,6 +275,22 @@ pub fn run(folder: Option<PathBuf>) {
         let contribs = edoctsur_extensions::contributions(&exts);
         let wb_settings = crate::settings::load_workbench_settings();
         let theme = load_theme(&contribs.themes, &wb_settings.color_theme);
+        let icons = crate::file_icons::FileIcons::load(&contribs, wb_settings.icon_theme.as_deref(), theme.kind);
+        let icon_fonts: Vec<_> = icons
+            .fonts()
+            .iter()
+            .filter_map(|p| match std::fs::read(p) {
+                Ok(bytes) => Some(Cow::Owned(bytes)),
+                Err(e) => {
+                    eprintln!("edoctsur: can't read icon font {}: {e}", p.display());
+                    None
+                }
+            })
+            .collect();
+        if let Err(e) = cx.text_system().add_fonts(icon_fonts) {
+            eprintln!("edoctsur: icon font rejected: {e}");
+        }
+        cx.set_global(icons);
         cx.set_global(ThemeGlobal(theme));
         let installed = cx.text_system().all_font_names();
         cx.set_global(crate::editor_view::EditorFont::resolve(&crate::settings::load_editor_font(), &installed));

@@ -1,5 +1,5 @@
 //! Codicon name to code point. Names and values come from Code-OSS (see assets/NOTICE.md).
-use gpui::{Div, Font, Hsla, ParentElement, StyledText, Styled, TextRun, div, px};
+use gpui::{Div, Font, Hsla, ParentElement, SharedString, StyledText, Styled, TextRun, div, px};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -16,17 +16,22 @@ pub fn codepoint(name: &str) -> Option<char> {
 /// rejected by DirectWrite and the whole line fails to lay out), so the glyph follows a zero-width space
 /// set in the UI font.
 pub fn icon(name: &str, size: f32, color: Hsla) -> Div {
+    glyph("codicon", codepoint(name), size, color)
+}
+
+/// One glyph of font `family` (see `icon` for the leading zero-width space).
+pub fn glyph(family: impl Into<SharedString>, ch: Option<char>, size: f32, color: Hsla) -> Div {
     const LEAD: &str = "\u{200b}";
-    let glyph = codepoint(name).map(String::from).unwrap_or_default();
-    let run = |len: usize, family: &'static str| TextRun {
+    let glyph = ch.map(String::from).unwrap_or_default();
+    let run = |len: usize, family: SharedString| TextRun {
         len,
-        font: Font { family: family.into(), features: Default::default(), weight: Default::default(), style: Default::default(), fallbacks: None },
+        font: Font { family, features: Default::default(), weight: Default::default(), style: Default::default(), fallbacks: None },
         color,
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let runs = vec![run(LEAD.len(), "Segoe UI"), run(glyph.len(), "codicon")];
+    let runs = vec![run(LEAD.len(), "Segoe UI".into()), run(glyph.len(), family.into())];
     div().text_size(px(size)).line_height(px(size)).w(px(size)).h(px(size)).child(StyledText::new(format!("{LEAD}{glyph}")).with_runs(runs))
 }
 
