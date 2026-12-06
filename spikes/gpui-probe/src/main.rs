@@ -106,7 +106,7 @@ fn main() {
             cx.quit();
             return;
         }
-        let has = cx.text_system().all_font_names().iter().any(|n| *n == font);
+        let has = cx.text_system().all_font_names().contains(&font);
         println!("font {font:?} installed: {has}");
         let show = args.iter().any(|a| a == "--show");
         let bounds = if show { Bounds::new(gpui::point(px(20.), px(20.)), size(px(1100.), px(260.))) } else { Bounds::centered(None, size(px(400.), px(300.)), cx) };
