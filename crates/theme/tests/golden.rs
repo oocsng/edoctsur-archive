@@ -4,7 +4,7 @@ use std::path::Path;
 
 #[test]
 fn matches_code_oss_for_2026_dark() {
-    let t = Theme::load(Path::new("../../assets/themes/2026-dark.json")).unwrap();
+    let t = Theme::load(Path::new("../../assets/extensions/theme-defaults/themes/2026-dark.json")).unwrap();
     let golden: HashMap<String, Option<String>> = serde_json::from_str(include_str!("golden/2026-dark.json")).unwrap();
     for k in SHELL_COLOR_KEYS {
         assert_eq!(t.color(k), golden[*k].as_deref().and_then(Rgba::parse), "{k}");

@@ -230,8 +230,7 @@ pub fn run(folder: Option<PathBuf>) {
         cx.text_system()
             .add_fonts(vec![Cow::Borrowed(include_bytes!("../../../assets/codicons/codicon.ttf").as_slice())])
             .expect("codicon.ttf is a valid font");
-        // shortcut: the theme path is baked in at build time; installed builds need the themes bundled.
-        let theme = Theme::load(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes/2026-dark.json")))
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"))
             .expect("the 2026 Dark theme loads");
         cx.set_global(ThemeGlobal(theme));
         let installed = cx.text_system().all_font_names();
@@ -273,7 +272,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
         std::fs::write(dir.path().join("b.txt"), "two\n").unwrap();
-        let theme = Theme::load(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes/2026-dark.json"))).unwrap();
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json")).unwrap();
         cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
         let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
         win.update(cx, |wb, window, cx| {
