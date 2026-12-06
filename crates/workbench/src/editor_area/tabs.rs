@@ -1,0 +1,105 @@
+//! The tab strip and the area under it.
+use super::TabContent;
+use super::model::TabInfo;
+use crate::app::{Workbench, at};
+use crate::colors::color;
+use crate::icons::icon;
+use crate::layout::*;
+use gpui::{AnyElement, ClickEvent, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, StatefulInteractiveElement, Styled, div, prelude::*, px};
+
+impl Workbench {
+    pub(crate) fn render_editor_area(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs: Vec<TabInfo> = self.area.model.tabs().to_vec();
+        let body = match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
+            Some(TabContent::Text(v)) => div().size_full().child(v.clone()).into_any_element(),
+            Some(TabContent::Notice { message, .. }) => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(20.))
+                .text_color(color(cx, "editor.foreground"))
+                .child(message.clone())
+                .into_any_element(),
+            None => div().into_any_element(),
+        };
+        let mut tab_els = vec![];
+        for t in &tabs {
+            tab_els.push(self.render_tab(t, cx));
+        }
+        let strip = (!tabs.is_empty()).then(|| {
+            div()
+                .id("tabs")
+                .h(px(TAB_HEIGHT))
+                .flex_none()
+                .flex()
+                .bg(color(cx, "editorGroupHeader.tabsBackground"))
+                .border_b_1()
+                .border_color(color(cx, "editorGroupHeader.tabsBorder"))
+                .children(tab_els)
+        });
+        at(r).flex().flex_col().bg(color(cx, "editor.background")).children(strip).child(div().flex_1().min_h_0().child(body))
+    }
+
+    fn render_tab(&self, t: &TabInfo, cx: &mut Context<Self>) -> AnyElement {
+        let id = t.id;
+        let active = self.area.model.active() == Some(id);
+        let hovered = self.area.hover_tab == Some(id);
+        let (bg, fg) = if active { ("tab.activeBackground", "tab.activeForeground") } else { ("tab.inactiveBackground", "tab.inactiveForeground") };
+        let fg = color(cx, fg);
+        let hover_bg = color(cx, "tab.hoverBackground");
+        // The close button: shown on the active tab and under the pointer; a dirty tab shows a dot until hovered.
+        let glyph = match (t.dirty, hovered) {
+            (true, false) => Some("circle-filled"),
+            _ if active || hovered => Some("close"),
+            _ => None,
+        };
+        div()
+            .id(("tab", id as usize))
+            .relative()
+            .h_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .pl(px(10.))
+            .pr(px(4.))
+            .gap(px(6.))
+            .bg(color(cx, bg))
+            .text_color(fg)
+            .text_size(px(13.))
+            .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
+            .child(div().when(t.preview, |d| d.italic()).child(t.title.clone()))
+            .child(
+                div()
+                    .id(("tab-close", id as usize))
+                    .w(px(20.))
+                    .h(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(glyph.map(|g| icon(g, 16., fg)))
+                    // keep the tab itself from also seeing this press as the start of a click
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx))),
+            )
+            .child(div().absolute().top_0().right_0().w(px(1.)).h_full().bg(color(cx, "tab.border")))
+            .when(active, |d| d.child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(color(cx, "tab.activeBorderTop"))))
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if *over {
+                    this.area.hover_tab = Some(id);
+                } else if this.area.hover_tab == Some(id) {
+                    this.area.hover_tab = None;
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)))
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                this.area.model.activate(id);
+                if ev.click_count() >= 2 {
+                    this.area.model.pin(id);
+                }
+                this.tabs_changed(true, window, cx);
+            }))
+            .into_any_element()
+    }
+}

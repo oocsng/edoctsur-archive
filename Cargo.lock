@@ -997,6 +997,7 @@ dependencies = [
  "edoctsur-editor",
  "edoctsur-text",
  "edoctsur-theme",
+ "futures",
  "gpui",
  "gpui_platform",
  "icu_collator",

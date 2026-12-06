@@ -1,0 +1,253 @@
+//! The editor area: tabs, what each tab shows, and the open / save / close life cycle.
+pub mod model;
+mod tabs;
+
+use crate::app::Workbench;
+use crate::editor_view::EditorView;
+use edoctsur_editor::EditorState;
+use edoctsur_text::{Buffer, LoadError, save_atomic};
+use gpui::{AppContext, AsyncWindowContext, Context, Entity, Focusable, PathPromptOptions, PromptButton, PromptLevel, WeakEntity, Window};
+use model::{Answer, CloseDecision, EditorGroupModel, NOT_TEXT_MESSAGE, settle_all, too_large_message};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+pub enum TabContent {
+    Text(Entity<EditorView>),
+    /// A file we do not show: binary, another encoding, or too large.
+    Notice { path: PathBuf, message: String },
+}
+
+#[derive(Default)]
+pub struct EditorArea {
+    pub model: EditorGroupModel,
+    pub content: HashMap<u64, TabContent>,
+    pub(crate) hover_tab: Option<u64>,
+    /// The user has settled every unsaved tab; the window may now close without asking again.
+    exit_confirmed: bool,
+}
+
+impl EditorArea {
+    pub fn active_view(&self) -> Option<&Entity<EditorView>> {
+        match self.model.active().and_then(|id| self.content.get(&id)) {
+            Some(TabContent::Text(v)) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+impl Workbench {
+    /// Opens a file. `preview` is a single click in the Explorer: it replaces the preview tab and keeps focus where it was.
+    // shortcut: the file is read on the UI thread; fine up to the 50 MB limit, move to a background task if it stutters.
+    pub fn open_path(&mut self, path: PathBuf, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.area.model.tabs().iter().any(|t| t.path.as_ref() == Some(&path)) {
+            self.area.model.open(Some(path), preview);
+            return self.tabs_changed(!preview, window, cx);
+        }
+        let content = match edoctsur_text::load(&path) {
+            Ok(buffer) => TabContent::Text(cx.new(|cx| EditorView::new(EditorState::new(buffer), Some(path.clone()), cx))),
+            Err(LoadError::NotUtf8) => TabContent::Notice { path: path.clone(), message: NOT_TEXT_MESSAGE.to_string() },
+            Err(LoadError::TooLarge { bytes }) => TabContent::Notice { path: path.clone(), message: too_large_message(bytes) },
+            Err(LoadError::Io(e)) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.show_error(format!("Unable to open '{name}'"), e.to_string(), window, cx);
+                return;
+            }
+        };
+        let id = self.area.model.open(Some(path), preview);
+        self.area.content.insert(id, content);
+        self.tabs_changed(!preview, window, cx);
+    }
+
+    fn new_untitled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.area.model.open(None, false);
+        let view = cx.new(|cx| EditorView::new(EditorState::new(Buffer::new()), None, cx));
+        self.area.content.insert(id, TabContent::Text(view));
+        self.tabs_changed(true, window, cx);
+    }
+
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await {
+                this.update_in(cx, |wb, window, cx| paths.into_iter().for_each(|p| wb.open_path(p, false, window, cx))).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The tab list changed: drop what no tab shows any more and hand focus to the active tab if asked.
+    pub(crate) fn tabs_changed(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let model = &self.area.model;
+        self.area.content.retain(|id, _| model.get(*id).is_some());
+        if focus {
+            match self.area.active_view() {
+                Some(v) => window.focus(&v.focus_handle(cx), cx),
+                None => window.focus(&self.focus, cx),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Copies each text tab's unsaved state into the model (a dirty preview tab becomes pinned).
+    pub(crate) fn sync_dirty(&mut self, cx: &Context<Self>) {
+        for (id, c) in &self.area.content {
+            if let TabContent::Text(v) = c {
+                self.area.model.set_dirty(*id, v.read(cx).state.buffer.is_dirty());
+            }
+        }
+    }
+
+    pub(crate) fn show_error(&mut self, message: String, detail: String, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = window.prompt(PromptLevel::Critical, &message, Some(&detail), &[PromptButton::ok("OK")], cx);
+        cx.spawn(async move |_, _| {
+            let _ = rx.await;
+        })
+        .detach();
+    }
+
+    // ---- closing ---------------------------------------------------------------------------
+
+    pub fn close_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.area.model.request_close(id) == CloseDecision::Closed {
+            return self.tabs_changed(true, window, cx);
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            if settle_all(&[id], async |id| ask_about(&this, id, cx).await).await {
+                this.update_in(cx, |wb, window, cx| {
+                    wb.area.model.force_close(id);
+                    wb.tabs_changed(true, window, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The window's close button. False keeps the window open while the user is asked about unsaved tabs.
+    pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.area.exit_confirmed || self.area.model.dirty_tabs().is_empty() {
+            return true;
+        }
+        self.confirm_exit(false, window, cx);
+        false
+    }
+
+    pub fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.area.model.dirty_tabs().is_empty() {
+            cx.quit();
+        } else {
+            self.confirm_exit(true, window, cx);
+        }
+    }
+
+    /// Asks about every unsaved tab; closes the window (or quits) only if none of the answers was Cancel.
+    fn confirm_exit(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.area.model.dirty_tabs();
+        cx.spawn_in(window, async move |this, cx| {
+            if settle_all(&ids, async |id| ask_about(&this, id, cx).await).await {
+                this.update_in(cx, |wb, window, cx| {
+                    wb.area.exit_confirmed = true;
+                    if quit { cx.quit() } else { window.remove_window() }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    // ---- saving ----------------------------------------------------------------------------
+
+    pub fn save_active(&mut self, as_new: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.area.active_view().and(self.area.model.active()) else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            save_tab(&this, id, as_new, cx).await;
+        })
+        .detach();
+    }
+
+    /// Commands that belong to the editor area; false for anything else.
+    pub(crate) fn run_area_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match id {
+            "workbench.action.files.newUntitledFile" => self.new_untitled(window, cx),
+            "workbench.action.files.openFile" => self.pick_files(window, cx),
+            "workbench.action.files.save" => self.save_active(false, window, cx),
+            "workbench.action.files.saveAs" => self.save_active(true, window, cx),
+            "workbench.action.closeActiveEditor" => {
+                if let Some(a) = self.area.model.active() {
+                    self.close_tab(a, window, cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// Asks "Do you want to save the changes you made to <name>?" and acts on Save. A failed save counts as Cancel.
+async fn ask_about(this: &WeakEntity<Workbench>, id: u64, cx: &mut AsyncWindowContext) -> Answer {
+    let asked = this.update_in(cx, |wb, window, cx| {
+        wb.area.model.activate(id);
+        wb.tabs_changed(false, window, cx);
+        let name = wb.area.model.get(id).map(|t| t.title.clone()).unwrap_or_default();
+        window.prompt(
+            PromptLevel::Warning,
+            &format!("Do you want to save the changes you made to {name}?"),
+            Some("Your changes will be lost if you don't save them."),
+            &[PromptButton::ok("Save"), PromptButton::new("Don't Save"), PromptButton::cancel("Cancel")],
+            cx,
+        )
+    });
+    let Ok(rx) = asked else { return Answer::Cancel };
+    match rx.await {
+        Ok(0) if save_tab(this, id, false, cx).await => Answer::Save,
+        Ok(1) => Answer::DontSave,
+        _ => Answer::Cancel,
+    }
+}
+
+/// Saves a tab (asking for a file name when it has none or `as_new`). Shows an error and returns false when the
+/// write fails; the buffer stays dirty and the original file is untouched.
+async fn save_tab(this: &WeakEntity<Workbench>, id: u64, as_new: bool, cx: &mut AsyncWindowContext) -> bool {
+    let Ok(Some((view, path, name, dir))) = this.update_in(cx, |wb, _, _| match wb.area.content.get(&id) {
+        Some(TabContent::Text(v)) => {
+            let t = wb.area.model.get(id)?;
+            let dir = t.path.as_ref().and_then(|p| p.parent().map(PathBuf::from)).or_else(|| wb.folder.clone()).or_else(|| std::env::current_dir().ok());
+            Some((v.clone(), t.path.clone(), t.title.clone(), dir.unwrap_or_default()))
+        }
+        _ => None,
+    }) else {
+        return false;
+    };
+    let target = match path {
+        Some(p) if !as_new => p,
+        _ => {
+            let Ok(rx) = this.update_in(cx, |_, _, cx| cx.prompt_for_new_path(&dir, Some(&name))) else { return false };
+            match rx.await {
+                Ok(Ok(Some(p))) => p,
+                _ => return false,
+            }
+        }
+    };
+    let saved = this.update_in(cx, |wb, window, cx| {
+        let bytes = view.read(cx).state.buffer.to_bytes();
+        match save_atomic(&target, &bytes) {
+            Ok(()) => {
+                view.update(cx, |v, cx| {
+                    v.state.buffer.mark_saved();
+                    v.path = Some(target.clone());
+                    cx.notify();
+                });
+                wb.area.model.set_path(id, target.clone());
+                wb.area.model.set_dirty(id, false);
+                cx.notify();
+                true
+            }
+            Err(e) => {
+                let shown = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                wb.show_error(format!("Failed to save '{shown}'"), e.to_string(), window, cx);
+                false
+            }
+        }
+    });
+    saved.unwrap_or(false)
+}

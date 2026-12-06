@@ -1,13 +1,12 @@
 //! The workbench window: owns the layout state and places every part at its layout rectangle.
 use crate::colors::{ThemeGlobal, color};
-use crate::editor_view::EditorView;
+use crate::editor_area::EditorArea;
 use crate::explorer::ExplorerState;
 use crate::keymap::command_for;
 use crate::layout::*;
-use edoctsur_editor::EditorState;
 use edoctsur_theme::Theme;
 use gpui::{
-    App, Bounds, Context, Div, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
+    App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
     PathPromptOptions, Render, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use std::borrow::Cow;
@@ -33,17 +32,16 @@ enum Sash {
 pub struct Workbench {
     pub layout: LayoutState,
     pub folder: Option<PathBuf>,
-    /// Name of the active editor's file, for the window title.
-    pub active_file: Option<String>,
     pub activity: usize,
     pub open_menu: Option<usize>,
     pub panel_tab: usize,
     pub hover_activity: Option<usize>,
     pub explorer: Option<ExplorerState>,
-    pub editor: Option<Entity<EditorView>>,
+    pub area: EditorArea,
+    last_title: String,
     pub status: Option<StatusInfo>,
     sash: Option<Sash>,
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
@@ -65,12 +63,12 @@ impl Workbench {
     fn new(folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let wb = Self {
+        Self {
             layout: LayoutState::default(),
             explorer: folder.clone().map(|f| ExplorerState::new(f, cx)),
-            editor: None,
+            area: EditorArea::default(),
+            last_title: String::new(),
             folder,
-            active_file: None,
             activity: 0,
             open_menu: None,
             panel_tab: 0,
@@ -78,23 +76,18 @@ impl Workbench {
             status: None,
             sash: None,
             focus,
-        };
-        wb.update_title(window);
-        wb
+        }
     }
 
     pub fn folder_name(&self) -> Option<String> {
         self.folder.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
     }
 
-    /// VS Code's window.title format: `<file> - <folder> - <app>`, leaving out what is missing.
+    /// VS Code's window.title format: `<dirty><file> - <folder> - <app>`, leaving out what is missing.
     pub fn title(&self) -> String {
-        let parts = [self.active_file.clone(), self.folder_name(), Some("edoctsur".to_string())];
-        parts.into_iter().flatten().collect::<Vec<_>>().join(" - ")
-    }
-
-    pub fn update_title(&self, window: &mut Window) {
-        window.set_window_title(&self.title());
+        let active = self.area.model.active().and_then(|id| self.area.model.get(id));
+        let file = active.map(|t| format!("{}{}", if t.dirty { "\u{25cf} " } else { "" }, t.title));
+        [file, self.folder_name(), Some("edoctsur".to_string())].into_iter().flatten().collect::<Vec<_>>().join(" - ")
     }
 
     /// Runs a command by its VS Code id; false when nothing here handles it.
@@ -107,31 +100,24 @@ impl Workbench {
                 self.layout.sidebar_visible = true;
             }
             "workbench.action.files.openFolder" => self.pick_folder(window, cx),
-            "workbench.action.quit" => cx.quit(),
+            "workbench.action.quit" => {
+                self.request_quit(window, cx);
+                return true;
+            }
+            _ if self.run_area_command(id, window, cx) => {}
             _ => return false,
         }
         cx.notify();
         true
     }
 
-    /// Opens a file in the editor area. Single editor for now; tabs and error notices come with Task 10.
-    pub fn open_path(&mut self, path: PathBuf, _preview: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok(buffer) = edoctsur_text::load(&path) else { return };
-        self.active_file = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        let editor = cx.new(|cx| EditorView::new(EditorState::new(buffer), Some(path), cx));
-        window.focus(&editor.focus_handle(cx), cx);
-        self.editor = Some(editor);
-        self.update_title(window);
-    }
-
     fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
-                this.update_in(cx, |wb, window, cx| {
+                this.update_in(cx, |wb, _window, cx| {
                     wb.folder = paths.into_iter().next();
                     wb.explorer = wb.folder.clone().map(|f| ExplorerState::new(f, cx));
-                    wb.update_title(window);
                     cx.notify();
                 })
                 .ok();
@@ -192,7 +178,13 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.status = self.editor.as_ref().map(|e| e.read(cx).status());
+        self.sync_dirty(cx);
+        let title = self.title();
+        if title != self.last_title {
+            window.set_window_title(&title);
+            self.last_title = title;
+        }
+        self.status = self.area.active_view().map(|e| e.read(cx).status());
         let view = window.viewport_size();
         let parts = compute(f32::from(view.width), f32::from(view.height), &self.layout);
         let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - 2.0, y: r.y, w: 4.0, h: r.h }, Sash::Side, cx));
@@ -218,7 +210,7 @@ impl Render for Workbench {
             )
             .child(self.render_activity_bar(parts.activity_bar, cx))
             .children(parts.side_bar.map(|r| self.render_side_bar(r, cx)))
-            .child(at(parts.editor).bg(color(cx, "editor.background")).children(self.editor.clone()))
+            .child(self.render_editor_area(parts.editor, cx))
             .children(parts.panel.map(|r| self.render_panel(r, cx)))
             .child(self.render_status_bar(parts.status_bar, cx))
             .children(side_sash)
@@ -255,7 +247,12 @@ pub fn run(folder: Option<PathBuf>) {
                 titlebar: Some(TitlebarOptions { title: Some("edoctsur".into()), appears_transparent: true, traffic_light_position: None }),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| Workbench::new(folder, window, cx)),
+            move |window, cx| {
+                let wb = cx.new(|cx| Workbench::new(folder, window, cx));
+                let closing = wb.clone();
+                window.on_window_should_close(cx, move |window, cx| closing.update(cx, |wb, cx| wb.should_close(window, cx)));
+                wb
+            },
         )
         .detach();
         cx.activate(true);
