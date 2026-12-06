@@ -10,4 +10,7 @@ name = "edoctsur"
 path = "src/main.rs"
 
 [dependencies]
+edoctsur-theme = { path = "../theme" }
+gpui.workspace = true
+gpui_platform.workspace = true
 serde_json = "1"

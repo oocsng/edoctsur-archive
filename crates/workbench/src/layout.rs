@@ -11,6 +11,9 @@ pub const SIDEBAR_DEFAULT: f32 = 300.0;
 pub const SIDEBAR_MIN: f32 = 170.0;
 pub const PANEL_DEFAULT: f32 = 300.0;
 pub const PANEL_MIN: f32 = 77.0;
+/// DEFAULT_WORKSPACE_WINDOW_SIZE in Code-OSS.
+pub const DEFAULT_WINDOW_W: f32 = 1440.0;
+pub const DEFAULT_WINDOW_H: f32 = 900.0;
 /// Narrowest the editor part may get: DEFAULT_EDITOR_MIN_DIMENSIONS (220 x 70) in
 /// out/vs/workbench/browser/parts/editor/editor.js at the pinned Code-OSS.
 pub const EDITOR_MIN_WIDTH: f32 = 220.0;

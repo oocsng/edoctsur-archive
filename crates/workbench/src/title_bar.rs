@@ -1,0 +1,203 @@
+use crate::app::{Workbench, at};
+use crate::colors::color;
+use crate::icons::icon;
+use crate::keymap::KEYMAP;
+use crate::layout::*;
+use gpui::{
+    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
+    WindowControlArea, div, prelude::*, px, rgba,
+};
+
+enum Item {
+    Cmd(&'static str, &'static str),
+    Heading(&'static str),
+    Sep,
+}
+use Item::*;
+
+const MENUS: &[(&str, &[Item])] = &[
+    (
+        "File",
+        &[
+            Cmd("New Text File", "workbench.action.files.newUntitledFile"),
+            Sep,
+            Cmd("Open File...", "workbench.action.files.openFile"),
+            Cmd("Open Folder...", "workbench.action.files.openFolder"),
+            Sep,
+            Cmd("Save", "workbench.action.files.save"),
+            Cmd("Save As...", "workbench.action.files.saveAs"),
+            Sep,
+            Cmd("Close Editor", "workbench.action.closeActiveEditor"),
+            Sep,
+            Cmd("Exit", "workbench.action.quit"),
+        ],
+    ),
+    (
+        "Edit",
+        &[
+            Cmd("Undo", "undo"),
+            Cmd("Redo", "redo"),
+            Sep,
+            Cmd("Cut", "editor.action.clipboardCutAction"),
+            Cmd("Copy", "editor.action.clipboardCopyAction"),
+            Cmd("Paste", "editor.action.clipboardPasteAction"),
+        ],
+    ),
+    ("Selection", &[]),
+    (
+        "View",
+        &[
+            Cmd("Explorer", "workbench.view.explorer"),
+            Sep,
+            // shortcut: Appearance is a flat heading with its two entries below, not a fly-out submenu.
+            Heading("Appearance"),
+            Cmd("Primary Side Bar", "workbench.action.toggleSidebarVisibility"),
+            Cmd("Panel", "workbench.action.togglePanel"),
+        ],
+    ),
+    ("Go", &[]),
+    ("Run", &[]),
+    ("Terminal", &[]),
+    ("Help", &[]),
+];
+
+const COMMAND_CENTER_WIDTH: f32 = 480.0;
+
+/// "ctrl-shift-e" -> "Ctrl+Shift+E"
+fn shortcut_text(command: &str) -> String {
+    let Some((keys, _)) = KEYMAP.iter().find(|(_, c)| *c == command) else { return String::new() };
+    keys.split('-')
+        .map(|p| {
+            let mut c = p.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+fn control(id: &'static str, area: WindowControlArea, glyph: &'static str, fg: gpui::Hsla, hover: gpui::Hsla) -> impl IntoElement {
+    div()
+        .id(id)
+        .window_control_area(area)
+        .w(px(46.))
+        .h(px(TITLE_BAR_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .hover(move |s| s.bg(hover))
+        .child(icon(glyph, 16., fg))
+}
+
+impl Workbench {
+    pub(crate) fn render_title_bar(&self, r: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hover = color(cx, "menubar.selectionBackground");
+        let menus: Vec<_> = MENUS.iter().enumerate().map(|(i, (name, items))| {
+            let open = self.open_menu == Some(i);
+            let button: Stateful<gpui::Div> = div()
+                .id(("menu", i))
+                .h_full()
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .when(open, |d| d.bg(hover))
+                .hover(move |s| s.bg(hover))
+                .child(*name)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_menu = (this.open_menu != Some(i)).then_some(i);
+                    cx.notify();
+                }))
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over && this.open_menu.is_some() && this.open_menu != Some(i) {
+                        this.open_menu = Some(i);
+                        cx.notify();
+                    }
+                }));
+            div().relative().h_full().child(button).when(open && !items.is_empty(), |d| d.child(self.render_menu(items, cx)))
+        }).collect();
+        let close_hover = rgba(0xe81123e6).into();
+        let ctl = color(cx, "titleBar.activeForeground");
+        let maximize = if window.is_maximized() { "chrome-restore" } else { "chrome-maximize" };
+        // Only the empty strip between menus and window buttons is a drag area: gpui answers a native
+        // hit-test with the first control area under the pointer, so nesting buttons in it would swallow clicks.
+        at(r)
+            .bg(color(cx, "titleBar.activeBackground"))
+            .text_color(color(cx, "titleBar.activeForeground"))
+            .border_b_1()
+            .border_color(color(cx, "titleBar.border"))
+            .flex()
+            .items_center()
+            .child(div().h_full().flex().items_center().pl(px(8.)).children(menus))
+            .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
+            .child(
+                div()
+                    .absolute()
+                    .left(px((r.w - COMMAND_CENTER_WIDTH) / 2.0))
+                    .top(px((TITLE_BAR_HEIGHT - 22.0) / 2.0))
+                    .w(px(COMMAND_CENTER_WIDTH))
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(6.))
+                    .rounded(px(5.))
+                    .bg(color(cx, "commandCenter.background"))
+                    .border_1()
+                    .border_color(color(cx, "commandCenter.border"))
+                    .text_color(color(cx, "commandCenter.foreground"))
+                    .child(icon("search", 14., color(cx, "commandCenter.foreground")))
+                    .child(self.folder_name().unwrap_or_else(|| "edoctsur".to_string())),
+            )
+            .child(
+                div()
+                    .h_full()
+                    .flex()
+                    .child(control("win-min", WindowControlArea::Min, "chrome-minimize", ctl, hover))
+                    .child(control("win-max", WindowControlArea::Max, maximize, ctl, hover))
+                    .child(control("win-close", WindowControlArea::Close, "chrome-close", ctl, close_hover)),
+            )
+    }
+
+    fn render_menu(&self, items: &'static [Item], cx: &mut Context<Self>) -> impl IntoElement {
+        let (fg, sel_bg, sel_fg, border) =
+            (color(cx, "menu.foreground"), color(cx, "menu.selectionBackground"), color(cx, "menu.selectionForeground"), color(cx, "menu.border"));
+        let rows: Vec<_> = items.iter().enumerate().map(|(i, item)| match item {
+            Sep => div().h(px(1.)).my(px(4.)).bg(border).into_any_element(),
+            Heading(text) => div().h(px(26.)).px(px(26.)).flex().items_center().justify_between().child(*text).child(icon("chevron-right", 16., fg)).into_any_element(),
+            Cmd(label, command) => div()
+                .id(("menu-item", i))
+                .h(px(26.))
+                .px(px(26.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(32.))
+                .hover(move |s| s.bg(sel_bg).text_color(sel_fg))
+                .child(*label)
+                .child(div().opacity(0.8).child(shortcut_text(command)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    this.run_command(command, window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        }).collect();
+        div()
+            .absolute()
+            .top(px(TITLE_BAR_HEIGHT - 1.0))
+            .left_0()
+            .min_w(px(220.))
+            .py(px(4.))
+            .bg(color(cx, "menu.background"))
+            .text_color(fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(5.))
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(rows)
+    }
+}

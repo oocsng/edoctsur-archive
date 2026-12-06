@@ -994,6 +994,9 @@ dependencies = [
 name = "edoctsur-workbench"
 version = "0.0.0"
 dependencies = [
+ "edoctsur-theme",
+ "gpui",
+ "gpui_platform",
  "serde_json",
 ]
 

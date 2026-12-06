@@ -1,2 +1,12 @@
+pub mod activity_bar;
+pub mod app;
+pub mod colors;
 pub mod icons;
+pub mod keymap;
 pub mod layout;
+pub mod panel;
+pub mod side_bar;
+pub mod status_bar;
+pub mod title_bar;
+
+pub use app::run;
