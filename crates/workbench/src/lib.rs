@@ -1,6 +1,7 @@
 pub mod activity_bar;
 pub mod app;
 pub mod colors;
+pub mod explorer;
 pub mod icons;
 pub mod keymap;
 pub mod layout;

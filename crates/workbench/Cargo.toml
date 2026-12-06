@@ -13,4 +13,8 @@ path = "src/main.rs"
 edoctsur-theme = { path = "../theme" }
 gpui.workspace = true
 gpui_platform.workspace = true
+icu_collator = "2"
 serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

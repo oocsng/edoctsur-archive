@@ -14,7 +14,7 @@ public class W { [DllImport("user32.dll")] public static extern bool SetProcessD
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; } }
 '@
 [W]::SetProcessDPIAware() | Out-Null
-$p = Start-Process -FilePath $Exe -ArgumentList $AppArgs -PassThru
+if ($AppArgs.Count -gt 0) { $p = Start-Process -FilePath $Exe -ArgumentList $AppArgs -PassThru } else { $p = Start-Process -FilePath $Exe -PassThru }
 Start-Sleep -Seconds $Seconds
 $p.Refresh()
 $r = New-Object W+R

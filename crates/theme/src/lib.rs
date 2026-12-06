@@ -13,6 +13,7 @@ pub const SHELL_COLOR_KEYS: &[&str] = &[
     "activityBar.background",     "activityBar.foreground",     "activityBar.inactiveForeground",     "activityBar.activeBorder",     "activityBar.border",
     "sideBar.background",     "sideBar.foreground",     "sideBar.border",     "sideBarTitle.foreground",     "sideBarSectionHeader.background",     "sideBarSectionHeader.foreground",     "sideBarSectionHeader.border",
     "list.hoverBackground",     "list.activeSelectionBackground",     "list.activeSelectionForeground",     "list.inactiveSelectionBackground",     "list.focusOutline",     "tree.indentGuidesStroke",
+    "button.background",     "button.foreground",     "button.hoverBackground",
     "editorGroupHeader.tabsBackground",     "editorGroupHeader.tabsBorder",
     "tab.activeBackground",     "tab.activeForeground",     "tab.inactiveBackground",     "tab.inactiveForeground",     "tab.border",     "tab.activeBorderTop",     "tab.unfocusedActiveBorderTop",     "tab.hoverBackground",
     "editor.background",     "editor.foreground",     "editorLineNumber.foreground",     "editorLineNumber.activeForeground",     "editorCursor.foreground",     "editor.selectionBackground",     "editor.inactiveSelectionBackground",     "editor.lineHighlightBackground",     "editor.lineHighlightBorder",

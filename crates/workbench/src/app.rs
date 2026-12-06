@@ -1,5 +1,6 @@
 //! The workbench window: owns the layout state and places every part at its layout rectangle.
 use crate::colors::{ThemeGlobal, color};
+use crate::explorer::ExplorerState;
 use crate::keymap::command_for;
 use crate::layout::*;
 use edoctsur_theme::Theme;
@@ -36,6 +37,7 @@ pub struct Workbench {
     pub open_menu: Option<usize>,
     pub panel_tab: usize,
     pub hover_activity: Option<usize>,
+    pub explorer: Option<ExplorerState>,
     pub status: Option<StatusInfo>,
     sash: Option<Sash>,
     focus: FocusHandle,
@@ -62,6 +64,7 @@ impl Workbench {
         window.focus(&focus, cx);
         let wb = Self {
             layout: LayoutState::default(),
+            explorer: folder.clone().map(|f| ExplorerState::new(f, cx)),
             folder,
             active_file: None,
             activity: 0,
@@ -107,12 +110,16 @@ impl Workbench {
         true
     }
 
+    /// Opens a file in the editor area. Wired up with the editor view and tabs (Tasks 9 and 10).
+    pub fn open_path(&mut self, _path: PathBuf, _preview: bool, _window: &mut Window, _cx: &mut Context<Self>) {}
+
     fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
                 this.update_in(cx, |wb, window, cx| {
                     wb.folder = paths.into_iter().next();
+                    wb.explorer = wb.folder.clone().map(|f| ExplorerState::new(f, cx));
                     wb.update_title(window);
                     cx.notify();
                 })
