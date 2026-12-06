@@ -1,0 +1,1156 @@
+{
+  "theme": "2026-dark",
+  "fixtureCount": 109,
+  "totalTokens": 19584,
+  "styledTokens": 187,
+  "styled": {
+    "issue-224862.yaml": [
+      {
+        "index": 9,
+        "line": 9,
+        "text": "This",
+        "style": 1
+      },
+      {
+        "index": 11,
+        "line": 9,
+        "text": "is",
+        "style": 1
+      },
+      {
+        "index": 13,
+        "line": 9,
+        "text": "highlighted",
+        "style": 1
+      },
+      {
+        "index": 15,
+        "line": 9,
+        "text": "as",
+        "style": 1
+      },
+      {
+        "index": 17,
+        "line": 9,
+        "text": "a",
+        "style": 1
+      },
+      {
+        "index": 19,
+        "line": 9,
+        "text": "YAML",
+        "style": 1
+      },
+      {
+        "index": 21,
+        "line": 9,
+        "text": "error",
+        "style": 1
+      }
+    ],
+    "md-math.md": [
+      {
+        "index": 7,
+        "line": 7,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 8,
+        "line": 7,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 9,
+        "line": 7,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 18,
+        "line": 13,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 19,
+        "line": 13,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 20,
+        "line": 13,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 65,
+        "line": 21,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 66,
+        "line": 21,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 67,
+        "line": 21,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 78,
+        "line": 27,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 79,
+        "line": 27,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 80,
+        "line": 27,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 267,
+        "line": 46,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 268,
+        "line": 46,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 269,
+        "line": 46,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 278,
+        "line": 46,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 279,
+        "line": 46,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 280,
+        "line": 46,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 282,
+        "line": 48,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 283,
+        "line": 48,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 284,
+        "line": 48,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 293,
+        "line": 48,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 294,
+        "line": 48,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 295,
+        "line": 48,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 318,
+        "line": 58,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 319,
+        "line": 58,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 320,
+        "line": 58,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 322,
+        "line": 58,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 323,
+        "line": 58,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 324,
+        "line": 58,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 325,
+        "line": 60,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 326,
+        "line": 60,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 327,
+        "line": 60,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 329,
+        "line": 60,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 330,
+        "line": 60,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 331,
+        "line": 60,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 333,
+        "line": 62,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 334,
+        "line": 62,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 335,
+        "line": 62,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 337,
+        "line": 62,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 338,
+        "line": 62,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 339,
+        "line": 62,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 341,
+        "line": 64,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 342,
+        "line": 64,
+        "text": "a",
+        "style": 2
+      },
+      {
+        "index": 343,
+        "line": 64,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 378,
+        "line": 89,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 379,
+        "line": 89,
+        "text": "abc",
+        "style": 2
+      },
+      {
+        "index": 380,
+        "line": 89,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 416,
+        "line": 97,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 417,
+        "line": 97,
+        "text": "xyz",
+        "style": 2
+      },
+      {
+        "index": 418,
+        "line": 97,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 463,
+        "line": 119,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 464,
+        "line": 119,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 465,
+        "line": 119,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 485,
+        "line": 125,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 486,
+        "line": 125,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 487,
+        "line": 125,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 489,
+        "line": 129,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 490,
+        "line": 129,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 491,
+        "line": 129,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 514,
+        "line": 137,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 515,
+        "line": 137,
+        "text": "b",
+        "style": 2
+      },
+      {
+        "index": 516,
+        "line": 137,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 523,
+        "line": 140,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 524,
+        "line": 140,
+        "text": "md",
+        "style": 2
+      },
+      {
+        "index": 525,
+        "line": 140,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 527,
+        "line": 142,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 528,
+        "line": 142,
+        "text": "b",
+        "style": 2
+      },
+      {
+        "index": 529,
+        "line": 142,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 544,
+        "line": 145,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 545,
+        "line": 145,
+        "text": "b",
+        "style": 2
+      },
+      {
+        "index": 546,
+        "line": 145,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 547,
+        "line": 147,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 548,
+        "line": 147,
+        "text": "p",
+        "style": 2
+      },
+      {
+        "index": 549,
+        "line": 147,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 551,
+        "line": 149,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 552,
+        "line": 149,
+        "text": "b",
+        "style": 2
+      },
+      {
+        "index": 553,
+        "line": 149,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 568,
+        "line": 153,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 569,
+        "line": 153,
+        "text": "b",
+        "style": 2
+      },
+      {
+        "index": 570,
+        "line": 153,
+        "text": "**",
+        "style": 2
+      }
+    ],
+    "test-33886.md": [
+      {
+        "index": 0,
+        "line": 1,
+        "text": "#",
+        "style": 2
+      },
+      {
+        "index": 1,
+        "line": 1,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 2,
+        "line": 1,
+        "text": "h",
+        "style": 2
+      },
+      {
+        "index": 16,
+        "line": 7,
+        "text": "#",
+        "style": 2
+      },
+      {
+        "index": 17,
+        "line": 7,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 18,
+        "line": 7,
+        "text": "h",
+        "style": 2
+      },
+      {
+        "index": 27,
+        "line": 13,
+        "text": "#",
+        "style": 2
+      },
+      {
+        "index": 28,
+        "line": 13,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 29,
+        "line": 13,
+        "text": "h",
+        "style": 2
+      }
+    ],
+    "test-freeze-56377.py": [
+      {
+        "index": 58,
+        "line": 4,
+        "text": "\"AlignConsecutiveAssignments: true}}\\\" {COMMIT_SHA} -- ./**/*.proto > {OUTPUT}\".format(",
+        "style": 1
+      }
+    ],
+    "test.css": [
+      {
+        "index": 48,
+        "line": 11,
+        "text": "projection",
+        "style": 1
+      },
+      {
+        "index": 51,
+        "line": 11,
+        "text": "tv",
+        "style": 1
+      },
+      {
+        "index": 147,
+        "line": 25,
+        "text": "-webkit-gradient",
+        "style": 1
+      },
+      {
+        "index": 162,
+        "line": 25,
+        "text": "from",
+        "style": 1
+      },
+      {
+        "index": 168,
+        "line": 25,
+        "text": "to",
+        "style": 1
+      }
+    ],
+    "test.diff": [
+      {
+        "index": 6,
+        "line": 5,
+        "text": "@@",
+        "style": 2
+      },
+      {
+        "index": 7,
+        "line": 5,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 8,
+        "line": 5,
+        "text": "-1 +1",
+        "style": 2
+      },
+      {
+        "index": 9,
+        "line": 5,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 10,
+        "line": 5,
+        "text": "@@",
+        "style": 2
+      }
+    ],
+    "test.md": [
+      {
+        "index": 0,
+        "line": 1,
+        "text": "#",
+        "style": 2
+      },
+      {
+        "index": 1,
+        "line": 1,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 2,
+        "line": 1,
+        "text": "Header 1",
+        "style": 2
+      },
+      {
+        "index": 3,
+        "line": 1,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 4,
+        "line": 1,
+        "text": "#",
+        "style": 2
+      },
+      {
+        "index": 5,
+        "line": 2,
+        "text": "##",
+        "style": 2
+      },
+      {
+        "index": 6,
+        "line": 2,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 7,
+        "line": 2,
+        "text": "Header 2",
+        "style": 2
+      },
+      {
+        "index": 8,
+        "line": 2,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 9,
+        "line": 2,
+        "text": "##",
+        "style": 2
+      },
+      {
+        "index": 10,
+        "line": 3,
+        "text": "###",
+        "style": 2
+      },
+      {
+        "index": 11,
+        "line": 3,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 12,
+        "line": 3,
+        "text": "Header 3 ###             (Hashes on right are optional)",
+        "style": 2
+      },
+      {
+        "index": 13,
+        "line": 4,
+        "text": "##",
+        "style": 2
+      },
+      {
+        "index": 14,
+        "line": 4,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 15,
+        "line": 4,
+        "text": "Markdown plus h2 with a custom ID ##   {#id-goes-here}",
+        "style": 2
+      },
+      {
+        "index": 20,
+        "line": 5,
+        "text": "#id-goes-here",
+        "style": 4
+      },
+      {
+        "index": 22,
+        "line": 7,
+        "text": "###",
+        "style": 2
+      },
+      {
+        "index": 23,
+        "line": 7,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 24,
+        "line": 7,
+        "text": "Alternate heading styles:",
+        "style": 2
+      },
+      {
+        "index": 26,
+        "line": 9,
+        "text": "==================",
+        "style": 2
+      },
+      {
+        "index": 28,
+        "line": 11,
+        "text": "------------------",
+        "style": 2
+      },
+      {
+        "index": 129,
+        "line": 38,
+        "text": "_",
+        "style": 1
+      },
+      {
+        "index": 130,
+        "line": 38,
+        "text": "italics",
+        "style": 1
+      },
+      {
+        "index": 131,
+        "line": 38,
+        "text": "_",
+        "style": 1
+      },
+      {
+        "index": 133,
+        "line": 38,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 134,
+        "line": 38,
+        "text": "bold",
+        "style": 2
+      },
+      {
+        "index": 135,
+        "line": 38,
+        "text": "**",
+        "style": 2
+      },
+      {
+        "index": 182,
+        "line": 75,
+        "text": "###",
+        "style": 2
+      },
+      {
+        "index": 183,
+        "line": 75,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 184,
+        "line": 75,
+        "text": "Horizontal rules",
+        "style": 2
+      },
+      {
+        "index": 185,
+        "line": 77,
+        "text": "* * * *",
+        "style": 2
+      },
+      {
+        "index": 186,
+        "line": 78,
+        "text": "****",
+        "style": 2
+      },
+      {
+        "index": 187,
+        "line": 79,
+        "text": "--------------------------",
+        "style": 2
+      },
+      {
+        "index": 192,
+        "line": 81,
+        "text": "/images/photo.jpeg",
+        "style": 4
+      },
+      {
+        "index": 198,
+        "line": 83,
+        "text": "##",
+        "style": 2
+      },
+      {
+        "index": 199,
+        "line": 83,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 200,
+        "line": 83,
+        "text": "Markdown plus tables",
+        "style": 2
+      },
+      {
+        "index": 201,
+        "line": 83,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 202,
+        "line": 83,
+        "text": "##",
+        "style": 2
+      },
+      {
+        "index": 243,
+        "line": 93,
+        "text": "##",
+        "style": 2
+      },
+      {
+        "index": 244,
+        "line": 93,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 245,
+        "line": 93,
+        "text": "Markdown plus definition lists",
+        "style": 2
+      },
+      {
+        "index": 246,
+        "line": 93,
+        "text": " ",
+        "style": 2
+      },
+      {
+        "index": 247,
+        "line": 93,
+        "text": "##",
+        "style": 2
+      }
+    ],
+    "test.pl": [
+      {
+        "index": 35,
+        "line": 8,
+        "text": "\\s",
+        "style": 2
+      },
+      {
+        "index": 37,
+        "line": 8,
+        "text": "\\s",
+        "style": 2
+      },
+      {
+        "index": 39,
+        "line": 8,
+        "text": "\\(",
+        "style": 2
+      },
+      {
+        "index": 41,
+        "line": 8,
+        "text": "\\)",
+        "style": 2
+      },
+      {
+        "index": 43,
+        "line": 8,
+        "text": "\\)",
+        "style": 2
+      }
+    ],
+    "test.rb": [
+      {
+        "index": 265,
+        "line": 41,
+        "text": "\\d",
+        "style": 2
+      },
+      {
+        "index": 267,
+        "line": 41,
+        "text": "\\.\\d",
+        "style": 2
+      },
+      {
+        "index": 269,
+        "line": 41,
+        "text": "\\.\\d",
+        "style": 2
+      },
+      {
+        "index": 272,
+        "line": 41,
+        "text": "\\.\\d",
+        "style": 2
+      }
+    ],
+    "test.regexp.ts": [
+      {
+        "index": 7,
+        "line": 1,
+        "text": "\\\\",
+        "style": 2
+      },
+      {
+        "index": 23,
+        "line": 2,
+        "text": "\\]\\\\",
+        "style": 2
+      },
+      {
+        "index": 48,
+        "line": 4,
+        "text": "\\/\\/",
+        "style": 2
+      },
+      {
+        "index": 144,
+        "line": 7,
+        "text": "\\(",
+        "style": 2
+      },
+      {
+        "index": 160,
+        "line": 7,
+        "text": "\\)",
+        "style": 2
+      },
+      {
+        "index": 171,
+        "line": 7,
+        "text": "\\p",
+        "style": 2
+      },
+      {
+        "index": 177,
+        "line": 7,
+        "text": "\\(",
+        "style": 2
+      },
+      {
+        "index": 180,
+        "line": 7,
+        "text": "\\)",
+        "style": 2
+      }
+    ],
+    "test.rst": [
+      {
+        "index": 0,
+        "line": 1,
+        "text": "*italics*",
+        "style": 1
+      },
+      {
+        "index": 2,
+        "line": 1,
+        "text": "**bold**",
+        "style": 2
+      },
+      {
+        "index": 22,
+        "line": 19,
+        "text": "=====",
+        "style": 2
+      },
+      {
+        "index": 24,
+        "line": 21,
+        "text": "=====",
+        "style": 2
+      },
+      {
+        "index": 25,
+        "line": 23,
+        "text": "--------",
+        "style": 2
+      },
+      {
+        "index": 27,
+        "line": 25,
+        "text": "--------",
+        "style": 2
+      },
+      {
+        "index": 29,
+        "line": 28,
+        "text": "=========",
+        "style": 2
+      },
+      {
+        "index": 31,
+        "line": 31,
+        "text": "---------",
+        "style": 2
+      },
+      {
+        "index": 33,
+        "line": 34,
+        "text": "~~~~~~~~~",
+        "style": 2
+      }
+    ],
+    "test.yaml": [
+      {
+        "index": 50,
+        "line": 10,
+        "text": "spotSize:",
+        "style": 1
+      },
+      {
+        "index": 87,
+        "line": 15,
+        "text": "m",
+        "style": 1
+      },
+      {
+        "index": 97,
+        "line": 16,
+        "text": "w",
+        "style": 1
+      },
+      {
+        "index": 98,
+        "line": 16,
+        "text": "o",
+        "style": 1
+      }
+    ],
+    "test2.pl": [
+      {
+        "index": 118,
+        "line": 13,
+        "text": "\\d\\d\\d",
+        "style": 2
+      },
+      {
+        "index": 120,
+        "line": 13,
+        "text": "\\d\\d",
+        "style": 2
+      },
+      {
+        "index": 122,
+        "line": 13,
+        "text": "\\d\\d",
+        "style": 2
+      },
+      {
+        "index": 161,
+        "line": 16,
+        "text": "\\d",
+        "style": 2
+      }
+    ]
+  }
+}

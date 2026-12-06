@@ -1,132 +1,12 @@
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+mod common;
 
-use edoctsur_extensions::{GrammarContribution, LanguageRegistry, contributions, scan};
+use edoctsur_extensions::GrammarContribution;
 use edoctsur_syntax::Registry;
-use serde_json::Value;
 
-struct TestEnv {
-    languages: LanguageRegistry,
-    registry: Registry,
-    fixtures_dir: PathBuf,
-    results_dir: PathBuf,
-}
-
-fn env() -> &'static TestEnv {
-    static ENV: OnceLock<TestEnv> = OnceLock::new();
-    ENV.get_or_init(|| {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let repo_root = manifest_dir
-            .parent()
-            .and_then(Path::parent)
-            .expect("crates/syntax lives two levels below repo root");
-        let ext_dir = repo_root.join("assets").join("extensions");
-        let (exts, warnings) = scan(&[(ext_dir, true)]);
-        assert!(warnings.is_empty(), "unexpected extension scan warnings: {warnings:?}");
-        let contribs = contributions(&exts);
-        let languages = LanguageRegistry::new(&contribs.languages);
-        let registry = Registry::new(&contribs.grammars);
-        let golden = manifest_dir.join("tests/golden/colorize");
-        TestEnv {
-            languages,
-            registry,
-            fixtures_dir: golden.join("fixtures"),
-            results_dir: golden.join("results"),
-        }
-    })
-}
-
-fn split_lines(content: &str) -> Vec<&str> {
-    let mut lines = Vec::new();
-    let bytes = content.as_bytes();
-    let mut start = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\r' {
-            lines.push(&content[start..i]);
-            if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
-                i += 2;
-            } else {
-                i += 1;
-            }
-            start = i;
-        } else if bytes[i] == b'\n' {
-            lines.push(&content[start..i]);
-            i += 1;
-            start = i;
-        } else {
-            i += 1;
-        }
-    }
-    lines.push(&content[start..]);
-    lines
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct FlatToken {
-    line: usize,
-    text: String,
-    scopes: String,
-}
+use common::{env, split_lines, tokenize_fixture};
 
 fn check_fixture(fixture: &str) {
-    let e = env();
-    let fixture_path = e.fixtures_dir.join(fixture);
-    let result_name = format!("{}.json", fixture.replacen('.', "_", 1));
-    let result_path = e.results_dir.join(&result_name);
-
-    let content = std::fs::read_to_string(&fixture_path)
-        .unwrap_or_else(|err| panic!("failed to read fixture {}: {err}", fixture_path.display()));
-    let expected_raw = std::fs::read_to_string(&result_path)
-        .unwrap_or_else(|err| panic!("failed to read result {}: {err}", result_path.display()));
-    let expected_json: Vec<Value> = serde_json::from_str(&expected_raw)
-        .unwrap_or_else(|err| panic!("invalid JSON in {}: {err}", result_path.display()));
-
-    let lines = split_lines(&content);
-    let first_line = lines.first().copied().unwrap_or("");
-    let lang_id = e.languages.detect(fixture, first_line);
-    let scope = e
-        .registry
-        .scope_for_language(lang_id)
-        .unwrap_or_else(|| panic!("{fixture}: no grammar scope for detected language {lang_id:?}"));
-    let grammar = e
-        .registry
-        .grammar(scope)
-        .unwrap_or_else(|| panic!("{fixture}: failed to load grammar {scope:?}"));
-
-    let mut actual: Vec<FlatToken> = Vec::new();
-    let mut state = grammar.initial_state();
-    for (line_idx, line) in lines.iter().enumerate() {
-        let tokenized = grammar.tokenize_line(&e.registry, line, &state);
-        state = tokenized.end_state;
-
-        let mut line_tokens: Vec<FlatToken> = Vec::new();
-        for (i, tok) in tokenized.tokens.iter().enumerate() {
-            let end = tokenized
-                .tokens
-                .get(i + 1)
-                .map_or(line.len(), |next| next.start);
-            let text = &line[tok.start..end];
-            let scopes = tok
-                .scopes
-                .iter()
-                .map(|s| s.as_ref())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if let Some(prev) = line_tokens.last_mut()
-                && prev.scopes == scopes
-            {
-                prev.text.push_str(text);
-            } else {
-                line_tokens.push(FlatToken {
-                    line: line_idx + 1,
-                    text: text.to_owned(),
-                    scopes,
-                });
-            }
-        }
-        actual.extend(line_tokens.into_iter().filter(|t| !t.text.is_empty()));
-    }
+    let (lang_id, scope, actual, expected_json) = tokenize_fixture(fixture);
 
     let expected: Vec<(String, String)> = expected_json
         .iter()
@@ -139,10 +19,14 @@ fn check_fixture(fixture: &str) {
 
     let min_len = actual.len().min(expected.len());
     for i in 0..min_len {
-        if actual[i].text != expected[i].0 || actual[i].scopes != expected[i].1 {
+        if actual[i].text != expected[i].0 || actual[i].scopes_joined != expected[i].1 {
             panic!(
                 "fixture {fixture} (lang={lang_id}, scope={scope}): mismatch at token #{i} (line {})\n  expected: text={:?} scopes={:?}\n  actual:   text={:?} scopes={:?}",
-                actual[i].line, expected[i].0, expected[i].1, actual[i].text, actual[i].scopes
+                actual[i].line,
+                expected[i].0,
+                expected[i].1,
+                actual[i].text,
+                actual[i].scopes_joined
             );
         }
     }

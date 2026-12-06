@@ -1194,6 +1194,7 @@ name = "edoctsur-syntax"
 version = "0.0.0"
 dependencies = [
  "edoctsur-extensions",
+ "edoctsur-theme",
  "onig",
  "plist",
  "serde_json",
