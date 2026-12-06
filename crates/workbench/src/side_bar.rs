@@ -8,7 +8,7 @@ use gpui::{Context, FontWeight, InteractiveElement, IntoElement, ParentElement, 
 impl Workbench {
     pub(crate) fn render_side_bar(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
-        let title = ACTIVITY_VIEWS[self.activity].1;
+        let title = if self.show_references { "References" } else { ACTIVITY_VIEWS[self.activity].1 };
         at(r)
             .overflow_hidden()
             .bg(color(cx, "surface.background"))
@@ -33,6 +33,7 @@ impl Workbench {
                     .text_color(color(cx, "sideBarTitle.foreground"))
                     .child(title),
             )
-            .when(self.activity == 0, |d| d.child(div().flex_1().min_h_0().child(self.render_explorer(cx))))
+            .when(self.show_references, |d| d.child(div().flex_1().min_h_0().child(self.render_references(cx))))
+            .when(!self.show_references && self.activity == 0, |d| d.child(div().flex_1().min_h_0().child(self.render_explorer(cx))))
     }
 }

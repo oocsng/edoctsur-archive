@@ -9,6 +9,7 @@ use crate::app::{StatusInfo, keystroke_name};
 use crate::hover::HoverState;
 use crate::keymap::{command_for, editor_command};
 use crate::lsp::{DocId, LanguageServersGlobal};
+use crate::references::GotoKind;
 use edoctsur_editor::{Command, EditorState, Effect, Selection, col_len, visible_col};
 use edoctsur_text::{Eol, Position, Range};
 use gpui::{
@@ -76,6 +77,15 @@ impl EditorFont {
     }
 }
 
+/// The word under the mouse while ctrl is held; `active` once the server has a definition for it.
+struct Link {
+    line: u32,
+    cols: std::ops::Range<u32>,
+    active: bool,
+    /// Dropping it cancels the request.
+    _task: gpui::Task<()>,
+}
+
 pub struct EditorView {
     pub state: EditorState,
     pub path: Option<PathBuf>,
@@ -99,6 +109,7 @@ pub struct EditorView {
     lsp_doc: Option<DocId>,
     lsp_buffer_version: u64,
     hover: HoverState,
+    link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
 }
@@ -174,6 +185,7 @@ impl EditorView {
             lsp_doc,
             lsp_buffer_version,
             hover: HoverState::default(),
+            link: None,
             input_at: None,
         }
     }
@@ -324,6 +336,9 @@ impl EditorView {
             self.paste(cx);
         } else if id == "editor.action.formatDocument" {
             crate::lsp::apply::format_document(cx.entity(), cx).detach();
+        } else if let Some(kind) = GotoKind::from_command(id) {
+            let at = self.state.primary().head;
+            self.go_to(kind, at, cx);
         } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
             return; // nothing to remove: Escape belongs to whoever else wants it
         } else if let Some(cmd) = editor_command(id, self.page()) {
@@ -394,6 +409,14 @@ impl EditorView {
         cx.notify();
     }
 
+    pub fn select_range(&mut self, range: Range, cx: &mut Context<Self>) {
+        let (anchor, head) = (self.state.buffer.clamp(range.start), self.state.buffer.clamp(range.end));
+        self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
+        self.reveal = true;
+        self.last_input = Instant::now();
+        cx.notify();
+    }
+
     pub fn reveal_position(&mut self, pos: Position, cx: &mut Context<Self>) {
         let pos = self.state.buffer.clamp(pos);
         self.state.exec(Command::SetCursors(vec![Selection::caret(pos)]));
@@ -421,6 +444,11 @@ impl Render for EditorView {
             .relative()
             .overflow_hidden()
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_modifiers_changed(cx.listener(|v, ev: &gpui::ModifiersChangedEvent, _, cx| {
+                if !ev.modifiers.secondary(cx) {
+                    v.clear_link(cx);
+                }
+            }))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
             .children(hover)
     }

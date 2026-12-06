@@ -50,6 +50,7 @@ impl Workbench {
                     // clicking the active item hides the side bar, any other shows it
                     this.layout.sidebar_visible = !(this.activity == i && this.layout.sidebar_visible);
                     this.activity = i;
+                    this.show_references = false;
                     cx.notify();
                 }))
         });

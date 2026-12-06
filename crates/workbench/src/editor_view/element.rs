@@ -2,10 +2,11 @@
 use super::gutter::{gutter_width, line_numbers_width};
 use super::syntax::{Run, line_runs};
 use super::text::Display;
-use super::{BLINK_MS, Drag, EditorFont, EditorView, scrollbar_slider_radius, scrollbar_width};
+use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, scrollbar_slider_radius, scrollbar_width};
 use crate::colors::{ThemeGlobal, color, hsla};
 use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
 use crate::lsp::{DocId, LanguageServersGlobal};
+use crate::references::{GotoKind, Request, found};
 use crate::scale::ui_scale;
 use crate::settings::HoverSettings;
 use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, indent_guides, matching_bracket, word_at};
@@ -51,6 +52,7 @@ struct DiagPalette {
     error: Hsla,
     warning: Hsla,
     info: Hsla,
+    link: Hsla,
     unnecessary_alpha: Option<f32>,
 }
 
@@ -62,6 +64,7 @@ impl DiagPalette {
             error: get("editorError.foreground"),
             warning: get("editorWarning.foreground"),
             info: get("editorInfo.foreground"),
+            link: get("editorLink.activeForeground"),
             unnecessary_alpha: theme.color("editorUnnecessaryCode.opacity").map(|c| c.a as f32 / 255.0),
         }
     }
@@ -72,6 +75,14 @@ struct LineDiag {
     squiggle: Option<(u8, Hsla)>,
     unnecessary: bool,
     deprecated: bool,
+    link: bool,
+}
+
+/// Which line is being styled: its number, the document's line count, and the columns of the ctrl+hover link on it.
+struct LineInfo {
+    line: u32,
+    count: u32,
+    link: Option<Range<u32>>,
 }
 
 fn apply_diagnostics(
@@ -79,11 +90,11 @@ fn apply_diagnostics(
     runs: &[Run],
     text: &str,
     display: &Display,
-    line_info: (u32, u32),
+    line_info: LineInfo,
     diags: &[Diagnostic],
     palette: &DiagPalette,
 ) -> Vec<TextRun> {
-    let (line, line_count) = line_info;
+    let LineInfo { line, count: line_count, link } = line_info;
     let mut active = Vec::new();
     for d in diags {
         let Some(cols) = clamp_diagnostic_range_on_line(d.range, line, line_count, text) else {
@@ -115,7 +126,14 @@ fn apply_diagnostics(
                 squiggle,
                 unnecessary,
                 deprecated,
+                link: false,
             });
+        }
+    }
+    if let Some(cols) = link {
+        let (b0, b1) = (display.to_display(col_to_byte(text, cols.start)), display.to_display(col_to_byte(text, cols.end)));
+        if b0 < b1 {
+            active.push(LineDiag { bytes: b0..b1, squiggle: None, unnecessary: false, deprecated: false, link: true });
         }
     }
     if active.is_empty() {
@@ -149,6 +167,7 @@ fn apply_diagnostics(
             let mut best_squiggle: Option<(u8, Hsla)> = None;
             let mut unnecessary = false;
             let mut deprecated = false;
+            let mut link = false;
             for d in &active {
                 if d.bytes.contains(&start) {
                     if let Some((rank, col)) = d.squiggle
@@ -158,6 +177,7 @@ fn apply_diagnostics(
                     }
                     unnecessary |= d.unnecessary;
                     deprecated |= d.deprecated;
+                    link |= d.link;
                 }
             }
             if unnecessary && let Some(alpha) = palette.unnecessary_alpha {
@@ -175,6 +195,10 @@ fn apply_diagnostics(
                     color: Some(col),
                     wavy: true,
                 });
+            }
+            if link {
+                tr.color = palette.link;
+                tr.underline = Some(UnderlineStyle { thickness: px(1.0), color: Some(palette.link), wavy: false });
             }
             tr
         })
@@ -261,7 +285,7 @@ impl EditorView {
                     .collect();
                 let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
                 let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
-                let text_runs = apply_diagnostics(&font, &runs, &text, &display, (line, n), &diags, &palette);
+                let text_runs = apply_diagnostics(&font, &runs, &text, &display, self.line_info(line, n), &diags, &palette);
                 let shaped = window.text_system().shape_line(display.text.clone().into(), px(font.size), &text_runs, None);
                 Shaped { line, text, display, shaped }
             })
@@ -453,6 +477,11 @@ impl EditorView {
                 cx.notify();
                 return;
             }
+            1 if ev.modifiers.secondary(cx) => {
+                self.link = None;
+                self.go_to(GotoKind::Definition, pos, cx);
+                return;
+            }
             1 if ev.modifiers.shift => st.primary().anchor,
             1 => pos,
             2 => {
@@ -514,6 +543,11 @@ impl EditorView {
                     self.slider_hover = over;
                     cx.notify();
                 }
+                if ev.modifiers.secondary(cx) {
+                    self.update_link(ev.position, window, cx);
+                } else {
+                    self.clear_link(cx);
+                }
                 self.update_hover_on_move(ev.position, window, cx);
             }
         }
@@ -571,6 +605,41 @@ impl EditorView {
             top: line as f32 * line_h - self.scroll_y,
             line_height: line_h,
         })
+    }
+
+    fn line_info(&self, line: u32, count: u32) -> LineInfo {
+        LineInfo { line, count, link: self.link.as_ref().filter(|l| l.active && l.line == line).map(|l| l.cols.clone()) }
+    }
+
+    pub(super) fn clear_link(&mut self, cx: &mut Context<Self>) {
+        if self.link.take().is_some_and(|l| l.active) {
+            cx.notify();
+        }
+    }
+
+    /// Ctrl held over a word: ask for its definition, and underline the word if there is one.
+    fn update_link(&mut self, pos: gpui::Point<gpui::Pixels>, window: &Window, cx: &mut Context<Self>) {
+        let Some(anchor) = self.hover_anchor_at(pos, window, ui_scale(cx)) else { return self.clear_link(cx) };
+        let (line, cols) = (anchor.position.line, anchor.col_start..anchor.col_end);
+        if self.link.as_ref().is_some_and(|l| l.line == line && l.cols == cols) {
+            return;
+        }
+        self.clear_link(cx);
+        let Some(Request { stamp, reply }) = self.begin_goto(GotoKind::Definition, anchor.position, cx) else { return };
+        let same = cols.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let reply = reply.await;
+            let _ = this.update(cx, |v, cx| {
+                if found(&reply)
+                    && v.is_current(stamp, cx)
+                    && let Some(l) = v.link.as_mut().filter(|l| l.line == line && l.cols == same)
+                {
+                    l.active = true;
+                    cx.notify();
+                }
+            });
+        });
+        self.link = Some(Link { line, cols, active: false, _task: task });
     }
 
     fn update_hover_on_move(&mut self, pos: gpui::Point<gpui::Pixels>, window: &Window, cx: &mut Context<Self>) {
@@ -733,7 +802,7 @@ impl EditorView {
             .collect();
         let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
         let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
-        apply_diagnostics(&self.font, &runs, &text, &display, (line, n), &diags, &palette)
+        apply_diagnostics(&self.font, &runs, &text, &display, self.line_info(line, n), &diags, &palette)
     }
 }
 

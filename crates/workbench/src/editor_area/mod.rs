@@ -4,8 +4,9 @@ mod tabs;
 
 use crate::app::Workbench;
 use crate::editor_view::EditorView;
+use crate::references::Navigate;
 use edoctsur_editor::EditorState;
-use edoctsur_text::{Buffer, LoadError, save_atomic};
+use edoctsur_text::{Buffer, LoadError, Range, save_atomic};
 use gpui::{AppContext, AsyncWindowContext, Context, Entity, Focusable, PathPromptOptions, PromptButton, PromptLevel, WeakEntity, Window};
 use model::{Answer, CloseDecision, EditorGroupModel, NOT_TEXT_MESSAGE, settle_all, too_large_message};
 use std::collections::HashMap;
@@ -45,7 +46,7 @@ impl Workbench {
             return self.tabs_changed(!preview, window, cx);
         }
         let content = match edoctsur_text::load(&path) {
-            Ok(buffer) => TabContent::Text(cx.new(|cx| EditorView::new(EditorState::new(buffer), Some(path.clone()), cx))),
+            Ok(buffer) => TabContent::Text(self.new_view(EditorState::new(buffer), Some(path.clone()), window, cx)),
             Err(LoadError::NotUtf8) => TabContent::Notice { path: path.clone(), message: NOT_TEXT_MESSAGE.to_string() },
             Err(LoadError::TooLarge { bytes }) => TabContent::Notice { path: path.clone(), message: too_large_message(bytes) },
             Err(LoadError::Io(e)) => {
@@ -59,9 +60,25 @@ impl Workbench {
         self.tabs_changed(!preview, window, cx);
     }
 
+    /// Opens a file and selects a range in it, as the result of go to definition does.
+    pub fn open_at(&mut self, path: PathBuf, range: Range, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_path(path.clone(), false, window, cx);
+        // open_path leaves the old tab active when the file can't be shown
+        if let Some(view) = self.area.active_view().filter(|v| v.read(cx).path.as_ref() == Some(&path)).cloned() {
+            view.update(cx, |v, cx| v.select_range(range, cx));
+        }
+    }
+
+    /// A text tab's editor; what it finds with go to definition and friends comes back here.
+    fn new_view(&mut self, state: EditorState, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Entity<EditorView> {
+        let view = cx.new(|cx| EditorView::new(state, path, cx));
+        cx.subscribe_in(&view, window, |wb, _, found: &Navigate, window, cx| wb.show_locations(found.kind, found.places.clone(), window, cx)).detach();
+        view
+    }
+
     fn new_untitled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.area.model.open(None, false);
-        let view = cx.new(|cx| EditorView::new(EditorState::new(Buffer::new()), None, cx));
+        let view = self.new_view(EditorState::new(Buffer::new()), None, window, cx);
         self.area.content.insert(id, TabContent::Text(view));
         self.tabs_changed(true, window, cx);
     }
@@ -193,6 +210,14 @@ impl Workbench {
             "workbench.action.closeActiveEditor" => {
                 if let Some(a) = self.area.model.active() {
                     self.close_tab(a, window, cx);
+                }
+            }
+            _ if crate::references::GotoKind::from_command(id).is_some() => {
+                if let (Some(kind), Some(view)) = (crate::references::GotoKind::from_command(id), self.area.active_view().cloned()) {
+                    view.update(cx, |v, cx| {
+                        let at = v.state.primary().head;
+                        v.go_to(kind, at, cx);
+                    });
                 }
             }
             "editor.action.formatDocument" => {

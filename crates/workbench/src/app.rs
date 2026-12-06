@@ -45,6 +45,9 @@ pub struct Workbench {
     pub(crate) output_scroll: UniformListScrollHandle,
     pub(crate) last_output_rev: u64,
     pub(crate) problems: crate::problems::ProblemsState,
+    pub(crate) references: crate::references::ReferencesState,
+    /// The side bar shows the References view instead of the activity's.
+    pub(crate) show_references: bool,
     sash: Option<Sash>,
     pub(crate) focus: FocusHandle,
 }
@@ -90,6 +93,8 @@ impl Workbench {
             output_scroll: UniformListScrollHandle::new(),
             last_output_rev: 0,
             problems: crate::problems::ProblemsState::default(),
+            references: crate::references::ReferencesState::default(),
+            show_references: false,
             sash: None,
             focus,
         }
@@ -121,6 +126,7 @@ impl Workbench {
             }
             "workbench.view.explorer" => {
                 self.activity = 0;
+                self.show_references = false;
                 self.layout.sidebar_visible = true;
             }
             "workbench.action.files.openFolder" => self.pick_folder(window, cx),

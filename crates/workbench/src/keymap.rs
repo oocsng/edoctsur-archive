@@ -57,6 +57,10 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-x", "editor.action.clipboardCutAction"),
     ("ctrl-v", "editor.action.clipboardPasteAction"),
     ("alt-shift-f", "editor.action.formatDocument"),
+    ("f12", "editor.action.revealDefinition"),
+    ("ctrl-f12", "editor.action.goToImplementation"),
+    ("shift-f12", "editor.action.goToReferences"),
+    ("alt-shift-f12", "references-view.findReferences"),
 ];
 
 /// The editor command behind a command id; `page` is the number of lines a page key moves. Paste is not here: it needs the clipboard.
@@ -119,7 +123,8 @@ mod tests {
         for (k, id) in KEYMAP {
             let handled_elsewhere = id.starts_with("workbench.")
                 || *id == "editor.action.clipboardPasteAction"
-                || *id == "editor.action.formatDocument";
+                || *id == "editor.action.formatDocument"
+                || crate::references::GotoKind::from_command(id).is_some();
             assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");
         }
         assert_eq!(editor_command("cursorDownSelect", 10), Some(Command::CursorDown { select: true }));

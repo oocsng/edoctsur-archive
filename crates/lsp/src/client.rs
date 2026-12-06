@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use lsp_types::{
     ApplyWorkspaceEditParams, ClientCapabilities, DiagnosticTag,
-    DynamicRegistrationClientCapabilities, HoverClientCapabilities, MarkupKind,
+    DynamicRegistrationClientCapabilities, GotoCapability, HoverClientCapabilities, MarkupKind,
     PublishDiagnosticsClientCapabilities, TagSupport, TextDocumentClientCapabilities,
     WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
 };
@@ -291,6 +291,10 @@ impl Client {
 }
 
 pub fn capabilities() -> ClientCapabilities {
+    let goto = GotoCapability {
+        dynamic_registration: Some(false),
+        link_support: Some(true),
+    };
     ClientCapabilities {
         workspace: Some(WorkspaceClientCapabilities {
             apply_edit: Some(true),
@@ -319,6 +323,12 @@ pub fn capabilities() -> ClientCapabilities {
                 content_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
             }),
             formatting: Some(DynamicRegistrationClientCapabilities {
+                dynamic_registration: Some(false),
+            }),
+            definition: Some(goto),
+            implementation: Some(goto),
+            type_definition: Some(goto),
+            references: Some(DynamicRegistrationClientCapabilities {
                 dynamic_registration: Some(false),
             }),
             ..Default::default()

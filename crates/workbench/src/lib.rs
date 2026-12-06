@@ -13,6 +13,7 @@ pub mod lsp;
 pub mod markdown;
 pub mod panel;
 pub mod problems;
+pub mod references;
 pub mod reload;
 pub mod resources;
 pub mod scale;
