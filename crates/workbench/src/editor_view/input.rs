@@ -1,0 +1,104 @@
+//! Text and IME input. gpui hands the platform's UTF-16 offsets over; they are columns on the primary cursor's line.
+use super::EditorView;
+use super::element::shape;
+use super::gutter::LINE_HEIGHT;
+use super::text::Display;
+use edoctsur_editor::{Command, Selection, col_to_byte};
+use edoctsur_text::{Position, Range as TextRange};
+use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, point, px, size};
+use std::ops::Range;
+
+impl EditorView {
+    fn input_line(&self) -> u32 {
+        self.state.primary().head.line
+    }
+
+    fn cols(&self, line: u32, r: &Range<usize>) -> TextRange {
+        let len = self.state.buffer.line_len(line) as usize;
+        let (a, z) = (r.start.min(len) as u32, r.end.min(len) as u32);
+        TextRange { start: Position { line, column: a.min(z) }, end: Position { line, column: a.max(z) } }
+    }
+
+    /// The range an input call without an explicit range acts on: the composition, else the selection.
+    fn default_target(&self) -> TextRange {
+        self.marked.unwrap_or_else(|| self.state.primary().range())
+    }
+}
+
+impl EntityInputHandler for EditorView {
+    fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+        let line = self.input_line();
+        let r = self.cols(line, &range);
+        *adjusted = Some(r.start.column as usize..r.end.column as usize);
+        Some(self.state.buffer.text_in(r))
+    }
+
+    fn selected_text_range(&mut self, _ignore_disabled_input: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+        let line = self.input_line();
+        let s = self.state.primary();
+        let clamp = |p: Position| if p.line < line { 0 } else if p.line > line { self.state.buffer.line_len(line) } else { p.column } as usize;
+        Some(UTF16Selection { range: clamp(s.start())..clamp(s.end()), reversed: s.head < s.anchor })
+    }
+
+    fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked.map(|m| m.start.column as usize..m.end.column as usize)
+    }
+
+    fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
+
+    fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        let composing = self.marked.is_some();
+        match (range, self.marked) {
+            (Some(r), _) => {
+                let target = self.cols(self.input_line(), &r);
+                self.state.replace(target, text, composing);
+            }
+            (None, Some(m)) => self.state.replace(m, text, true),
+            // plain typing goes to every cursor
+            (None, None) => {
+                self.state.exec(Command::Type(text.to_string()));
+            }
+        }
+        self.edited(cx);
+    }
+
+    fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, new_text: &str, new_selected: Option<Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+        let target = match range {
+            Some(r) => self.cols(self.input_line(), &r),
+            None => self.default_target(),
+        };
+        self.state.replace(target, new_text, self.marked.is_some());
+        let end = self.state.primary().head;
+        let start = target.start;
+        self.edited(cx);
+        if new_text.is_empty() {
+            return;
+        }
+        self.marked = Some(TextRange { start, end });
+        if let Some(sel) = new_selected {
+            let at = |o: usize| Position { line: start.line, column: start.column + o as u32 };
+            self.state.exec(Command::SetCursors(vec![Selection { anchor: at(sel.start), head: at(sel.end) }]));
+        }
+    }
+
+    fn bounds_for_range(&mut self, range: Range<usize>, element_bounds: Bounds<Pixels>, w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let line = self.input_line();
+        let text = self.state.buffer.line(line);
+        let d = Display::new(&text, self.state.options.tab_size);
+        let shaped = shape(w, &d.text, gpui::transparent_black());
+        let x = |col: usize| f32::from(shaped.x_for_index(d.to_display(col_to_byte(&text, col as u32))));
+        let (left, right) = (x(range.start), x(range.end));
+        Some(Bounds::new(
+            point(element_bounds.left() + px(self.gutter + left - self.scroll_x), element_bounds.top() + px(line as f32 * LINE_HEIGHT - self.scroll_y)),
+            size(px(right - left), px(LINE_HEIGHT)),
+        ))
+    }
+
+    fn character_index_for_point(&mut self, p: Point<Pixels>, w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+        let pos = self.position_at(p, w);
+        Some(pos.column as usize)
+    }
+}

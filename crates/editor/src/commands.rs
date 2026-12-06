@@ -112,6 +112,17 @@ impl EditorState {
         self.sels[self.primary]
     }
 
+    /// Replaces one range (IME composition, or text addressed by range) and leaves a single caret after it.
+    /// `merge` joins the edit to the previous undo step, so a whole composition undoes at once.
+    pub fn replace(&mut self, range: Range, text: &str, merge: bool) {
+        self.typing = false;
+        self.find_whole_word = None;
+        self.last_match = None;
+        let primary = self.primary();
+        self.install_plain(vec![primary], 0);
+        self.run_edits(vec![Spec::new(range, text)], merge);
+    }
+
     // ---- selection bookkeeping -------------------------------------------------------------
 
     /// Clamps, sorts and merges. `items` are (selection, sticky column); `primary` indexes into them.

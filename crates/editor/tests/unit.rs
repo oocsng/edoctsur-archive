@@ -1,5 +1,5 @@
 use edoctsur_editor::{Command, EditorState, Effect, Selection};
-use edoctsur_text::{Buffer, Position};
+use edoctsur_text::{Buffer, Position, Range};
 
 fn p(line: u32, column: u32) -> Position {
     Position { line, column }
@@ -135,4 +135,16 @@ fn undo_and_redo_with_nothing_to_do_are_harmless() {
     st.exec(Command::Undo);
     st.exec(Command::Redo);
     assert_eq!(text(&st), "x");
+}
+
+#[test]
+fn replace_edits_the_range_and_merges_undo() {
+    let mut st = state("hello", &[caret(0, 5)]);
+    let r = |a, b| Range { start: p(0, a), end: p(0, b) };
+    st.replace(r(5, 5), "x", false);
+    st.replace(r(5, 6), "yz", true);
+    assert_eq!(text(&st), "helloyz");
+    assert_eq!(st.selections(), &[caret(0, 7)]);
+    st.exec(Command::Undo);
+    assert_eq!(text(&st), "hello");
 }

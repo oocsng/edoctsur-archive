@@ -1,11 +1,13 @@
 //! The workbench window: owns the layout state and places every part at its layout rectangle.
 use crate::colors::{ThemeGlobal, color};
+use crate::editor_view::EditorView;
 use crate::explorer::ExplorerState;
 use crate::keymap::command_for;
 use crate::layout::*;
+use edoctsur_editor::EditorState;
 use edoctsur_theme::Theme;
 use gpui::{
-    App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
+    App, Bounds, Context, Div, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
     PathPromptOptions, Render, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use std::borrow::Cow;
@@ -38,13 +40,14 @@ pub struct Workbench {
     pub panel_tab: usize,
     pub hover_activity: Option<usize>,
     pub explorer: Option<ExplorerState>,
+    pub editor: Option<Entity<EditorView>>,
     pub status: Option<StatusInfo>,
     sash: Option<Sash>,
     focus: FocusHandle,
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
-fn keystroke_name(k: &Keystroke) -> String {
+pub(crate) fn keystroke_name(k: &Keystroke) -> String {
     let mut s = String::new();
     for (on, name) in [(k.modifiers.control, "ctrl-"), (k.modifiers.alt, "alt-"), (k.modifiers.shift, "shift-")] {
         if on {
@@ -65,6 +68,7 @@ impl Workbench {
         let wb = Self {
             layout: LayoutState::default(),
             explorer: folder.clone().map(|f| ExplorerState::new(f, cx)),
+            editor: None,
             folder,
             active_file: None,
             activity: 0,
@@ -110,8 +114,15 @@ impl Workbench {
         true
     }
 
-    /// Opens a file in the editor area. Wired up with the editor view and tabs (Tasks 9 and 10).
-    pub fn open_path(&mut self, _path: PathBuf, _preview: bool, _window: &mut Window, _cx: &mut Context<Self>) {}
+    /// Opens a file in the editor area. Single editor for now; tabs and error notices come with Task 10.
+    pub fn open_path(&mut self, path: PathBuf, _preview: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(buffer) = edoctsur_text::load(&path) else { return };
+        self.active_file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let editor = cx.new(|cx| EditorView::new(EditorState::new(buffer), Some(path), cx));
+        window.focus(&editor.focus_handle(cx), cx);
+        self.editor = Some(editor);
+        self.update_title(window);
+    }
 
     fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
@@ -181,6 +192,7 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.status = self.editor.as_ref().map(|e| e.read(cx).status());
         let view = window.viewport_size();
         let parts = compute(f32::from(view.width), f32::from(view.height), &self.layout);
         let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - 2.0, y: r.y, w: 4.0, h: r.h }, Sash::Side, cx));
@@ -206,7 +218,7 @@ impl Render for Workbench {
             )
             .child(self.render_activity_bar(parts.activity_bar, cx))
             .children(parts.side_bar.map(|r| self.render_side_bar(r, cx)))
-            .child(at(parts.editor).bg(color(cx, "editor.background")))
+            .child(at(parts.editor).bg(color(cx, "editor.background")).children(self.editor.clone()))
             .children(parts.panel.map(|r| self.render_panel(r, cx)))
             .child(self.render_status_bar(parts.status_bar, cx))
             .children(side_sash)

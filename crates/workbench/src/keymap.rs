@@ -1,6 +1,8 @@
 //! Key bindings: (keystroke, VS Code command id). Windows defaults. Keystrokes are written the way
 //! `keystroke_name` in app.rs formats them: modifiers in the order ctrl, alt, shift, then the key.
 //! VS Code has no command id for Enter (it is typed text), so `enter` maps to our own "type.enter".
+use edoctsur_editor::Command;
+
 pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-b", "workbench.action.toggleSidebarVisibility"),
     ("ctrl-j", "workbench.action.togglePanel"),
@@ -55,6 +57,44 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-v", "editor.action.clipboardPasteAction"),
 ];
 
+/// The editor command behind a command id; `page` is the number of lines a page key moves. Paste is not here: it needs the clipboard.
+pub fn editor_command(id: &str, page: u32) -> Option<Command> {
+    let (base, select) = id.strip_suffix("Select").map_or((id, false), |b| (b, true));
+    let cmd = match base {
+        "cursorLeft" => Command::CursorLeft { select },
+        "cursorRight" => Command::CursorRight { select },
+        "cursorUp" => Command::CursorUp { select },
+        "cursorDown" => Command::CursorDown { select },
+        "cursorWordStartLeft" => Command::CursorWordStartLeft { select },
+        "cursorWordEndRight" => Command::CursorWordEndRight { select },
+        "cursorHome" => Command::CursorHome { select },
+        "cursorEnd" => Command::CursorEnd { select },
+        "cursorTop" => Command::CursorTop { select },
+        "cursorBottom" => Command::CursorBottom { select },
+        "cursorPageUp" => Command::CursorPageUp { select, page },
+        "cursorPageDown" => Command::CursorPageDown { select, page },
+        _ if select => return None,
+        "editor.action.selectAll" => Command::SelectAll,
+        "deleteLeft" => Command::DeleteLeft,
+        "deleteRight" => Command::DeleteRight,
+        "deleteWordLeft" => Command::DeleteWordLeft,
+        "deleteWordRight" => Command::DeleteWordRight,
+        "type.enter" => Command::Enter,
+        "tab" => Command::Tab,
+        "outdent" => Command::Outdent,
+        "editor.action.insertCursorAbove" => Command::InsertCursorAbove,
+        "editor.action.insertCursorBelow" => Command::InsertCursorBelow,
+        "editor.action.addSelectionToNextFindMatch" => Command::AddSelectionToNextFindMatch,
+        "removeSecondaryCursors" => Command::RemoveSecondaryCursors,
+        "undo" => Command::Undo,
+        "redo" => Command::Redo,
+        "editor.action.clipboardCopyAction" => Command::Copy,
+        "editor.action.clipboardCutAction" => Command::Cut,
+        _ => return None,
+    };
+    Some(cmd)
+}
+
 pub fn command_for(keystroke: &str) -> Option<&'static str> {
     KEYMAP.iter().find(|(k, _)| *k == keystroke).map(|(_, c)| *c)
 }
@@ -70,6 +110,17 @@ mod tests {
         for (k, _) in KEYMAP {
             assert!(seen.insert(*k), "{k}");
         }
+    }
+
+    #[test]
+    fn every_editor_key_maps_to_a_command() {
+        for (k, id) in KEYMAP {
+            let handled_elsewhere = id.starts_with("workbench.") || *id == "editor.action.clipboardPasteAction";
+            assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");
+        }
+        assert_eq!(editor_command("cursorDownSelect", 10), Some(Command::CursorDown { select: true }));
+        assert_eq!(editor_command("cursorPageDown", 7), Some(Command::CursorPageDown { select: false, page: 7 }));
+        assert_eq!(editor_command("deleteLeftSelect", 10), None);
     }
 
     #[test]
