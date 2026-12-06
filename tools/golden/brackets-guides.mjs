@@ -51,12 +51,13 @@ function runFixture(spec) {
   const languageService = instantiationService.get(ILanguageService);
   disposables.add(languageService.registerLanguage({ id: spec.language }));
   const langConfigService = instantiationService.get(ILanguageConfigurationService);
-  // Mirror cursor.mjs: register the declarative bracket/comment/pair fields without folding.offSide,
+  // Register the declarative bracket/comment/pair fields and folding (offSide changes blank-line guides),
   // matching edoctsur_editor::LanguageConfig.
   disposables.add(langConfigService.register(spec.language, {
     comments: rawCfg.comments,
     brackets: rawCfg.brackets,
     colorizedBracketPairs: rawCfg.colorizedBracketPairs,
+    folding: rawCfg.folding,
   }, 50));
 
   const model = disposables.add(instantiateTextModel(

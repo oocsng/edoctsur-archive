@@ -154,6 +154,8 @@ pub struct LanguageConfig {
     pub indentation_rules: Option<IndentationRules>,
     pub on_enter_rules: Vec<OnEnterRule>,
     pub word_pattern: Option<LangRegex>,
+    /// `folding.offSide`: blocks end at a dedent, so blank lines before it belong to the block below.
+    pub off_side: bool,
 }
 
 impl LanguageConfig {
@@ -194,6 +196,7 @@ impl LanguageConfig {
         let word_pattern = obj.get("wordPattern").and_then(|v| LangRegex::compile("wordPattern", v));
         let indentation_rules = obj.get("indentationRules").and_then(parse_indentation_rules);
         let on_enter_rules = obj.get("onEnterRules").map(parse_on_enter_rules).unwrap_or_default();
+        let off_side = obj.get("folding").and_then(|f| f.get("offSide")).and_then(Value::as_bool).unwrap_or(false);
 
         Ok(LanguageConfig {
             comments,
@@ -205,6 +208,7 @@ impl LanguageConfig {
             indentation_rules,
             on_enter_rules,
             word_pattern,
+            off_side,
         })
     }
 

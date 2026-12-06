@@ -138,7 +138,7 @@ fn brackets_and_guides_goldens_match_code_oss() {
                     active: (indent > 0 && l >= start_line && l <= end_line).then(|| indent - 1),
                 })
                 .collect();
-            let got_lines = indent_guides(&buf, tab_size, 0..line_count, cursor_line);
+            let got_lines = indent_guides(&buf, tab_size, cfg.off_side, 0..line_count, cursor_line);
             if got_lines != want_lines {
                 failures.push(format!(
                     "{name} indent_guides(cursor={cursor_line}) mismatch: first diff {:?}",
@@ -156,8 +156,8 @@ fn brackets_and_guides_goldens_match_code_oss() {
         if line_count > 4 {
             let sub = 2..(line_count - 1);
             let cursor_line = line_count / 2;
-            let full = indent_guides(&buf, tab_size, 0..line_count, cursor_line);
-            let got_sub = indent_guides(&buf, tab_size, sub.clone(), cursor_line);
+            let full = indent_guides(&buf, tab_size, cfg.off_side, 0..line_count, cursor_line);
+            let got_sub = indent_guides(&buf, tab_size, cfg.off_side, sub.clone(), cursor_line);
             if got_sub != full[sub.start as usize..sub.end as usize] {
                 failures.push(format!("{name} indent_guides sub-range {sub:?} mismatch"));
             }
@@ -324,7 +324,7 @@ fn multi_char_brackets_and_empty_inputs() {
     let empty_cfg = LanguageConfig::default();
     assert!(brackets_in(&empty_buf, &empty_cfg, &NoKinds, 0..5).is_empty());
     assert_eq!(matching_bracket(&empty_buf, &empty_cfg, &NoKinds, Position { line: 0, column: 0 }), None);
-    assert_eq!(indent_guides(&empty_buf, 0, 0..1, 0), vec![GuideLine { levels: 0, active: None }]);
+    assert_eq!(indent_guides(&empty_buf, 0, false, 0..1, 0), vec![GuideLine { levels: 0, active: None }]);
 }
 
 #[test]

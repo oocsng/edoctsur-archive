@@ -123,7 +123,7 @@ impl EditorView {
                 Shaped { line, text, display, shaped }
             })
             .collect();
-        let guides = indent_guides(&self.state.buffer, tab, first..end, head.line);
+        let guides = indent_guides(&self.state.buffer, tab, config.as_deref().is_some_and(|c| c.off_side), first..end, head.line);
         let widest = lines.iter().map(|l| f32::from(l.shaped.width)).fold(0.0, f32::max);
         if self.reveal {
             if let Some(l) = lines.iter().find(|l| l.line == head.line) {

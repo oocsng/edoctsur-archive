@@ -21,10 +21,11 @@ fn raw_indent(line: &str, tab_size: u32) -> Option<u32> {
     None
 }
 
-/// Non-offside VS Code blank-line indent guide level given surrounding non-blank visual indents.
-fn blank_level(above: Option<u32>, below: Option<u32>, tab_size: u32) -> u32 {
+/// VS Code's blank-line indent guide level given surrounding non-blank visual indents.
+/// With `off_side` (Python, YAML, ...) a blank line before a dedent belongs to the block below.
+fn blank_level(above: Option<u32>, below: Option<u32>, tab_size: u32, off_side: bool) -> u32 {
     match (above, below) {
-        (Some(a), Some(b)) if a == b => a.div_ceil(tab_size),
+        (Some(a), Some(b)) if a == b || (off_side && a > b) => b.div_ceil(tab_size),
         (Some(a), Some(b)) => a.min(b) / tab_size + 1,
         _ => 0,
     }
@@ -53,13 +54,13 @@ fn next_non_blank(buffer: &Buffer, mut line: u32, line_count: u32, tab_size: u32
 }
 
 /// Guide level of a single line, resolving blank lines from surrounding non-blank lines.
-fn guide_level_at(buffer: &Buffer, line: u32, line_count: u32, tab_size: u32) -> u32 {
+fn guide_level_at(buffer: &Buffer, line: u32, line_count: u32, tab_size: u32, off_side: bool) -> u32 {
     if let Some(vis) = raw_indent(&buffer.line(line), tab_size) {
         return vis.div_ceil(tab_size);
     }
     let above = prev_non_blank(buffer, line, tab_size);
     let below = next_non_blank(buffer, line, line_count, tab_size);
-    blank_level(above, below, tab_size)
+    blank_level(above, below, tab_size, off_side)
 }
 
 /// Returns the `(start_line..=end_line, active_level_0based)` of the active indent guide for `cursor_line`,
@@ -68,6 +69,7 @@ fn active_guide_span(
     buffer: &Buffer,
     line_count: u32,
     tab_size: u32,
+    off_side: bool,
     view_start: u32,
     view_end: u32,
     cursor_line: u32,
@@ -75,9 +77,9 @@ fn active_guide_span(
     if cursor_line >= line_count {
         return None;
     }
-    let cur = guide_level_at(buffer, cursor_line, line_count, tab_size);
-    let next = (cursor_line + 1 < line_count).then(|| guide_level_at(buffer, cursor_line + 1, line_count, tab_size));
-    let prev = (cursor_line > 0).then(|| guide_level_at(buffer, cursor_line - 1, line_count, tab_size));
+    let cur = guide_level_at(buffer, cursor_line, line_count, tab_size, off_side);
+    let next = (cursor_line + 1 < line_count).then(|| guide_level_at(buffer, cursor_line + 1, line_count, tab_size, off_side));
+    let prev = (cursor_line > 0).then(|| guide_level_at(buffer, cursor_line - 1, line_count, tab_size, off_side));
 
     let (anchor, target_indent) = if next == Some(cur + 1) {
         (cursor_line + 1, cur + 1)
@@ -104,7 +106,7 @@ fn active_guide_span(
             None => {
                 let above = *cur_above.get_or_insert_with(|| prev_non_blank(buffer, l, tab_size));
                 let below = below_indent.or_else(|| next_non_blank(buffer, l, line_count, tab_size));
-                blank_level(above, below, tab_size)
+                blank_level(above, below, tab_size, off_side)
             }
         };
         if lv < target_indent {
@@ -129,7 +131,7 @@ fn active_guide_span(
             None => {
                 let above = above_indent.or_else(|| prev_non_blank(buffer, l, tab_size));
                 let below = *cur_below.get_or_insert_with(|| next_non_blank(buffer, l, line_count, tab_size));
-                blank_level(above, below, tab_size)
+                blank_level(above, below, tab_size, off_side)
             }
         };
         if lv < target_indent {
@@ -142,10 +144,11 @@ fn active_guide_span(
 }
 
 /// Returns one `GuideLine` per line in `lines`, matching VS Code's indent-guide rules.
-/// Blank lines take the guide level of the surrounding block.
+/// Blank lines take the guide level of the surrounding block; `off_side` is the language's `folding.offSide`.
 pub fn indent_guides(
     buffer: &Buffer,
     tab_size: u32,
+    off_side: bool,
     lines: std::ops::Range<u32>,
     cursor_line: u32,
 ) -> Vec<GuideLine> {
@@ -180,14 +183,14 @@ pub fn indent_guides(
         }
     }
 
-    let active = active_guide_span(buffer, line_count, tab_size, lines.start, end, cursor_line);
+    let active = active_guide_span(buffer, line_count, tab_size, off_side, lines.start, end, cursor_line);
 
     (0..len)
         .map(|i| {
             let line = lines.start + i as u32;
             let levels = match raw[i] {
                 Some(vis) => vis.div_ceil(tab_size),
-                None => blank_level(above[i], below[i], tab_size),
+                None => blank_level(above[i], below[i], tab_size, off_side),
             };
             let active_level = active.and_then(|(s, e, idx)| (line >= s && line <= e).then_some(idx));
             GuideLine { levels, active: active_level }
