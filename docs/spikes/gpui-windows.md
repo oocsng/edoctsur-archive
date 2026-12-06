@@ -2,9 +2,9 @@
 
 Date: 2026-12-06 · gpui 0.2.2 from crates.io (`gpui = "=0.2.2"`), Rust 1.100 stable MSVC, Windows 11, 300 Hz display (AMD iGPU drives it; an NVIDIA GPU is also present)
 
-## Verdict: conditional GO (one pass bar FAILED: first render > 500 ms)
+## Verdict: conditional GO (two items FAILED: first render > 500 ms; ligatures not rendered)
 
-gpui 0.2.2 builds and runs on current stable with no git pin and no patch. Scrolling 100k lines, DirectWrite text with the Nerd Font, Vietnamese text and the IME text-input plumbing all work as far as an agent can check. Two things are open: the startup bar was **missed** (cost is inside gpui's platform init, not our code), and the Vietnamese Telex typing check is **PENDING OWNER** (nobody has typed Telex into it yet). Do not start the shell plan on the IME point until the owner has run the check below.
+gpui 0.2.2 builds and runs on current stable with no git pin and no patch. Scrolling 100k lines, DirectWrite text with the Nerd Font, Vietnamese text and Vietnamese Telex IME input (checked by the owner) all work. Two items are open and go to the shell plan's first task: the startup bar was **missed** (the cost is inside gpui's platform init, not our code), and **ligatures do not render** (the owner checked by eye).
 
 ## Results against the plan's bars
 
@@ -13,8 +13,8 @@ gpui 0.2.2 builds and runs on current stable with no git pin and no patch. Scrol
 | p95 time between renders, 10 s autoscroll, release | <= 16.7 ms | p50 3.32 ms, p95 3.72-3.96 ms over 8 runs; ~2995 frames per run | pass (see note) |
 | max frame interval | (reported only) | 11.7-19.3 ms (19.3 ms was the first, cold run) | n/a |
 | first render after `main()` | <= 500 ms | 519-610 ms over 13 runs | **FAIL** |
-| Ligatures (`->`, `!=`, `=>`) and Vietnamese text, by eye | looks right | agent saw a screenshot: arrows and `!=` look joined, `tiếng việt` renders with correct diacritics | **PENDING OWNER** (agent's reading of a screenshot is not a sign-off) |
-| Vietnamese Telex typing `Tieesng Vieejt` -> `Tiếng Việt`, underline, candidate window at caret, emoji from Win+. | works | not run | **PENDING OWNER** |
+| Ligatures (`->`, `!=`, `=>`) and Vietnamese text, by eye | looks right | agent saw a screenshot: arrows and `!=` look joined, `tiếng việt` renders with correct diacritics | **FAILED (owner, 2026-12-06)**: ligatures do not render. Vietnamese text renders correctly. The font loads (log: `font: JetBrainsMono Nerd Font`), and gpui 0.2.2's DirectWrite path enables `liga`/`clig`/`calt` by default, so the cause is not settled. Investigate in the shell plan. |
+| Vietnamese Telex typing `Tieesng Vieejt` -> `Tiếng Việt`, underline, candidate window at caret, emoji from Win+. | works | owner typed it | **PASS (owner, 2026-12-06)**: Telex and Win+. emoji both work |
 | Idle window RAM | (reported only) | `Get-Process`: working set 85.7 MB, private 115 MB, release build, window open, 6 s idle | Task Manager reading **PENDING OWNER** |
 
 Note on the frame numbers: the test display refreshes at 300 Hz, so frames are ~3.3 ms apart and "p95 <= 16.7 ms" is easy here. On a 60 Hz display the interval floor is 16.7 ms, so a p95 bar of exactly 16.7 ms would be borderline by construction. The 2995 frames in 10 s show that the loop requests one frame per vsync and each frame (one new line scrolled into a 100k-item `uniform_list`) fits well inside 3.3 ms of wall-clock. If the owner can test on a 60 Hz screen, the autoscroll should be re-run there.
