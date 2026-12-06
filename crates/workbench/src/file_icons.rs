@@ -7,6 +7,8 @@ use gpui::{AnyElement, App, Global, Hsla, IntoElement, ParentElement, Styled, di
 
 /// Width and height of an icon slot, in px.
 pub const ICON_SLOT: f32 = 16.0;
+/// VS Code's default icon theme, used when the chosen one is unknown or broken.
+const DEFAULT_THEME: &str = "vs-seti";
 /// What a font size in percent is relative to: the 13 px UI text.
 const TEXT_SIZE: f32 = 13.0;
 
@@ -19,23 +21,24 @@ impl Global for FileIcons {}
 
 impl FileIcons {
     /// Loads the icon theme called `name` (an id from an extension's `iconThemes`). An unknown or broken
-    /// theme gives no icons, with a warning. `None` gives no icons.
+    /// theme falls back to VS Code's default (Seti), with a warning. `None` gives no icons.
     pub fn load(contribs: &Contributions, name: Option<&str>, kind: ThemeKind) -> FileIcons {
         let languages = LanguageRegistry::new(&contribs.languages);
         let theme = name.and_then(|name| {
-            let Some(c) = contribs.icon_themes.iter().find(|t| t.id == name) else {
-                eprintln!("edoctsur: unknown workbench.iconTheme {name:?}, showing no icons");
-                return None;
-            };
-            match IconTheme::load(&c.path, kind) {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    eprintln!("edoctsur: can't load icon theme {name:?} ({}): {e:#}", c.path.display());
-                    None
-                }
-            }
+            Self::theme(contribs, name, kind).or_else(|| {
+                eprintln!("edoctsur: using the default icon theme {DEFAULT_THEME:?} instead");
+                (name != DEFAULT_THEME).then(|| Self::theme(contribs, DEFAULT_THEME, kind)).flatten()
+            })
         });
         FileIcons { theme, languages }
+    }
+
+    fn theme(contribs: &Contributions, name: &str, kind: ThemeKind) -> Option<IconTheme> {
+        let Some(c) = contribs.icon_themes.iter().find(|t| t.id == name) else {
+            eprintln!("edoctsur: unknown workbench.iconTheme {name:?}");
+            return None;
+        };
+        IconTheme::load(&c.path, kind).map_err(|e| eprintln!("edoctsur: can't load icon theme {name:?} ({}): {e:#}", c.path.display())).ok()
     }
 
     /// Font files the theme draws with; register them with gpui before painting.
@@ -108,13 +111,13 @@ mod tests {
     }
 
     #[test]
-    fn default_vs_seti_gives_rust_glyph_and_no_theme_gives_nothing() {
+    fn default_vs_seti_gives_rust_glyph_unknown_falls_back_and_no_theme_gives_nothing() {
         let seti = bundled(Some("vs-seti"));
         assert_eq!(seti.fonts().len(), 1);
         assert!(matches!(seti.for_file("main.rs"), Some(Icon::Glyph { ch: '\u{E082}', .. })));
         let none = bundled(None);
         assert!(none.fonts().is_empty() && none.for_file("main.rs").is_none());
-        assert!(bundled(Some("no-such-theme")).for_file("main.rs").is_none());
+        assert!(matches!(bundled(Some("no-such-theme")).for_file("main.rs"), Some(Icon::Glyph { ch: '\u{E082}', .. })));
     }
 
     #[test]
