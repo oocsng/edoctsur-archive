@@ -6,3 +6,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
+edoctsur-text = { path = "../text" }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+[dev-dependencies]
+serde_json = "1"

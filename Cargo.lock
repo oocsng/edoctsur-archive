@@ -965,6 +965,12 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 [[package]]
 name = "edoctsur-editor"
 version = "0.0.0"
+dependencies = [
+ "edoctsur-text",
+ "serde_json",
+ "unicode-segmentation",
+ "unicode-width",
+]
 
 [[package]]
 name = "edoctsur-text"
