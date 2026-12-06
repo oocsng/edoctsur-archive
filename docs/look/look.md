@@ -4,7 +4,7 @@ Date: 2026-12-06 · Plan: `docs/superpowers/plans/2026-12-06-look.md` · Release
 
 ## Gates
 
-- `cargo test --workspace`: 331 passed, 0 failed, 2 ignored (the release-only bracket and colouring benchmarks).
+- `cargo test --workspace`: 338 passed, 0 failed, 2 ignored (the release-only bracket and colouring benchmarks).
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - Golden coverage against Code-OSS 1.143.1:
   - all 109 colorize fixtures tokenize exactly as VS Code does;
@@ -38,8 +38,9 @@ Side by side with VS Code 1.143.1 on a clean profile (`--user-data-dir` and `--e
 - Windows text size: edoctsur reads `TextScaleFactor` at startup and while running and multiplies every UI size by it, as VS Code does. It was checked side by side at one non-default setting, where the editor line pitch and explorer row pitch agree with VS Code to within a pixel.
 - The remote item at the bottom left had a blue background in edoctsur. VS Code paints `statusBarItem.remoteBackground` only while connected to a remote. Fixed.
 - Differences still open:
-  - Fixed: Modern UI cards (activity bar, sidebar and editor as rounded cards with 4 px gaps on `modernUI.shellBackground`), the active activity item as a 32 px pill, the "Explorer" title in title case, the root folder header at 28 px in its own case and semibold, and inset rounded explorer rows. The explorer's twistie indent and Seti's file icons in the twistie slot (`align-icons-and-twisties`) follow Code-OSS's tree CSS. That last part has gates but no side-by-side screenshot yet.
-  - Still in the classic look: tabs, status bar, command center, title bar, scrollbars (8 px in Modern UI) and the panel.
+  - Fixed: Modern UI cards (activity bar, sidebar and editor as rounded cards with 4 px gaps on `modernUI.shellBackground`), the active activity item as a 32 px pill, the "Explorer" title in title case, the root folder header at 28 px in its own case and semibold, and inset rounded explorer rows. The explorer's twistie indent and Seti's file icons in the twistie slot (`align-icons-and-twisties`) follow Code-OSS's tree CSS. Side by side, chevrons, icons and labels sit within 2 physical px of VS Code.
+  - Fixed: connected editor tabs (tinted strip, active tab joined to the editor with rounded top corners and curved shoulders, no top border), the status bar (28 px tall, no top border, 6 px inset, rounded hover pills), the panel as a rounded card under the editor with title-case pill tabs, and rounded scrollbar sliders. The editor scrollbar stays 14 px: Modern UI's 8 px default does not reach `editor.scrollbar.verticalScrollbarSize`. Checked side by side against VS Code.
+  - Title bar and command center: Modern UI's rules for them apply only on macOS or to the agent status pill, so on Windows nothing changes.
   - Breadcrumbs, the minimap and the Outline and Timeline views are missing. Later plans cover them.
 
 Live settings: changing `workbench.colorTheme` and `editor.fontSize` in a running edoctsur re-themes and re-sizes the open editor within about a second; a broken file keeps the current settings with a warning; deleting the file restores defaults.
@@ -51,5 +52,5 @@ Live settings: changing `workbench.colorTheme` and `editor.fontSize` in a runnin
 - **Bracket depth cache:** it is thread-local, keyed by buffer address, version and sampled lines. A collision would only miscolour brackets.
 - **Single-cursor IME:** it keeps the old replace path. Multi-cursor IME uses `CompositionType`.
 - **Colouring large files:** one 4 ms slice per frame leaves the bottom of a 100k-line file uncoloured for about 9 s after a jump to the end.
-- **Modern UI, rest of the shell:** tabs, status bar, command center, title bar, scrollbars and the panel are still classic.
+- **Modern UI, not covered:** list scrollbars (edoctsur draws none yet), the compact density, the "pill" tab style setting, and VS Code's back/forward and layout buttons in the title bar (not part of Modern UI). The panel's default height differs from VS Code's.
 - **Text size at other values:** only one non-default setting was compared against VS Code. The card borders stay 1 physical px at every scale.
