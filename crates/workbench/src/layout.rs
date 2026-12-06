@@ -5,7 +5,8 @@
 pub const TITLE_BAR_HEIGHT: f32 = 35.0;
 pub const ACTIVITY_BAR_WIDTH: f32 = 44.0;
 pub const STATUS_BAR_HEIGHT: f32 = 22.0;
-pub const TAB_HEIGHT: f32 = 35.0;
+/// Modern UI connected tab strip height (31px row height + 1px bottom border, matching 32px part title).
+pub const TAB_HEIGHT: f32 = 32.0;
 pub const SIDEBAR_TITLE_HEIGHT: f32 = 32.0;
 pub const EXPLORER_HEADER_HEIGHT: f32 = 28.0;
 pub const LIST_ROW_HEIGHT: f32 = 22.0;

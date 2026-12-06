@@ -61,7 +61,7 @@ pub(crate) fn at(r: Rect) -> Div {
 }
 
 impl Workbench {
-    fn new(folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_rem_size(px(16.0 * ui_scale(cx)));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
