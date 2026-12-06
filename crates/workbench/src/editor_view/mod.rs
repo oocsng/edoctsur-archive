@@ -11,7 +11,7 @@ use edoctsur_editor::{Command, EditorState, Effect, Selection, col_len, visible_
 use edoctsur_text::{Eol, Position, Range};
 use gpui::{
     App, Bounds, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, Styled, Window,
-    canvas, div, px,
+    canvas, div, point, px, size,
 };
 use crate::settings::EditorFontSettings;
 use std::path::PathBuf;
@@ -20,8 +20,19 @@ pub use syntax::{Syntax, SyntaxGlobal};
 use syntax::ViewLanguage;
 use text::Display;
 
+/// The editor keeps its own `editor.scrollbar.verticalScrollbarSize` (14); Modern UI's 8 px default only reaches other scrollables.
+/// Slider corner radius: Modern UI's `--vscode-cornerRadius-small`.
 pub(crate) const SCROLLBAR_WIDTH: f32 = 14.0;
+pub(crate) const SCROLLBAR_SLIDER_RADIUS: f32 = 4.0;
 const BLINK_MS: u64 = 500;
+
+pub(crate) fn scrollbar_width(scale: f32) -> f32 {
+    SCROLLBAR_WIDTH * scale
+}
+
+pub(crate) fn scrollbar_slider_radius(scale: f32) -> f32 {
+    SCROLLBAR_SLIDER_RADIUS * scale
+}
 
 pub(crate) enum Drag {
     /// Selecting with the mouse: the fixed end of the selection.
@@ -237,6 +248,14 @@ impl EditorView {
         Some((h, self.scroll_y / max * (h - len), len))
     }
 
+    /// Painted and hit-tested rectangle of the vertical scrollbar slider in window coordinates.
+    pub(crate) fn slider_bounds(&self, scale: f32) -> Option<Bounds<Pixels>> {
+        let (track, top, len) = self.slider(scale)?;
+        debug_assert!(top + len <= track + 0.5);
+        let w = scrollbar_width(scale);
+        Some(Bounds::new(point(self.bounds.right() - px(w), self.bounds.origin.y + px(top)), size(px(w), px(len))))
+    }
+
     pub(crate) fn scroll_by(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
         self.scroll_y = (self.scroll_y + dy).clamp(0.0, self.max_scroll());
         self.scroll_x = (self.scroll_x + dx).max(0.0);
@@ -408,5 +427,13 @@ mod font_tests {
         let f = EditorFont::resolve(&EditorFontSettings::default(), &[], 1.5);
         assert_eq!(f.size, 21.0);
         assert_eq!(f.line_height, 28.5);
+    }
+
+    #[test]
+    fn scrollbar_thickness_and_slider_radius_follow_modern_ui() {
+        assert_eq!(scrollbar_width(1.0), 14.0);
+        assert_eq!(scrollbar_width(1.5), 21.0);
+        assert_eq!(scrollbar_slider_radius(1.0), 4.0);
+        assert_eq!(scrollbar_slider_radius(1.5), 6.0);
     }
 }

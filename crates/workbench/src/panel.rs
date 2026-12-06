@@ -1,40 +1,140 @@
 use crate::app::{Workbench, at};
-use crate::colors::color;
+use crate::colors::{color, color_or};
 use crate::layout::*;
 use crate::scale::ui_scale;
-use gpui::{Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px};
+use gpui::{Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, prelude::*, px};
 
-const TABS: &[&str] = &["PROBLEMS", "OUTPUT", "DEBUG CONSOLE", "TERMINAL", "PORTS"];
+const TABS: &[&str] = &["Problems", "Output", "Debug Console", "Terminal", "Ports"];
+const PILL_HEIGHT: f32 = 24.0;
+const PILL_INSET_X: f32 = 2.0;
+const PILL_PADDING_X: f32 = 8.0;
+const PILL_RADIUS: f32 = 4.0;
 
 impl Workbench {
     pub(crate) fn render_panel(&self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
-        let (on, off, line) = (color(cx, "panelTitle.activeForeground"), color(cx, "panelTitle.inactiveForeground"), color(cx, "panelTitle.activeBorder"));
+        let active_bg = color(cx, "modernTab.activeBackground");
+        let active_fg = color_or(cx, &["modernTab.activeForeground", "panelTitle.activeForeground"]);
+        let hover_bg = color(cx, "modernTab.hoverBackground");
+        let hover_fg = color_or(cx, &["modernTab.hoverForeground", "panelTitle.activeForeground"]);
+        let inactive_fg = color(cx, "panelTitle.inactiveForeground");
         let tabs = TABS.iter().enumerate().map(|(i, name)| {
             let active = self.panel_tab == i;
+            let hovered = !active && self.hover_panel_tab == Some(i);
+            let fg = if active {
+                active_fg
+            } else if hovered {
+                hover_fg
+            } else {
+                inactive_fg
+            };
             div()
                 .id(("panel-tab", i))
-                .h_full()
-                .px(px(10. * s))
+                .debug_selector(move || format!("panel-tab:{name}"))
+                .h(px(PANEL_TITLE_HEIGHT * s))
+                .px(px(PILL_INSET_X * s))
                 .flex()
                 .items_center()
-                .text_size(px(11. * s))
-                .text_color(if active { on } else { off })
-                .hover(move |s| s.text_color(on))
-                .border_b_1()
-                .border_color(if active { line } else { gpui::transparent_black() })
-                .child(*name)
+                .child(
+                    div()
+                        .when(active, |d| d.debug_selector(|| "panel-tab-active-pill".into()))
+                        .h(px(PILL_HEIGHT * s))
+                        .px(px(PILL_PADDING_X * s))
+                        .rounded(px(PILL_RADIUS * s))
+                        .flex()
+                        .items_center()
+                        .text_size(px(13. * s))
+                        .text_color(fg)
+                        .when(active, |d| d.bg(active_bg))
+                        .when(hovered, |d| d.bg(hover_bg))
+                        .child(div().when(active, |d| d.debug_selector(|| "panel-tab-active-label".into())).child(*name)),
+                )
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over {
+                        this.hover_panel_tab = Some(i);
+                    } else if this.hover_panel_tab == Some(i) {
+                        this.hover_panel_tab = None;
+                    }
+                    cx.notify();
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.panel_tab = i;
                     cx.notify();
                 }))
         });
         at(r)
+            .debug_selector(|| "panel".into())
+            .overflow_hidden()
+            .rounded(px(CARD_RADIUS * s))
+            .border_1()
+            .border_color(color_or(cx, &["modernPanel.border", "surface.border", "widget.border"]))
             .bg(color(cx, "panel.background"))
-            .border_t_1()
-            .border_color(color(cx, "panel.border"))
+            .text_color(color_or(cx, &["surface.foreground", "foreground"]))
             .flex()
             .flex_col()
-            .child(div().h(px(TAB_HEIGHT * s)).flex_none().flex().pl(px(10. * s)).children(tabs))
+            .child(
+                div()
+                    .debug_selector(|| "panel-title".into())
+                    .h(px(PANEL_TITLE_HEIGHT * s))
+                    .flex_none()
+                    .flex()
+                    .items_stretch()
+                    .pl(px(2. * s))
+                    .pr(px(4. * s))
+                    .children(tabs),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colors::ThemeGlobal;
+    use crate::scale::UiScale;
+    use edoctsur_theme::Theme;
+    use gpui::{Modifiers, TestAppContext};
+
+    fn load_dark_2026() -> Theme {
+        Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap()
+    }
+
+    #[gpui::test]
+    fn panel_has_no_top_border_and_active_tab_renders_as_pill(cx: &mut TestAppContext) {
+        for s in [1.0_f32, 1.5_f32] {
+            cx.update(|cx| {
+                cx.set_global(ThemeGlobal(load_dark_2026()));
+                cx.set_global(UiScale(s));
+            });
+            let (wb, vcx) = cx.add_window_view(|window, cx| {
+                let mut wb = Workbench::new(None, window, cx);
+                wb.run_command("workbench.action.togglePanel", window, cx);
+                wb
+            });
+            vcx.run_until_parked();
+
+            assert!(vcx.debug_bounds("panel-top-border").is_none(), "panel must not render a classic top border element");
+            assert!(vcx.debug_bounds("panel-tab:PROBLEMS").is_none(), "panel tabs must use title case, not uppercase");
+
+            let tab = vcx.debug_bounds("panel-tab:Problems").expect("active panel tab should render in title case");
+            let pill = vcx.debug_bounds("panel-tab-active-pill").expect("active panel tab should render a pill");
+            let label = vcx.debug_bounds("panel-tab-active-label").expect("active panel tab should render a label");
+
+            // --vscode-spacing-size320 hit target height, --vscode-spacing-size240 pill height
+            assert_eq!(f32::from(tab.size.height), 32.0 * s);
+            assert_eq!(f32::from(pill.size.height), 24.0 * s);
+            // --vscode-spacing-size20 pill left/right inset, --vscode-spacing-size100 tab horizontal padding
+            assert!((f32::from(pill.origin.x - tab.origin.x) - 2.0 * s).abs() < 0.5);
+            assert!((f32::from(tab.right() - pill.right()) - 2.0 * s).abs() < 0.5);
+            assert!((f32::from(label.origin.x - tab.origin.x) - 10.0 * s).abs() < 0.5);
+            assert!((f32::from(tab.right() - label.right()) - 10.0 * s).abs() < 0.5);
+            assert!((f32::from(label.origin.x - pill.origin.x) - 8.0 * s).abs() < 0.5);
+            assert!((f32::from(pill.right() - label.right()) - 8.0 * s).abs() < 0.5);
+
+            // Clicking another tab moves the active tab index and pill
+            let terminal = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
+            vcx.simulate_click(terminal.center(), Modifiers::none());
+            vcx.run_until_parked();
+            assert_eq!(wb.read_with(vcx, |wb, _| wb.panel_tab), 3);
+        }
     }
 }
