@@ -36,6 +36,7 @@ pub struct Workbench {
     pub activity: usize,
     pub open_menu: Option<usize>,
     pub panel_tab: usize,
+    pub hover_panel_tab: Option<usize>,
     pub hover_activity: Option<usize>,
     pub explorer: Option<ExplorerState>,
     pub area: EditorArea,
@@ -74,6 +75,7 @@ impl Workbench {
             activity: 0,
             open_menu: None,
             panel_tab: 0,
+            hover_panel_tab: None,
             hover_activity: None,
             status: None,
             sash: None,
@@ -203,7 +205,7 @@ impl Render for Workbench {
         let half = 2.0 * s;
         let sash_w = 4.0 * s;
         let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - half, y: r.y, w: sash_w, h: r.h }, Sash::Side, cx));
-        let panel_sash = parts.panel.map(|r| self.sash("panel-sash", Rect { x: r.x, y: r.y - half, w: r.w, h: sash_w }, Sash::Panel, cx));
+        let panel_sash = parts.panel.map(|r| self.sash("panel-sash", Rect { x: r.x, y: r.y - CARD_GAP * s, w: r.w, h: sash_w }, Sash::Panel, cx));
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -581,6 +583,15 @@ mod tests {
             "list.hoverBackground",
             "editor.background",
             "editor.border",
+            "panel.background",
+            "modernPanel.border",
+            "modernTab.activeBackground",
+            "modernTab.activeForeground",
+            "modernTab.hoverBackground",
+            "modernTab.hoverForeground",
+            "panelTitle.inactiveForeground",
+            "statusBarItem.hoverBackground",
+            "statusBarItem.hoverForeground",
         ] {
             assert!(theme.color(key).is_some(), "missing theme color key {key}");
         }

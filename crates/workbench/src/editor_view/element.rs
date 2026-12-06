@@ -2,7 +2,7 @@
 use super::gutter::{gutter_width, line_numbers_width};
 use super::syntax::{Run, line_runs};
 use super::text::Display;
-use super::{BLINK_MS, Drag, EditorFont, EditorView, SCROLLBAR_WIDTH};
+use super::{BLINK_MS, Drag, EditorFont, EditorView, scrollbar_slider_radius, scrollbar_width};
 use crate::colors::{ThemeGlobal, color, hsla};
 use crate::scale::ui_scale;
 use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, indent_guides, matching_bracket, word_at};
@@ -69,7 +69,7 @@ impl EditorView {
         let line_h = font.line_height;
         self.bounds = b;
         let scale = ui_scale(cx);
-        let scrollbar_w = SCROLLBAR_WIDTH * scale;
+        let scrollbar_w = scrollbar_width(scale);
         let digit_w = f32::from(shape(window, &font, "0", fg).width);
         let n = self.state.buffer.line_count();
         let gutter = gutter_width(n, digit_w, line_h, scale);
@@ -219,14 +219,13 @@ impl EditorView {
             let _ = num.paint(point(numbers_right - num.width, y_of(l.line)), lh, TextAlign::Left, None, window, cx);
         }
 
-        if let Some((track, top, len)) = self.slider(scale) {
+        if let Some(slider) = self.slider_bounds(scale) {
             let key = match (&self.drag, self.slider_hover) {
                 (Some(Drag::Slider(_)), _) => "scrollbarSlider.activeBackground",
                 (_, true) => "scrollbarSlider.hoverBackground",
                 _ => "scrollbarSlider.background",
             };
-            debug_assert!(top + len <= track + 0.5);
-            window.paint_quad(fill(Bounds::new(point(b.right() - px(scrollbar_w), origin.y + px(top)), size(px(scrollbar_w), px(len))), color(cx, key)));
+            window.paint_quad(quad(slider, scrollbar_slider_radius(scale), color(cx, key), 0.0, gpui::transparent_black(), gpui::BorderStyle::Solid));
         }
 
         self.listen_mouse(b, window, cx);
@@ -289,7 +288,7 @@ impl EditorView {
     fn mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let b = self.bounds;
-        if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - SCROLLBAR_WIDTH * ui_scale(cx) {
+        if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - scrollbar_width(ui_scale(cx)) {
             self.scrollbar_down(f32::from(ev.position.y - b.origin.y), cx);
             return;
         }
@@ -338,7 +337,7 @@ impl EditorView {
 
     fn mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let b = self.bounds;
-        let (x, y) = (f32::from(ev.position.x - b.origin.x), f32::from(ev.position.y - b.origin.y));
+        let y = f32::from(ev.position.y - b.origin.y);
         if ev.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
         }
@@ -361,7 +360,7 @@ impl EditorView {
             }
             None => {
                 let scale = ui_scale(cx);
-                let over = x >= f32::from(b.size.width) - SCROLLBAR_WIDTH * scale && self.slider(scale).is_some_and(|(_, top, len)| y >= top && y <= top + len);
+                let over = self.slider_bounds(scale).is_some_and(|r| r.contains(&ev.position));
                 if over != self.slider_hover {
                     self.slider_hover = over;
                     cx.notify();
