@@ -31,7 +31,7 @@ pub(crate) enum Drag {
     Slider(f32),
 }
 
-/// The editor font, resolved once at startup from the user's settings (`crate::settings`).
+/// The editor font, resolved from the user's settings (`crate::settings`) at startup and again when they change.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditorFont {
     pub font: gpui::Font,
@@ -106,6 +106,18 @@ impl EditorView {
                     break;
                 }
             }
+        })
+        .detach();
+        cx.observe_global::<SyntaxGlobal>(|v, cx| {
+            if let Some(s) = cx.try_global::<SyntaxGlobal>() {
+                v.lang.set_syntax(s.0.clone(), &mut v.state.buffer);
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe_global::<EditorFont>(|v, cx| {
+            v.font = cx.global::<EditorFont>().clone();
+            cx.notify();
         })
         .detach();
         EditorView {
@@ -301,6 +313,52 @@ mod paint_tests {
         vcx.run_until_parked();
         let coloured = view.read_with(vcx, |v, _| v.lang.tokens(0).is_some_and(|t| t.len() > 1));
         assert!(coloured, "an edit re-tokenizes the changed line");
+    }
+}
+
+#[cfg(test)]
+mod reload_tests {
+    use super::*;
+    use crate::colors::ThemeGlobal;
+    use crate::settings::{Settings, reload};
+    use gpui::TestAppContext;
+
+    fn token_colours(v: &EditorView) -> Vec<edoctsur_theme::Rgba> {
+        v.lang.tokens(0).unwrap().iter().map(|t| t.style.foreground).collect()
+    }
+
+    #[gpui::test]
+    fn open_editors_take_a_new_theme_and_font(cx: &mut TestAppContext) {
+        let res = crate::resources::resources_dir();
+        let (exts, _) = edoctsur_extensions::scan(&[(res.join("extensions"), true)]);
+        let contribs = edoctsur_extensions::contributions(&exts);
+        let theme = edoctsur_theme::Theme::load(&res.join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        let syntax = Syntax::new(&contribs, &theme);
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(SyntaxGlobal(std::sync::Arc::new(syntax)));
+            cx.set_global(EditorFont::default());
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("main.rs");
+        std::fs::write(&path, "fn main() { let x = \"s\"; }\n").unwrap();
+        let buffer = edoctsur_text::load(&path).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(path), cx));
+        vcx.run_until_parked();
+        let before = view.read_with(vcx, |v, _| token_colours(v));
+        assert!(!before.is_empty());
+
+        let mut current = Settings::default();
+        for text in [r#"{"workbench.colorTheme": "Light 2026"}"#, r#"{"workbench.colorTheme": "Light 2026", "editor.fontSize": 22}"#] {
+            let r = reload(Some(text), &current);
+            vcx.update(|_, cx| crate::reload::apply(cx, &contribs, &r));
+            current = r.settings;
+            vcx.run_until_parked();
+        }
+        let (after, size) = view.read_with(vcx, |v, _| (token_colours(v), v.font.size));
+        assert_eq!(after.len(), before.len(), "same tokens, new colours");
+        assert_ne!(after, before, "the open editor re-coloured with the new theme");
+        assert_eq!(size, 22.0);
     }
 }
 

@@ -233,7 +233,7 @@ fn select_theme<'a>(
     (fallback, Some(warning))
 }
 
-fn load_theme(themes: &[edoctsur_extensions::ThemeContribution], name: &str) -> Theme {
+pub(crate) fn load_theme(themes: &[edoctsur_extensions::ThemeContribution], name: &str) -> Theme {
     let (picked, warning) = select_theme(themes, name);
     if let Some(w) = warning {
         eprintln!("edoctsur: {w}");
@@ -251,6 +251,26 @@ fn load_theme(themes: &[edoctsur_extensions::ThemeContribution], name: &str) -> 
     }
     Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark")
         .expect("the 2026 Dark theme loads")
+}
+
+/// Loads the icon theme, registers its fonts with gpui and makes it the `FileIcons` global.
+pub(crate) fn install_icons(cx: &mut App, contribs: &edoctsur_extensions::Contributions, name: Option<&str>, kind: edoctsur_theme::ThemeKind) {
+    let icons = crate::file_icons::FileIcons::load(contribs, name, kind);
+    let icon_fonts: Vec<_> = icons
+        .fonts()
+        .iter()
+        .filter_map(|p| match std::fs::read(p) {
+            Ok(bytes) => Some(Cow::Owned(bytes)),
+            Err(e) => {
+                eprintln!("edoctsur: can't read icon font {}: {e}", p.display());
+                None
+            }
+        })
+        .collect();
+    if let Err(e) = cx.text_system().add_fonts(icon_fonts) {
+        eprintln!("edoctsur: icon font rejected: {e}");
+    }
+    cx.set_global(icons);
 }
 
 pub fn run(folder: Option<PathBuf>) {
@@ -275,26 +295,12 @@ pub fn run(folder: Option<PathBuf>) {
         let contribs = edoctsur_extensions::contributions(&exts);
         let wb_settings = crate::settings::load_workbench_settings();
         let theme = load_theme(&contribs.themes, &wb_settings.color_theme);
-        let icons = crate::file_icons::FileIcons::load(&contribs, wb_settings.icon_theme.as_deref(), theme.kind);
-        let icon_fonts: Vec<_> = icons
-            .fonts()
-            .iter()
-            .filter_map(|p| match std::fs::read(p) {
-                Ok(bytes) => Some(Cow::Owned(bytes)),
-                Err(e) => {
-                    eprintln!("edoctsur: can't read icon font {}: {e}", p.display());
-                    None
-                }
-            })
-            .collect();
-        if let Err(e) = cx.text_system().add_fonts(icon_fonts) {
-            eprintln!("edoctsur: icon font rejected: {e}");
-        }
-        cx.set_global(icons);
+        install_icons(cx, &contribs, wb_settings.icon_theme.as_deref(), theme.kind);
         cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(crate::editor_view::Syntax::new(&contribs, &theme))));
         cx.set_global(ThemeGlobal(theme));
-        let installed = cx.text_system().all_font_names();
-        cx.set_global(crate::editor_view::EditorFont::resolve(&crate::settings::load_editor_font(), &installed));
+        let font_settings = crate::settings::load_editor_font();
+        cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names()));
+        crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings });
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

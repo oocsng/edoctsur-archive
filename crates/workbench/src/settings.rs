@@ -58,6 +58,47 @@ pub fn parse_workbench_settings(text: &str) -> Result<WorkbenchSettings, String>
     Ok(s)
 }
 
+/// Every setting that can change while the editor runs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Settings {
+    pub workbench: WorkbenchSettings,
+    pub font: EditorFontSettings,
+}
+
+/// The outcome of re-reading settings: the settings now in force and what must be rebuilt.
+#[derive(Debug)]
+pub struct Reloaded {
+    pub settings: Settings,
+    /// The colour theme changed: theme, token colours and (they follow the theme's light/dark kind) icons.
+    pub theme: bool,
+    /// The icon theme or the colour theme changed.
+    pub icons: bool,
+    pub font: bool,
+    /// Why the text was ignored; `settings` is then the current ones, unlike at startup where defaults apply.
+    pub warning: Option<String>,
+}
+
+/// Re-reads settings from the text of the settings file (`None`: no file, so defaults) against the `current` ones.
+pub fn reload(text: Option<&str>, current: &Settings) -> Reloaded {
+    let parsed = match text {
+        None => Ok(Settings::default()),
+        Some(t) => parse_workbench_settings(t).and_then(|workbench| Ok(Settings { workbench, font: parse_editor_font(t)? })),
+    };
+    match parsed {
+        Ok(new) => {
+            let theme = new.workbench.color_theme != current.workbench.color_theme;
+            Reloaded {
+                theme,
+                icons: theme || new.workbench.icon_theme != current.workbench.icon_theme,
+                font: new.font != current.font,
+                settings: new,
+                warning: None,
+            }
+        }
+        Err(e) => Reloaded { settings: current.clone(), theme: false, icons: false, font: false, warning: Some(e) },
+    }
+}
+
 pub fn user_settings_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("edoctsur").join("User").join("settings.json"))
 }
@@ -216,6 +257,45 @@ mod tests {
     fn wrong_type_icon_theme_falls_back_to_default() {
         let s = parse_workbench_settings(r#"{"workbench.iconTheme": 42}"#).unwrap();
         assert_eq!(s.icon_theme.as_deref(), Some("vs-seti"));
+    }
+
+    fn current() -> Settings {
+        Settings { workbench: parse_workbench_settings(r#"{"workbench.colorTheme": "Monokai"}"#).unwrap(), font: parse_editor_font(r#"{"editor.fontSize": 13}"#).unwrap() }
+    }
+
+    #[test]
+    fn reload_with_only_font_keys_changed_reports_font_not_theme() {
+        let r = reload(Some(r#"{"workbench.colorTheme": "Monokai", "editor.fontSize": 20}"#), &current());
+        assert_eq!((r.font, r.theme, r.icons, r.warning), (true, false, false, None));
+        assert_eq!(r.settings.font.size, 20.0);
+    }
+
+    #[test]
+    fn reload_with_a_new_colour_theme_reports_theme_and_icons() {
+        let r = reload(Some(r#"{"workbench.colorTheme": "Light 2026", "editor.fontSize": 13}"#), &current());
+        assert_eq!((r.theme, r.icons, r.font), (true, true, false));
+        assert_eq!(r.settings.workbench.color_theme, "Light 2026");
+    }
+
+    #[test]
+    fn reload_with_only_a_new_icon_theme_reports_icons_not_theme() {
+        let r = reload(Some(r#"{"workbench.colorTheme": "Monokai", "workbench.iconTheme": null, "editor.fontSize": 13}"#), &current());
+        assert_eq!((r.theme, r.icons, r.font), (false, true, false));
+    }
+
+    #[test]
+    fn reload_of_broken_json_keeps_the_current_settings() {
+        let r = reload(Some("{ \"editor.fontSize\": "), &current());
+        assert_eq!(r.settings, current());
+        assert_eq!((r.theme, r.icons, r.font), (false, false, false));
+        assert!(r.warning.is_some());
+    }
+
+    #[test]
+    fn reload_of_a_missing_file_gives_defaults() {
+        let r = reload(None, &current());
+        assert_eq!(r.settings, Settings::default());
+        assert_eq!((r.theme, r.icons, r.font, r.warning), (true, true, true, None));
     }
 
     #[test]

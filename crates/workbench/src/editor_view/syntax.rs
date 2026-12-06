@@ -15,14 +15,23 @@ const TOKENIZE_BUDGET: Duration = Duration::from_millis(4);
 
 /// Grammars, languages and token colours, built once at startup.
 pub struct Syntax {
-    registry: Registry,
-    languages: LanguageRegistry,
+    registry: Arc<Registry>,
+    languages: Arc<LanguageRegistry>,
     theme: TokenTheme,
 }
 
 impl Syntax {
     pub fn new(contributions: &Contributions, theme: &Theme) -> Syntax {
-        Syntax { registry: Registry::new(&contributions.grammars), languages: LanguageRegistry::new(&contributions.languages), theme: TokenTheme::new(theme) }
+        Syntax {
+            registry: Arc::new(Registry::new(&contributions.grammars)),
+            languages: Arc::new(LanguageRegistry::new(&contributions.languages)),
+            theme: TokenTheme::new(theme),
+        }
+    }
+
+    /// The same grammars and languages with the colours of another theme.
+    pub fn with_theme(&self, theme: &Theme) -> Syntax {
+        Syntax { registry: self.registry.clone(), languages: self.languages.clone(), theme: TokenTheme::new(theme) }
     }
 }
 
@@ -60,6 +69,14 @@ impl ViewLanguage {
         let config = s.languages.configuration(&id).and_then(load_config);
         state.set_language(config.clone());
         ViewLanguage { name: s.languages.display_name(&id).to_string(), syntax, grammar, config, cache, rev: 0 }
+    }
+
+    /// Switches to another `Syntax` with the same grammars: the cache holds resolved colours, so it starts over.
+    pub fn set_syntax(&mut self, syntax: Arc<Syntax>, buffer: &mut Buffer) {
+        buffer.take_line_edits();
+        self.cache = TokenCache::new(buffer.line_count());
+        self.syntax = Some(syntax);
+        self.rev += 1;
     }
 
     /// Feeds the buffer's changes since the last call to the token cache.

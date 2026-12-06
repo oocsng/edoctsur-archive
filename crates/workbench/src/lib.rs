@@ -9,6 +9,7 @@ pub mod icons;
 pub mod keymap;
 pub mod layout;
 pub mod panel;
+pub mod reload;
 pub mod resources;
 pub mod settings;
 pub mod side_bar;
