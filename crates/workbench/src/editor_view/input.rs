@@ -69,6 +69,9 @@ impl EntityInputHandler for EditorView {
         self.mark_input();
         let composing = self.marked.is_some();
         let plain = range.is_none() && !composing;
+        if plain && let (Some(c), None) = (text.chars().next(), text.chars().nth(1)) {
+            self.hints.typed = Some(c);
+        }
         if self.state.selections().len() > 1 && (range.is_some() || composing) && let Some(prev) = self.replace_prev(&range) {
             self.compose(text, prev);
             return self.edited(cx);

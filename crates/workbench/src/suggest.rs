@@ -189,7 +189,12 @@ fn highlight_spans(label: &str, matches: &[u32]) -> Vec<(usize, bool)> {
 
 /// The documentation of an item as (text, is markdown).
 fn documentation(item: &CompletionItem) -> Option<(String, bool)> {
-    let (text, markdown) = match item.documentation.as_ref()? {
+    markup(item.documentation.as_ref()?)
+}
+
+/// Documentation as (text, is markdown); none when it is blank.
+pub(crate) fn markup(doc: &Documentation) -> Option<(String, bool)> {
+    let (text, markdown) = match doc {
         Documentation::String(s) => (s.clone(), false),
         Documentation::MarkupContent(m) => (m.value.clone(), m.kind == MarkupKind::Markdown),
     };

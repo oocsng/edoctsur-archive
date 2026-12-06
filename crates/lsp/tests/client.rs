@@ -258,3 +258,13 @@ fn completion_is_plain_text_with_documentation_resolved_later() {
     assert_eq!(item.documentation_format, Some(vec![lsp_types::MarkupKind::Markdown, lsp_types::MarkupKind::PlainText]));
     assert_eq!(item.resolve_support.unwrap().properties, ["documentation", "detail"]);
 }
+
+#[test]
+fn signature_help_takes_markdown_offsets_and_per_signature_active_parameter() {
+    let help = capabilities().text_document.unwrap().signature_help.unwrap();
+    let info = help.signature_information.unwrap();
+    assert_eq!(info.documentation_format, Some(vec![lsp_types::MarkupKind::Markdown, lsp_types::MarkupKind::PlainText]));
+    assert_eq!(info.parameter_information.unwrap().label_offset_support, Some(true));
+    assert_eq!(info.active_parameter_support, Some(true));
+    assert_eq!(help.context_support, Some(true));
+}

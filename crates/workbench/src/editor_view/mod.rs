@@ -9,8 +9,10 @@ use crate::app::{StatusInfo, keystroke_name};
 use crate::hover::HoverState;
 use crate::keymap::{command_for, editor_command};
 use crate::lsp::{DocId, LanguageServersGlobal};
+use crate::parameter_hints::HintsState;
 use crate::references::GotoKind;
 use crate::suggest::{SuggestState, Trigger};
+use lsp_types::SignatureHelpTriggerKind;
 use edoctsur_editor::{Command, EditorState, Effect, Selection, TokenKinds, col_len, col_to_byte, visible_col};
 use edoctsur_text::{Eol, Position, Range, StandardTokenType};
 use gpui::{
@@ -111,6 +113,7 @@ pub struct EditorView {
     lsp_buffer_version: u64,
     hover: HoverState,
     pub(crate) suggest: SuggestState,
+    pub(crate) hints: HintsState,
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
@@ -188,6 +191,7 @@ impl EditorView {
             lsp_buffer_version,
             hover: HoverState::default(),
             suggest: SuggestState::default(),
+            hints: HintsState::default(),
             link: None,
             input_at: None,
         }
@@ -327,6 +331,7 @@ impl EditorView {
         }
         self.hover.hide(cx);
         self.suggest_sync(cx);
+        self.hints_sync(cx);
         self.marked = None;
         self.reveal = true;
         self.last_input = Instant::now();
@@ -349,7 +354,7 @@ impl EditorView {
             cx.stop_propagation();
             return;
         }
-        if self.suggest_key(&keystroke_name(&ev.keystroke), cx) {
+        if self.suggest_key(&keystroke_name(&ev.keystroke), cx) || self.hints_key(&keystroke_name(&ev.keystroke), cx) {
             cx.stop_propagation();
             return;
         }
@@ -362,6 +367,8 @@ impl EditorView {
             crate::lsp::apply::format_document(cx.entity(), cx).detach();
         } else if id == "editor.action.triggerSuggest" {
             self.suggest_request(Trigger::Invoked, None, cx);
+        } else if id == "editor.action.triggerParameterHints" {
+            self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
         } else if let Some(kind) = GotoKind::from_command(id) {
             let at = self.state.primary().head;
             self.go_to(kind, at, cx);
@@ -465,6 +472,8 @@ impl Render for EditorView {
         let hover = self.hover.render(self.bounds, &self.font, cx);
         let word_start = self.suggest.word_start().map(|(line, column)| self.point_at(window, Position { line, column }));
         let suggest = self.suggest.render(word_start, self.bounds, &self.font, cx);
+        let hints_at = self.hints.model.is_some().then(|| self.point_at(window, self.state.primary().head));
+        let hints = self.hints.render(hints_at, self.bounds, &self.font, cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -480,6 +489,7 @@ impl Render for EditorView {
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
             .children(hover)
             .children(suggest)
+            .children(hints)
     }
 }
 

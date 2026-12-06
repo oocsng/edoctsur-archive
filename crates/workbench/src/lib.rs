@@ -12,6 +12,7 @@ pub mod layout;
 pub mod lsp;
 pub mod markdown;
 pub mod panel;
+pub mod parameter_hints;
 pub mod problems;
 pub mod references;
 pub mod reload;

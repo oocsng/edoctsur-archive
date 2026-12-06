@@ -57,6 +57,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-x", "editor.action.clipboardCutAction"),
     ("ctrl-v", "editor.action.clipboardPasteAction"),
     ("ctrl-space", "editor.action.triggerSuggest"),
+    ("ctrl-shift-space", "editor.action.triggerParameterHints"),
     ("alt-shift-f", "editor.action.formatDocument"),
     ("f12", "editor.action.revealDefinition"),
     ("ctrl-f12", "editor.action.goToImplementation"),
@@ -126,6 +127,7 @@ mod tests {
                 || *id == "editor.action.clipboardPasteAction"
                 || *id == "editor.action.formatDocument"
                 || *id == "editor.action.triggerSuggest"
+                || *id == "editor.action.triggerParameterHints"
                 || crate::references::GotoKind::from_command(id).is_some();
             assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");
         }
