@@ -219,6 +219,40 @@ impl Render for Workbench {
     }
 }
 
+const DEFAULT_COLOR_THEME: &str = "Dark 2026";
+
+fn select_theme<'a>(
+    themes: &'a [edoctsur_extensions::ThemeContribution],
+    name: &str,
+) -> (Option<&'a edoctsur_extensions::ThemeContribution>, Option<String>) {
+    if let Some(t) = themes.iter().find(|t| t.id == name).or_else(|| themes.iter().find(|t| t.label == name)) {
+        return (Some(t), None);
+    }
+    let fallback = themes.iter().find(|t| t.id == DEFAULT_COLOR_THEME || t.label == DEFAULT_COLOR_THEME);
+    let warning = format!("unknown workbench.colorTheme {name:?}, falling back to {DEFAULT_COLOR_THEME:?}");
+    (fallback, Some(warning))
+}
+
+fn load_theme(themes: &[edoctsur_extensions::ThemeContribution], name: &str) -> Theme {
+    let (picked, warning) = select_theme(themes, name);
+    if let Some(w) = warning {
+        eprintln!("edoctsur: {w}");
+    }
+    if let Some(chosen) = picked {
+        match Theme::load(&chosen.path, &chosen.ui_theme) {
+            Ok(t) => return t,
+            Err(e) => eprintln!("edoctsur: can't load theme {:?} ({}): {e}", chosen.id, chosen.path.display()),
+        }
+        if chosen.id != DEFAULT_COLOR_THEME
+            && let Some(fallback) = themes.iter().find(|t| t.id == DEFAULT_COLOR_THEME || t.label == DEFAULT_COLOR_THEME)
+        {
+            return Theme::load(&fallback.path, &fallback.ui_theme).expect("the Dark 2026 theme loads");
+        }
+    }
+    Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark")
+        .expect("the 2026 Dark theme loads")
+}
+
 pub fn run(folder: Option<PathBuf>) {
     // "edoctsur ." should show the folder's name, not "."; Windows' \\?\ prefix is dropped again.
     let folder = folder.map(|p| match p.canonicalize() {
@@ -230,8 +264,17 @@ pub fn run(folder: Option<PathBuf>) {
         cx.text_system()
             .add_fonts(vec![Cow::Borrowed(include_bytes!("../../../assets/codicons/codicon.ttf").as_slice())])
             .expect("codicon.ttf is a valid font");
-        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"))
-            .expect("the 2026 Dark theme loads");
+        let mut ext_dirs = vec![(crate::resources::resources_dir().join("extensions"), true)];
+        if let Some(user_dir) = edoctsur_extensions::user_extensions_dir() {
+            ext_dirs.push((user_dir, false));
+        }
+        let (exts, warnings) = edoctsur_extensions::scan(&ext_dirs);
+        for w in &warnings {
+            eprintln!("edoctsur: {w}");
+        }
+        let contribs = edoctsur_extensions::contributions(&exts);
+        let wb_settings = crate::settings::load_workbench_settings();
+        let theme = load_theme(&contribs.themes, &wb_settings.color_theme);
         cx.set_global(ThemeGlobal(theme));
         let installed = cx.text_system().all_font_names();
         cx.set_global(crate::editor_view::EditorFont::resolve(&crate::settings::load_editor_font(), &installed));
@@ -272,7 +315,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
         std::fs::write(dir.path().join("b.txt"), "two\n").unwrap();
-        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json")).unwrap();
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
         cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
         let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
         win.update(cx, |wb, window, cx| {
@@ -288,6 +331,45 @@ mod tests {
     fn closing_the_window_asks_before_the_next_frame(cx: &mut TestAppContext) {
         let closes = typed_then(cx, |wb, _, window, cx| wb.should_close(window, cx));
         assert!(!closes, "a dirty tab must keep the window open until the user answers");
+    }
+
+    #[test]
+    fn picks_theme_by_id_then_label_else_falls_back_to_dark_2026() {
+        use edoctsur_extensions::ThemeContribution;
+        let themes = vec![
+            ThemeContribution {
+                id: "Dark 2026".into(),
+                label: "Dark 2026".into(),
+                ui_theme: "vs-dark".into(),
+                path: PathBuf::from("2026-dark.json"),
+            },
+            ThemeContribution {
+                id: "Monokai".into(),
+                label: "Monokai Display".into(),
+                ui_theme: "vs-dark".into(),
+                path: PathBuf::from("monokai.json"),
+            },
+            ThemeContribution {
+                id: "Other".into(),
+                label: "Monokai".into(),
+                ui_theme: "vs".into(),
+                path: PathBuf::from("other.json"),
+            },
+        ];
+        // id matches before label
+        let (picked, warn) = select_theme(&themes, "Monokai");
+        assert_eq!(picked.unwrap().path, PathBuf::from("monokai.json"));
+        assert!(warn.is_none());
+
+        // label matches when no id matches
+        let (picked, warn) = select_theme(&themes, "Monokai Display");
+        assert_eq!(picked.unwrap().path, PathBuf::from("monokai.json"));
+        assert!(warn.is_none());
+
+        // unknown falls back to Dark 2026 with a warning
+        let (picked, warn) = select_theme(&themes, "No Such Theme");
+        assert_eq!(picked.unwrap().id, "Dark 2026");
+        assert!(warn.is_some());
     }
 
     #[gpui::test]

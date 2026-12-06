@@ -1,21 +1,30 @@
 use crate::color::{Rgba, ThemeKind};
+use crate::registry::ColorRegistry;
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 
 const MAX_INCLUDE_DEPTH: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenColorRule {
+    pub scopes: Vec<String>,
+    pub foreground: Option<Rgba>,
+    pub background: Option<Rgba>,
+    pub font_style: Option<String>,
+}
 
 pub struct Theme {
     pub name: String,
     pub kind: ThemeKind,
     colors: HashMap<String, Rgba>,
+    token_colors: Vec<TokenColorRule>,
 }
 
 struct Loaded {
     name: Option<String>,
-    kind: Option<ThemeKind>,
     colors: HashMap<String, Rgba>,
+    token_colors: Vec<TokenColorRule>,
 }
 
 fn load_file(path: &Path, depth: usize) -> Result<Loaded> {
@@ -26,13 +35,10 @@ fn load_file(path: &Path, depth: usize) -> Result<Loaded> {
     let json: serde_json::Value = jsonc_parser::parse_to_serde_value(&text, &Default::default()).with_context(|| format!("parsing {}", path.display()))?;
     let mut out = match json.get("include").and_then(|v| v.as_str()) {
         Some(inc) => load_file(&path.parent().unwrap_or(Path::new("")).join(inc), depth + 1)?,
-        None => Loaded { name: None, kind: None, colors: HashMap::new() },
+        None => Loaded { name: None, colors: HashMap::new(), token_colors: Vec::new() },
     };
     if let Some(name) = json.get("name").and_then(|v| v.as_str()) {
         out.name = Some(name.to_string());
-    }
-    if let Some(kind) = json.get("type").and_then(|v| v.as_str()).and_then(parse_kind) {
-        out.kind = Some(kind);
     }
     if let Some(colors) = json.get("colors").and_then(|v| v.as_object()) {
         for (k, v) in colors {
@@ -41,56 +47,60 @@ fn load_file(path: &Path, depth: usize) -> Result<Loaded> {
             }
         }
     }
+    if let Some(rules) = json.get("tokenColors").and_then(|v| v.as_array()) {
+        for rule in rules {
+            let Some(obj) = rule.as_object() else { continue };
+            let Some(settings) = obj.get("settings").and_then(|v| v.as_object()) else { continue };
+            let scopes = parse_scopes(obj.get("scope"));
+            let foreground = settings.get("foreground").and_then(|v| v.as_str()).and_then(Rgba::parse);
+            let background = settings.get("background").and_then(|v| v.as_str()).and_then(Rgba::parse);
+            let font_style = settings.get("fontStyle").and_then(|v| v.as_str()).map(str::to_owned);
+            out.token_colors.push(TokenColorRule { scopes, foreground, background, font_style });
+        }
+    }
     Ok(out)
 }
 
-fn parse_kind(s: &str) -> Option<ThemeKind> {
-    match s {
-        "dark" => Some(ThemeKind::Dark),
-        "light" => Some(ThemeKind::Light),
-        "hc" | "hcDark" | "hc-black" => Some(ThemeKind::HcDark),
-        "hcLight" | "hc-light" => Some(ThemeKind::HcLight),
-        _ => None,
+fn parse_scopes(val: Option<&serde_json::Value>) -> Vec<String> {
+    let mut out = Vec::new();
+    match val {
+        Some(serde_json::Value::String(s)) => {
+            out.extend(s.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned));
+        }
+        Some(serde_json::Value::Array(arr)) => {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    out.extend(s.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned));
+                }
+            }
+        }
+        _ => {}
     }
+    out
 }
-
-/// Dark-base defaults from Code-OSS's colour registry (see tools/golden/theme-colors.mjs): a colour,
-/// `@other.key` (the default is that key's value in the theme) or null.
-fn dark_defaults() -> &'static HashMap<String, Option<String>> {
-    static D: OnceLock<HashMap<String, Option<String>>> = OnceLock::new();
-    D.get_or_init(|| serde_json::from_str(include_str!("../../../assets/themes/defaults-dark.json")).expect("defaults-dark.json is valid"))
-}
-
-/// Guard against reference cycles in the defaults file.
-const MAX_REF_DEPTH: u8 = 8;
 
 impl Theme {
-    /// JSONC (comments, trailing commas). Follows `include` relative to the file; child keys override parent.
-    /// A theme with no `type` anywhere in its chain is dark.
-    pub fn load(path: &Path) -> Result<Theme> {
+    pub fn load(path: &Path, ui_theme: &str) -> Result<Theme> {
         let l = load_file(path, 0)?;
-        Ok(Theme { name: l.name.unwrap_or_default(), kind: l.kind.unwrap_or(ThemeKind::Dark), colors: l.colors })
+        let kind = match ui_theme {
+            "vs" => ThemeKind::Light,
+            "vs-dark" => ThemeKind::Dark,
+            "hc-black" => ThemeKind::HcDark,
+            "hc-light" => ThemeKind::HcLight,
+            _ => ThemeKind::Dark,
+        };
+        Ok(Theme { name: l.name.unwrap_or_default(), kind, colors: l.colors, token_colors: l.token_colors })
     }
 
-    /// The theme's value, else the dark default for dark kinds. Shortcut: a default that is another key's
-    /// name follows the theme, but a computed default (darken, transparent...) is baked for the dark base,
-    /// so a theme that omits such a key gets the dark base value. The Look plan implements the registry's expressions.
     pub fn color(&self, key: &str) -> Option<Rgba> {
-        self.lookup(key, MAX_REF_DEPTH)
-    }
-
-    fn lookup(&self, key: &str, depth: u8) -> Option<Rgba> {
         if let Some(c) = self.colors.get(key) {
             return Some(*c);
         }
-        if !matches!(self.kind, ThemeKind::Dark | ThemeKind::HcDark) {
-            return None;
-        }
-        let raw = dark_defaults().get(key)?.as_deref()?;
-        match raw.strip_prefix('@') {
-            Some(other) => self.lookup(other, depth.checked_sub(1)?),
-            None => Rgba::parse(raw),
-        }
+        ColorRegistry::builtin().resolve(key, self.kind, &self.colors)
+    }
+
+    pub fn token_colors(&self) -> &[TokenColorRule] {
+        &self.token_colors
     }
 }
 
@@ -108,7 +118,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("parent.json"), r##"{ "name": "P", "colors": { "a": "#000000", "b": "#111111" } }"##).unwrap();
         fs::write(d.path().join("child.json"), r##"{ "name": "C", "include": "./parent.json", "colors": { "a": "#ffffff" } }"##).unwrap();
-        let t = Theme::load(&d.path().join("child.json")).unwrap();
+        let t = Theme::load(&d.path().join("child.json"), "vs-dark").unwrap();
         assert_eq!(t.name, "C");
         assert_eq!(t.color("a"), Some(rgb(255, 255, 255)));
         assert_eq!(t.color("b"), Some(rgb(0x11, 0x11, 0x11)));
@@ -118,30 +128,65 @@ mod tests {
     fn jsonc_comments_and_trailing_commas() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("t.json"), "// c\n{ /* x */ \"colors\": { \"a\": \"#fff\", }, }").unwrap();
-        assert_eq!(Theme::load(&d.path().join("t.json")).unwrap().color("a"), Some(rgb(255, 255, 255)));
+        assert_eq!(Theme::load(&d.path().join("t.json"), "vs-dark").unwrap().color("a"), Some(rgb(255, 255, 255)));
     }
 
     #[test]
-    fn kind_comes_from_type_and_defaults_only_for_dark() {
+    fn kind_comes_from_ui_theme_and_all_kinds_get_defaults() {
         let d = tempfile::tempdir().unwrap();
-        fs::write(d.path().join("dark.json"), r#"{ "type": "dark", "colors": {} }"#).unwrap();
-        fs::write(d.path().join("light.json"), r#"{ "type": "light", "colors": {} }"#).unwrap();
-        let dark = Theme::load(&d.path().join("dark.json")).unwrap();
-        let light = Theme::load(&d.path().join("light.json")).unwrap();
-        assert_eq!((dark.kind, light.kind), (ThemeKind::Dark, ThemeKind::Light));
-        // from assets/themes/defaults-dark.json
+        fs::write(d.path().join("t.json"), r#"{ "colors": {} }"#).unwrap();
+        let p = d.path().join("t.json");
+        let dark = Theme::load(&p, "vs-dark").unwrap();
+        let light = Theme::load(&p, "vs").unwrap();
+        let hc_dark = Theme::load(&p, "hc-black").unwrap();
+        let hc_light = Theme::load(&p, "hc-light").unwrap();
+        assert_eq!(
+            (dark.kind, light.kind, hc_dark.kind, hc_light.kind),
+            (ThemeKind::Dark, ThemeKind::Light, ThemeKind::HcDark, ThemeKind::HcLight)
+        );
         assert!(dark.color("editor.background").is_some());
-        assert!(light.color("editor.background").is_none());
+        assert!(light.color("editor.background").is_some());
+        assert!(hc_dark.color("editor.background").is_some());
+        assert!(hc_light.color("editor.background").is_some());
         assert!(dark.color("not.a.key").is_none());
     }
 
     #[test]
     fn default_that_names_another_key_follows_the_theme() {
         let d = tempfile::tempdir().unwrap();
-        fs::write(d.path().join("t.json"), r##"{ "type": "dark", "colors": { "focusBorder": "#123456" } }"##).unwrap();
-        let t = Theme::load(&d.path().join("t.json")).unwrap();
+        fs::write(d.path().join("t.json"), r##"{ "colors": { "focusBorder": "#123456" } }"##).unwrap();
+        let t = Theme::load(&d.path().join("t.json"), "vs-dark").unwrap();
         assert_eq!(t.color("sash.hoverBorder"), Some(rgb(0x12, 0x34, 0x56)));
         assert_eq!(t.color("list.focusOutline"), t.color("focusBorder"));
+    }
+
+    #[test]
+    fn token_colors_parse_and_merge_parent_first() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join("parent.json"),
+            r##"{ "tokenColors": [
+                { "settings": { "foreground": "#111111" } },
+                { "scope": "comment, string.comment", "settings": { "foreground": "#222222", "fontStyle": "italic" } }
+            ] }"##,
+        )
+        .unwrap();
+        fs::write(
+            d.path().join("child.json"),
+            r##"{ "include": "./parent.json", "tokenColors": [
+                { "scope": ["keyword", "storage"], "settings": { "foreground": "#333333", "background": "#444444", "fontStyle": "" } }
+            ] }"##,
+        )
+        .unwrap();
+        let t = Theme::load(&d.path().join("child.json"), "vs-dark").unwrap();
+        assert_eq!(t.token_colors().len(), 3);
+        assert_eq!(t.token_colors()[0].scopes, Vec::<String>::new());
+        assert_eq!(t.token_colors()[0].foreground, Some(rgb(0x11, 0x11, 0x11)));
+        assert_eq!(t.token_colors()[1].scopes, vec!["comment", "string.comment"]);
+        assert_eq!(t.token_colors()[1].font_style.as_deref(), Some("italic"));
+        assert_eq!(t.token_colors()[2].scopes, vec!["keyword", "storage"]);
+        assert_eq!(t.token_colors()[2].background, Some(rgb(0x44, 0x44, 0x44)));
+        assert_eq!(t.token_colors()[2].font_style.as_deref(), Some(""));
     }
 
     #[test]
@@ -149,7 +194,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("a.json"), r#"{ "include": "./b.json" }"#).unwrap();
         fs::write(d.path().join("b.json"), r#"{ "include": "./a.json" }"#).unwrap();
-        assert!(Theme::load(&d.path().join("a.json")).is_err());
-        assert!(Theme::load(&d.path().join("nope.json")).is_err());
+        assert!(Theme::load(&d.path().join("a.json"), "vs-dark").is_err());
+        assert!(Theme::load(&d.path().join("nope.json"), "vs-dark").is_err());
     }
 }

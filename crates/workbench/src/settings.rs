@@ -24,22 +24,53 @@ impl Default for EditorFontSettings {
 }
 
 /// Where the user's settings live: VS Code's layout under edoctsur's own name.
+/// The workbench keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkbenchSettings {
+    pub color_theme: String,
+}
+
+impl Default for WorkbenchSettings {
+    fn default() -> Self {
+        WorkbenchSettings { color_theme: "Dark 2026".to_string() }
+    }
+}
+
+/// The user's workbench settings; defaults when there is no settings file, or it can't be read or parsed.
+pub fn load_workbench_settings() -> WorkbenchSettings {
+    load_settings(parse_workbench_settings)
+}
+
+/// Reads the workbench keys from JSONC settings text. A key with the wrong type keeps its default.
+pub fn parse_workbench_settings(text: &str) -> Result<WorkbenchSettings, String> {
+    let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
+    let mut s = WorkbenchSettings::default();
+    if let Some(theme) = json.get("workbench.colorTheme").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        s.color_theme = theme.to_string();
+    }
+    Ok(s)
+}
+
 pub fn user_settings_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("edoctsur").join("User").join("settings.json"))
 }
 
 /// The user's editor font settings; defaults when there is no settings file, or it can't be read or parsed.
 pub fn load_editor_font() -> EditorFontSettings {
-    let Some(path) = user_settings_path() else { return EditorFontSettings::default() };
+    load_settings(parse_editor_font)
+}
+
+fn load_settings<T: Default>(parse: impl FnOnce(&str) -> Result<T, String>) -> T {
+    let Some(path) = user_settings_path() else { return T::default() };
     match std::fs::read_to_string(&path) {
-        Ok(text) => parse_editor_font(&text).unwrap_or_else(|e| {
+        Ok(text) => parse(&text).unwrap_or_else(|e| {
             eprintln!("edoctsur: ignoring {}: {e}", path.display());
-            EditorFontSettings::default()
+            T::default()
         }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => EditorFontSettings::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => T::default(),
         Err(e) => {
             eprintln!("edoctsur: can't read {}: {e}", path.display());
-            EditorFontSettings::default()
+            T::default()
         }
     }
 }
@@ -135,5 +166,35 @@ mod tests {
     #[test]
     fn broken_json_is_an_error() {
         assert!(parse_editor_font("{ \"editor.fontSize\": ").is_err());
+    }
+
+    #[test]
+    fn empty_workbench_settings_default_to_dark_2026() {
+        let s = parse_workbench_settings("{}").unwrap();
+        assert_eq!(s, WorkbenchSettings::default());
+        assert_eq!(s.color_theme, "Dark 2026");
+    }
+
+    #[test]
+    fn reads_color_theme_with_comments() {
+        let s = parse_workbench_settings(
+            r#"{
+                // Theme
+                "workbench.colorTheme": "Monokai",
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(s.color_theme, "Monokai");
+    }
+
+    #[test]
+    fn wrong_type_color_theme_falls_back_to_default() {
+        let s = parse_workbench_settings(r#"{"workbench.colorTheme": 42}"#).unwrap();
+        assert_eq!(s.color_theme, "Dark 2026");
+    }
+
+    #[test]
+    fn broken_json_for_workbench_settings_is_an_error() {
+        assert!(parse_workbench_settings("{ \"workbench.colorTheme\": ").is_err());
     }
 }

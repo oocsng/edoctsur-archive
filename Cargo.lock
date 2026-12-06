@@ -1212,6 +1212,7 @@ name = "edoctsur-workbench"
 version = "0.0.0"
 dependencies = [
  "edoctsur-editor",
+ "edoctsur-extensions",
  "edoctsur-text",
  "edoctsur-theme",
  "futures",
