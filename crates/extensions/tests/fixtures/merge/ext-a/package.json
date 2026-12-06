@@ -1,0 +1,14 @@
+{
+  "name": "lang-a",
+  "publisher": "test",
+  "version": "1.0.0",
+  "contributes": {
+    "languages": [
+      {
+        "id": "x",
+        "extensions": [".a"],
+        "configuration": "./lang-a.json"
+      }
+    ]
+  }
+}

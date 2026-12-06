@@ -1,0 +1,22 @@
+{
+  "name": "theme-dark-x",
+  "publisher": "TestPub",
+  "version": "1.0.0",
+  "displayName": "%missingKey%",
+  "contributes": {
+    "themes": [
+      {
+        "label": "%dark%",
+        "uiTheme": "vs-dark",
+        "path": "./themes/dark-x.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "icons-x",
+        "label": "%iconLabel%",
+        "path": "./icons/x.json"
+      }
+    ]
+  }
+}
