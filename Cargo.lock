@@ -1243,6 +1243,7 @@ dependencies = [
  "jsonc-parser",
  "serde_json",
  "tempfile",
+ "windows-registry",
 ]
 
 [[package]]

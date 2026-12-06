@@ -4,6 +4,7 @@ use crate::editor_area::EditorArea;
 use crate::explorer::ExplorerState;
 use crate::keymap::command_for;
 use crate::layout::*;
+use crate::scale::{UiScale, system_scale, ui_scale};
 use edoctsur_theme::Theme;
 use gpui::{
     App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
@@ -61,6 +62,7 @@ pub(crate) fn at(r: Rect) -> Div {
 
 impl Workbench {
     fn new(folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        window.set_rem_size(px(16.0 * ui_scale(cx)));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
@@ -146,9 +148,10 @@ impl Workbench {
         }
         let view = window.viewport_size();
         let (w, h) = (f32::from(view.width), f32::from(view.height));
+        let s = ui_scale(cx);
         match sash {
-            Sash::Side => resize_sidebar(w, &mut self.layout, f32::from(ev.position.x) - ACTIVITY_BAR_WIDTH),
-            Sash::Panel => resize_panel(h, &mut self.layout, h - STATUS_BAR_HEIGHT - f32::from(ev.position.y)),
+            Sash::Side => resize_sidebar(w, &mut self.layout, f32::from(ev.position.x) - ACTIVITY_BAR_WIDTH * s, s),
+            Sash::Panel => resize_panel(h, &mut self.layout, h - STATUS_BAR_HEIGHT * s - f32::from(ev.position.y), s),
         }
         cx.notify();
     }
@@ -185,10 +188,13 @@ impl Render for Workbench {
             self.last_title = title;
         }
         self.status = self.area.active_view().map(|e| e.read(cx).status());
+        let s = ui_scale(cx);
         let view = window.viewport_size();
-        let parts = compute(f32::from(view.width), f32::from(view.height), &self.layout);
-        let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - 2.0, y: r.y, w: 4.0, h: r.h }, Sash::Side, cx));
-        let panel_sash = parts.panel.map(|r| self.sash("panel-sash", Rect { x: r.x, y: r.y - 2.0, w: r.w, h: 4.0 }, Sash::Panel, cx));
+        let parts = compute(f32::from(view.width), f32::from(view.height), &self.layout, s);
+        let half = 2.0 * s;
+        let sash_w = 4.0 * s;
+        let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - half, y: r.y, w: sash_w, h: r.h }, Sash::Side, cx));
+        let panel_sash = parts.panel.map(|r| self.sash("panel-sash", Rect { x: r.x, y: r.y - half, w: r.w, h: sash_w }, Sash::Panel, cx));
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -197,7 +203,7 @@ impl Render for Workbench {
             .bg(color(cx, "editor.background"))
             .text_color(color(cx, "foreground"))
             .font_family("Segoe UI")
-            .text_size(px(13.))
+            .text_size(px(13. * s))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(
@@ -298,8 +304,10 @@ pub fn run(folder: Option<PathBuf>) {
         install_icons(cx, &contribs, wb_settings.icon_theme.as_deref(), theme.kind);
         cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(crate::editor_view::Syntax::new(&contribs, &theme))));
         cx.set_global(ThemeGlobal(theme));
+        let scale = system_scale();
+        cx.set_global(UiScale(scale));
         let font_settings = crate::settings::load_editor_font();
-        cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names()));
+        cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names(), scale));
         crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings });
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -454,5 +462,48 @@ mod tests {
             wb.area.model.tabs().iter().map(|t| t.title.clone()).collect::<Vec<_>>()
         });
         assert_eq!(titles, ["a.txt", "b.txt"]);
+    }
+
+    #[gpui::test]
+    fn explorer_click_selects_row_at_non_default_scale(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, point};
+        let scale = 1.5;
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            std::fs::write(dir.path().join(name), "hello\n").unwrap();
+        }
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(crate::scale::UiScale(scale));
+        });
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(Some(dir.path().to_path_buf()), window, cx));
+        vcx.run_until_parked();
+        let k = 2usize;
+        let header_offset = (TITLE_BAR_HEIGHT + TAB_HEIGHT + LIST_ROW_HEIGHT) * scale;
+        let click_x = ACTIVITY_BAR_WIDTH * scale + 50.0;
+        let click_y = header_offset + (k as f32 + 0.5) * LIST_ROW_HEIGHT * scale;
+        vcx.simulate_click(point(px(click_x), px(click_y)), Modifiers::none());
+        vcx.run_until_parked();
+        let selected = wb.read_with(vcx, |wb, _| wb.explorer.as_ref().unwrap().selected);
+        assert_eq!(selected, k);
+    }
+
+    #[gpui::test]
+    fn workbench_renders_at_scale_1_5_with_scaled_bar_heights(cx: &mut TestAppContext) {
+        let scale = 1.5;
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(crate::scale::UiScale(scale));
+        });
+        let (_wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+        vcx.run_until_parked();
+        let title_bounds = vcx.debug_bounds("title-bar").expect("title bar should be laid out");
+        let status_bounds = vcx.debug_bounds("status-bar").expect("status bar should be laid out");
+        assert_eq!(f32::from(title_bounds.size.height), TITLE_BAR_HEIGHT * scale);
+        assert_eq!(f32::from(status_bounds.size.height), STATUS_BAR_HEIGHT * scale);
+        let rem = vcx.update(|window, _| f32::from(window.rem_size()));
+        assert_eq!(rem, 16.0 * scale);
     }
 }

@@ -3,6 +3,7 @@ use crate::colors::color;
 use crate::icons::icon;
 use crate::keymap::KEYMAP;
 use crate::layout::*;
+use crate::scale::ui_scale;
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
     WindowControlArea, div, prelude::*, px, rgba,
@@ -75,28 +76,29 @@ fn shortcut_text(command: &str) -> String {
         .join("+")
 }
 
-fn control(id: &'static str, area: WindowControlArea, glyph: &'static str, fg: gpui::Hsla, hover: gpui::Hsla) -> impl IntoElement {
+fn control(id: &'static str, area: WindowControlArea, glyph: &'static str, fg: gpui::Hsla, hover: gpui::Hsla, s: f32) -> impl IntoElement {
     div()
         .id(id)
         .window_control_area(area)
-        .w(px(46.))
-        .h(px(TITLE_BAR_HEIGHT))
+        .w(px(46. * s))
+        .h(px(TITLE_BAR_HEIGHT * s))
         .flex()
         .items_center()
         .justify_center()
         .hover(move |s| s.bg(hover))
-        .child(icon(glyph, 16., fg))
+        .child(icon(glyph, 16. * s, fg))
 }
 
 impl Workbench {
     pub(crate) fn render_title_bar(&self, r: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
         let hover = color(cx, "menubar.selectionBackground");
         let menus: Vec<_> = MENUS.iter().enumerate().map(|(i, (name, items))| {
             let open = self.open_menu == Some(i);
             let button: Stateful<gpui::Div> = div()
                 .id(("menu", i))
                 .h_full()
-                .px(px(8.))
+                .px(px(8. * s))
                 .flex()
                 .items_center()
                 .when(open, |d| d.bg(hover))
@@ -120,57 +122,59 @@ impl Workbench {
         // Only the empty strip between menus and window buttons is a drag area: gpui answers a native
         // hit-test with the first control area under the pointer, so nesting buttons in it would swallow clicks.
         at(r)
+            .debug_selector(|| "title-bar".into())
             .bg(color(cx, "titleBar.activeBackground"))
             .text_color(color(cx, "titleBar.activeForeground"))
             .border_b_1()
             .border_color(color(cx, "titleBar.border"))
             .flex()
             .items_center()
-            .child(div().h_full().flex().items_center().pl(px(8.)).children(menus))
+            .child(div().h_full().flex().items_center().pl(px(8. * s)).children(menus))
             .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
             .child(
                 div()
                     .absolute()
-                    .left(px((r.w - COMMAND_CENTER_WIDTH) / 2.0))
-                    .top(px((TITLE_BAR_HEIGHT - 22.0) / 2.0))
-                    .w(px(COMMAND_CENTER_WIDTH))
-                    .h(px(22.))
+                    .left(px((r.w - COMMAND_CENTER_WIDTH * s) / 2.0))
+                    .top(px((TITLE_BAR_HEIGHT - 22.0) * s / 2.0))
+                    .w(px(COMMAND_CENTER_WIDTH * s))
+                    .h(px(22. * s))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(6.))
-                    .rounded(px(5.))
+                    .gap(px(6. * s))
+                    .rounded(px(5. * s))
                     .bg(color(cx, "commandCenter.background"))
                     .border_1()
                     .border_color(color(cx, "commandCenter.border"))
                     .text_color(color(cx, "commandCenter.foreground"))
-                    .child(icon("search", 14., color(cx, "commandCenter.foreground")))
+                    .child(icon("search", 14. * s, color(cx, "commandCenter.foreground")))
                     .child(self.folder_name().unwrap_or_else(|| "edoctsur".to_string())),
             )
             .child(
                 div()
                     .h_full()
                     .flex()
-                    .child(control("win-min", WindowControlArea::Min, "chrome-minimize", ctl, hover))
-                    .child(control("win-max", WindowControlArea::Max, maximize, ctl, hover))
-                    .child(control("win-close", WindowControlArea::Close, "chrome-close", ctl, close_hover)),
+                    .child(control("win-min", WindowControlArea::Min, "chrome-minimize", ctl, hover, s))
+                    .child(control("win-max", WindowControlArea::Max, maximize, ctl, hover, s))
+                    .child(control("win-close", WindowControlArea::Close, "chrome-close", ctl, close_hover, s)),
             )
     }
 
     fn render_menu(&self, items: &'static [Item], cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
         let (fg, sel_bg, sel_fg, border) =
             (color(cx, "menu.foreground"), color(cx, "menu.selectionBackground"), color(cx, "menu.selectionForeground"), color(cx, "menu.border"));
         let rows: Vec<_> = items.iter().enumerate().map(|(i, item)| match item {
-            Sep => div().h(px(1.)).my(px(4.)).bg(border).into_any_element(),
-            Heading(text) => div().h(px(26.)).px(px(26.)).flex().items_center().justify_between().child(*text).child(icon("chevron-right", 16., fg)).into_any_element(),
+            Sep => div().h(px(1.)).my(px(4. * s)).bg(border).into_any_element(),
+            Heading(text) => div().h(px(26. * s)).px(px(26. * s)).flex().items_center().justify_between().child(*text).child(icon("chevron-right", 16. * s, fg)).into_any_element(),
             Cmd(label, command) => div()
                 .id(("menu-item", i))
-                .h(px(26.))
-                .px(px(26.))
+                .h(px(26. * s))
+                .px(px(26. * s))
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(32.))
+                .gap(px(32. * s))
                 .hover(move |s| s.bg(sel_bg).text_color(sel_fg))
                 .child(*label)
                 .child(div().opacity(0.8).child(shortcut_text(command)))
@@ -183,15 +187,15 @@ impl Workbench {
         }).collect();
         div()
             .absolute()
-            .top(px(TITLE_BAR_HEIGHT - 1.0))
+            .top(px(TITLE_BAR_HEIGHT * s - 1.0))
             .left_0()
-            .min_w(px(220.))
-            .py(px(4.))
+            .min_w(px(220. * s))
+            .py(px(4. * s))
             .bg(color(cx, "menu.background"))
             .text_color(fg)
             .border_1()
             .border_color(border)
-            .rounded(px(5.))
+            .rounded(px(5. * s))
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.open_menu = None;

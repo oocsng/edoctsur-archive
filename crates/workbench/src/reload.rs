@@ -1,10 +1,11 @@
-//! Live settings: polls the user's settings file and applies what changed to the running editor.
+//! Live settings: polls the user's settings file and system text scale, applying what changed to the running editor.
 use crate::app::{install_icons, load_theme};
 use crate::colors::ThemeGlobal;
 use crate::editor_view::{EditorFont, SyntaxGlobal};
-use crate::settings::{Reloaded, Settings, reload, user_settings_path};
+use crate::scale::{UiScale, system_scale, ui_scale};
+use crate::settings::{EditorFontSettings, Reloaded, Settings, reload, user_settings_path};
 use edoctsur_extensions::Contributions;
-use gpui::App;
+use gpui::{App, px};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -16,36 +17,66 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
     std::fs::metadata(path).ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
 }
 
-/// Re-reads the settings file whenever it changes (polled: no watcher crate is installed) and applies the difference.
+/// Re-reads the settings file and Windows TextScaleFactor whenever either changes and applies the difference.
 /// `current` is what the startup code loaded.
 pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings) {
-    let Some(path) = user_settings_path() else { return };
+    let path = user_settings_path();
+    let mut last_scale = ui_scale(cx);
     cx.spawn(async move |cx| {
-        let mut last = stamp(&path);
+        let mut last = path.as_deref().and_then(stamp);
         loop {
             cx.background_executor().timer(POLL).await;
-            let now = stamp(&path);
-            if now == last {
+            let scale_now = system_scale();
+            let scale_changed = scale_now != last_scale;
+            if scale_changed {
+                last_scale = scale_now;
+            }
+            let now = path.as_deref().and_then(stamp);
+            let file_changed = now != last;
+            if !scale_changed && !file_changed {
                 continue;
             }
-            last = now;
-            let text = match std::fs::read_to_string(&path) {
-                Ok(t) => Some(t),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => {
-                    eprintln!("edoctsur: can't read {}: {e}", path.display());
-                    continue;
+            let mut reloaded = None;
+            if file_changed {
+                last = now;
+                if let Some(p) = &path {
+                    match std::fs::read_to_string(p) {
+                        Ok(t) => reloaded = Some(reload(Some(&t), &current)),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => reloaded = Some(reload(None, &current)),
+                        Err(e) => eprintln!("edoctsur: can't read {}: {e}", p.display()),
+                    }
                 }
-            };
-            let r = reload(text.as_deref(), &current);
-            if let Some(w) = &r.warning {
-                eprintln!("edoctsur: keeping the current settings, ignoring {}: {w}", path.display());
             }
-            cx.update(|cx| apply(cx, &contribs, &r));
-            current = r.settings;
+            if let Some(r) = &reloaded {
+                if let Some(w) = &r.warning
+                    && let Some(p) = &path
+                {
+                    eprintln!("edoctsur: keeping the current settings, ignoring {}: {w}", p.display());
+                }
+                current = r.settings.clone();
+            }
+            let font_settings = current.font.clone();
+            cx.update(|cx| {
+                if scale_changed {
+                    apply_scale(cx, scale_now, &font_settings);
+                }
+                if let Some(r) = &reloaded {
+                    apply(cx, &contribs, r);
+                }
+            });
         }
     })
     .detach();
+}
+
+/// Updates the UI scale global, re-resolves the editor font at the new scale, updates each window's rem size, and refreshes.
+pub(crate) fn apply_scale(cx: &mut App, scale: f32, font: &EditorFontSettings) {
+    cx.set_global(UiScale(scale));
+    cx.set_global(EditorFont::resolve(font, &cx.text_system().all_font_names(), scale));
+    for handle in cx.windows() {
+        let _ = handle.update(cx, |_, window, _| window.set_rem_size(px(16.0 * scale)));
+    }
+    cx.refresh_windows();
 }
 
 /// Rebuilds the globals behind what `r` says changed. Open editors observe `SyntaxGlobal` and `EditorFont` and update themselves.
@@ -63,7 +94,7 @@ pub(crate) fn apply(cx: &mut App, contribs: &Contributions, r: &Reloaded) {
         install_icons(cx, contribs, wb.icon_theme.as_deref(), cx.global::<ThemeGlobal>().0.kind);
     }
     if r.font {
-        cx.set_global(EditorFont::resolve(&r.settings.font, &cx.text_system().all_font_names()));
+        cx.set_global(EditorFont::resolve(&r.settings.font, &cx.text_system().all_font_names(), ui_scale(cx)));
     }
     cx.refresh_windows();
 }

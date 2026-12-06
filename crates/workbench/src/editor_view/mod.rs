@@ -43,14 +43,14 @@ impl gpui::Global for EditorFont {}
 
 impl Default for EditorFont {
     fn default() -> Self {
-        EditorFont::resolve(&EditorFontSettings::default(), &[])
+        EditorFont::resolve(&EditorFontSettings::default(), &[], 1.0)
     }
 }
 
 impl EditorFont {
     /// Uses the first family in the setting that is installed; the generic "monospace" means Consolas, as in VS Code on Windows.
     /// The remaining families become fallbacks. Ligatures map to VS Code's "liga"/"calt" on or off.
-    pub fn resolve(s: &EditorFontSettings, installed: &[String]) -> EditorFont {
+    pub fn resolve(s: &EditorFontSettings, installed: &[String], scale: f32) -> EditorFont {
         let real = |f: &String| if f.eq_ignore_ascii_case("monospace") { "Consolas".to_string() } else { f.clone() };
         let families: Vec<String> = s.families.iter().map(real).collect();
         let pick = families.iter().position(|f| installed.iter().any(|i| i.eq_ignore_ascii_case(f))).unwrap_or(0);
@@ -60,7 +60,7 @@ impl EditorFont {
         let mut font = gpui::font(family);
         font.features = gpui::FontFeatures(std::sync::Arc::new(vec![("liga".into(), on), ("calt".into(), on)]));
         font.fallbacks = (!rest.is_empty()).then(|| gpui::FontFallbacks::from_fonts(rest));
-        EditorFont { font, size: s.size, line_height: s.line_height }
+        EditorFont { font, size: s.size * scale, line_height: s.line_height * scale }
     }
 }
 
@@ -228,13 +228,13 @@ impl EditorView {
     }
 
     /// (track height, slider top, slider length), or None when everything fits.
-    pub(crate) fn slider(&self) -> Option<(f32, f32, f32)> {
+    pub(crate) fn slider(&self, scale: f32) -> Option<(f32, f32, f32)> {
         let max = self.max_scroll();
         if max <= 0.0 {
             return None;
         }
         let h = f32::from(self.bounds.size.height);
-        let len = (h * h / (max + h)).clamp(20.0_f32.min(h), h);
+        let len = (h * h / (max + h)).clamp((20.0 * scale).min(h), h);
         Some((h, self.scroll_y / max * (h - len), len))
     }
 
@@ -392,7 +392,7 @@ mod font_tests {
     #[test]
     fn font_picks_first_installed_family() {
         let s = EditorFontSettings { families: vec!["Missing".into(), "JetBrainsMono Nerd Font".into(), "monospace".into()], ligatures: true, ..Default::default() };
-        let f = EditorFont::resolve(&s, &["Consolas".into(), "JetBrainsMono Nerd Font".into()]);
+        let f = EditorFont::resolve(&s, &["Consolas".into(), "JetBrainsMono Nerd Font".into()], 1.0);
         assert_eq!(f.font.family.as_ref(), "JetBrainsMono Nerd Font");
         assert_eq!(f.font.fallbacks.as_ref().unwrap().0.as_slice(), ["Missing".to_string(), "Consolas".to_string()]);
         assert_eq!(f.font.features.tag_value_list(), [("liga".to_string(), 1), ("calt".to_string(), 1)]);
@@ -403,5 +403,12 @@ mod font_tests {
         let f = EditorFont::default();
         assert_eq!((f.font.family.as_ref(), f.size, f.line_height), ("Consolas", 14.0, 19.0));
         assert_eq!(f.font.features.tag_value_list(), [("liga".to_string(), 0), ("calt".to_string(), 0)]);
+    }
+
+    #[test]
+    fn resolve_at_scale_scales_size_and_line_height_without_re_rounding() {
+        let f = EditorFont::resolve(&EditorFontSettings::default(), &[], 1.25);
+        assert_eq!(f.size, 17.5);
+        assert_eq!(f.line_height, 23.75);
     }
 }

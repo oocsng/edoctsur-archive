@@ -4,6 +4,7 @@ use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, SCROLLBAR_WIDTH};
 use crate::colors::{ThemeGlobal, color, hsla};
+use crate::scale::ui_scale;
 use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, indent_guides, matching_bracket, word_at};
 use edoctsur_syntax::{FontStyle, TokenStyle};
 use edoctsur_text::{Position, Range as TextRange};
@@ -67,12 +68,14 @@ impl EditorView {
         let font = self.font.clone();
         let line_h = font.line_height;
         self.bounds = b;
+        let scale = ui_scale(cx);
+        let scrollbar_w = SCROLLBAR_WIDTH * scale;
         let digit_w = f32::from(shape(window, &font, "0", fg).width);
         let n = self.state.buffer.line_count();
-        let gutter = gutter_width(n, digit_w, line_h);
+        let gutter = gutter_width(n, digit_w, line_h, scale);
         self.gutter = gutter;
         let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
-        let view_w = (w - gutter - SCROLLBAR_WIDTH).max(0.0);
+        let view_w = (w - gutter - scrollbar_w).max(0.0);
 
         // Scrolling: vertical first (decides which lines exist), then horizontal from the shaped lines.
         let head = self.state.primary().head;
@@ -129,14 +132,14 @@ impl EditorView {
             if let Some(l) = lines.iter().find(|l| l.line == head.line) {
                 let x = l.x_at(head.column);
                 if x < self.scroll_x {
-                    self.scroll_x = (x - 30.0).max(0.0);
-                } else if x + 2.0 > self.scroll_x + view_w {
-                    self.scroll_x = x + 2.0 - view_w + 30.0;
+                    self.scroll_x = (x - 30.0 * scale).max(0.0);
+                } else if x + 2.0 * scale > self.scroll_x + view_w {
+                    self.scroll_x = x + 2.0 * scale - view_w + 30.0 * scale;
                 }
             }
             self.reveal = false;
         }
-        self.scroll_x = self.scroll_x.clamp(0.0, (widest + 32.0 - view_w).max(0.0));
+        self.scroll_x = self.scroll_x.clamp(0.0, (widest + 32.0 * scale - view_w).max(0.0));
 
         let focused = self.focus.is_focused(window);
         let sels: Vec<Selection> = self.state.selections().to_vec();
@@ -163,7 +166,7 @@ impl EditorView {
                 if sels.iter().any(|s| s.is_empty() && s.head.line == l.line) {
                     let row = Bounds::new(point(content.origin.x, y), size(px(view_w), lh));
                     window.paint_quad(fill(row, hl_bg));
-                    window.paint_quad(quad(row, 0.0, gpui::transparent_black(), 2.0, hl_border, gpui::BorderStyle::Solid));
+                    window.paint_quad(quad(row, 0.0, gpui::transparent_black(), 2.0 * scale, hl_border, gpui::BorderStyle::Solid));
                 }
                 for s in sels.iter().filter(|s| !s.is_empty() && s.start().line <= l.line && l.line <= s.end().line) {
                     let from = if l.line == s.start().line { l.x_at(s.start().column) } else { 0.0 };
@@ -202,7 +205,7 @@ impl EditorView {
                 }
                 if focused && blink_on {
                     for s in sels.iter().filter(|s| s.head.line == l.line) {
-                        window.paint_quad(fill(Bounds::new(point(text_x + px(l.x_at(s.head.column)), y), size(px(2.0), lh)), cursor));
+                        window.paint_quad(fill(Bounds::new(point(text_x + px(l.x_at(s.head.column)), y), size(px(2.0 * scale), lh)), cursor));
                     }
                 }
             }
@@ -216,14 +219,14 @@ impl EditorView {
             let _ = num.paint(point(numbers_right - num.width, y_of(l.line)), lh, TextAlign::Left, None, window, cx);
         }
 
-        if let Some((track, top, len)) = self.slider() {
+        if let Some((track, top, len)) = self.slider(scale) {
             let key = match (&self.drag, self.slider_hover) {
                 (Some(Drag::Slider(_)), _) => "scrollbarSlider.activeBackground",
                 (_, true) => "scrollbarSlider.hoverBackground",
                 _ => "scrollbarSlider.background",
             };
             debug_assert!(top + len <= track + 0.5);
-            window.paint_quad(fill(Bounds::new(point(b.right() - px(SCROLLBAR_WIDTH), origin.y + px(top)), size(px(SCROLLBAR_WIDTH), px(len))), color(cx, key)));
+            window.paint_quad(fill(Bounds::new(point(b.right() - px(scrollbar_w), origin.y + px(top)), size(px(scrollbar_w), px(len))), color(cx, key)));
         }
 
         self.listen_mouse(b, window, cx);
@@ -286,7 +289,7 @@ impl EditorView {
     fn mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let b = self.bounds;
-        if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - SCROLLBAR_WIDTH {
+        if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - SCROLLBAR_WIDTH * ui_scale(cx) {
             self.scrollbar_down(f32::from(ev.position.y - b.origin.y), cx);
             return;
         }
@@ -324,7 +327,7 @@ impl EditorView {
     }
 
     fn scrollbar_down(&mut self, y: f32, cx: &mut Context<Self>) {
-        let Some((track, top, len)) = self.slider() else { return };
+        let Some((track, top, len)) = self.slider(ui_scale(cx)) else { return };
         if y >= top && y <= top + len {
             self.drag = Some(Drag::Slider(y - top));
         } else {
@@ -350,14 +353,15 @@ impl EditorView {
                 self.select_to(anchor, head, cx);
             }
             Some(Drag::Slider(grab)) => {
-                if let Some((track, _, len)) = self.slider() {
+                if let Some((track, _, len)) = self.slider(ui_scale(cx)) {
                     let top = (y - grab).clamp(0.0, track - len);
                     self.scroll_y = top / (track - len).max(1.0) * self.max_scroll();
                     cx.notify();
                 }
             }
             None => {
-                let over = x >= f32::from(b.size.width) - SCROLLBAR_WIDTH && self.slider().is_some_and(|(_, top, len)| y >= top && y <= top + len);
+                let scale = ui_scale(cx);
+                let over = x >= f32::from(b.size.width) - SCROLLBAR_WIDTH * scale && self.slider(scale).is_some_and(|(_, top, len)| y >= top && y <= top + len);
                 if over != self.slider_hover {
                     self.slider_hover = over;
                     cx.notify();

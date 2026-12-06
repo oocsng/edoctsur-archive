@@ -6,10 +6,12 @@ use crate::colors::color;
 use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::*;
+use crate::scale::ui_scale;
 use gpui::{AnyElement, ClickEvent, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, StatefulInteractiveElement, Styled, div, prelude::*, px};
 
 impl Workbench {
     pub(crate) fn render_editor_area(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
         let tabs: Vec<TabInfo> = self.area.model.tabs().to_vec();
         let body = match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
             Some(TabContent::Text(v)) => div().size_full().child(v.clone()).into_any_element(),
@@ -18,7 +20,7 @@ impl Workbench {
                 .flex()
                 .items_center()
                 .justify_center()
-                .px(px(20.))
+                .px(px(20. * s))
                 .text_color(color(cx, "editor.foreground"))
                 .child(message.clone())
                 .into_any_element(),
@@ -31,7 +33,7 @@ impl Workbench {
         let strip = (!tabs.is_empty()).then(|| {
             div()
                 .id("tabs")
-                .h(px(TAB_HEIGHT))
+                .h(px(TAB_HEIGHT * s))
                 .flex_none()
                 .flex()
                 .bg(color(cx, "editorGroupHeader.tabsBackground"))
@@ -43,6 +45,7 @@ impl Workbench {
     }
 
     fn render_tab(&self, t: &TabInfo, cx: &mut Context<Self>) -> AnyElement {
+        let s = ui_scale(cx);
         let id = t.id;
         let active = self.area.model.active() == Some(id);
         let hovered = self.area.hover_tab == Some(id);
@@ -63,24 +66,24 @@ impl Workbench {
             .flex_none()
             .flex()
             .items_center()
-            .pl(px(10.))
-            .pr(px(4.))
-            .gap(px(6.))
+            .pl(px(10. * s))
+            .pr(px(4. * s))
+            .gap(px(6. * s))
             .bg(color(cx, bg))
             .text_color(fg)
-            .text_size(px(13.))
+            .text_size(px(13. * s))
             .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
             .children(file_icon)
             .child(div().when(t.preview, |d| d.italic()).child(t.title.clone()))
             .child(
                 div()
                     .id(("tab-close", id as usize))
-                    .w(px(20.))
-                    .h(px(20.))
+                    .w(px(20. * s))
+                    .h(px(20. * s))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .children(glyph.map(|g| icon(g, 16., fg)))
+                    .children(glyph.map(|g| icon(g, 16. * s, fg)))
                     // keep the tab itself from also seeing this press as the start of a click
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx))),

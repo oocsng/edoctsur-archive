@@ -1,5 +1,6 @@
 //! File icons from the chosen icon theme (`workbench.iconTheme`), for the explorer and the tabs.
 use crate::icons::glyph;
+use crate::scale::ui_scale;
 use edoctsur_extensions::{Contributions, Icon, IconTheme, LanguageRegistry};
 use edoctsur_theme::ThemeKind;
 use gpui::{AnyElement, App, Global, Hsla, IntoElement, ParentElement, Styled, div, img, px, rgba};
@@ -62,21 +63,22 @@ pub fn hides_explorer_arrows(cx: &App) -> bool {
 
 /// The file's icon in a 16 px slot, or nothing when there is no theme or no match. `fg` paints glyphs the theme gives no colour.
 pub fn file_icon(cx: &App, file_name: &str, fg: Hsla) -> Option<AnyElement> {
-    render(cx.try_global::<FileIcons>()?.for_file(file_name)?, fg)
+    render(cx.try_global::<FileIcons>()?.for_file(file_name)?, fg, ui_scale(cx))
 }
 
 pub fn folder_icon(cx: &App, name: &str, expanded: bool, fg: Hsla) -> Option<AnyElement> {
-    render(cx.try_global::<FileIcons>()?.for_folder(name, expanded)?, fg)
+    render(cx.try_global::<FileIcons>()?.for_folder(name, expanded)?, fg, ui_scale(cx))
 }
 
-fn render(icon: Icon, fg: Hsla) -> Option<AnyElement> {
-    let slot = div().w(px(ICON_SLOT)).h(px(ICON_SLOT)).flex_none().flex().items_center().justify_center();
+fn render(icon: Icon, fg: Hsla, s: f32) -> Option<AnyElement> {
+    let slot_size = ICON_SLOT * s;
+    let slot = div().w(px(slot_size)).h(px(slot_size)).flex_none().flex().items_center().justify_center();
     Some(match icon {
         // gpui::img draws SVG files in their own colours; gpui::svg() would paint a one-colour mask.
-        Icon::Image(path) => slot.child(img(path).w(px(ICON_SLOT)).h(px(ICON_SLOT))).into_any_element(),
+        Icon::Image(path) => slot.child(img(path).w(px(slot_size)).h(px(slot_size))).into_any_element(),
         Icon::Glyph { font_family, ch, color: c, size } => {
             let c = c.map_or(fg, |c| rgba(u32::from_be_bytes([c.r, c.g, c.b, c.a])).into());
-            let px_size = size.as_deref().map_or(ICON_SLOT, font_px);
+            let px_size = size.as_deref().map_or(ICON_SLOT, font_px) * s;
             slot.child(glyph(font_family, Some(ch), px_size, c).flex_none()).into_any_element()
         }
     })

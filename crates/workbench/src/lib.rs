@@ -11,6 +11,7 @@ pub mod layout;
 pub mod panel;
 pub mod reload;
 pub mod resources;
+pub mod scale;
 pub mod settings;
 pub mod side_bar;
 pub mod status_bar;

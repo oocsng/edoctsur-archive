@@ -12,8 +12,8 @@ pub fn line_numbers_width(line_count: u32, digit_width: f32) -> f32 {
 }
 
 /// Total gutter width in px: glyph margin + line numbers + decorations.
-pub fn gutter_width(line_count: u32, digit_width: f32, line_height: f32) -> f32 {
-    line_height + line_numbers_width(line_count, digit_width) + DECORATIONS_WIDTH
+pub fn gutter_width(line_count: u32, digit_width: f32, line_height: f32, scale: f32) -> f32 {
+    line_height + line_numbers_width(line_count, digit_width) + DECORATIONS_WIDTH * scale
 }
 
 #[cfg(test)]
@@ -22,9 +22,9 @@ mod tests {
 
     #[test]
     fn gutter_width_grows_with_digits() {
-        let w9 = gutter_width(9, 7.7, 19.0);
-        let w99999 = gutter_width(99_999, 7.7, 19.0);
-        let w100000 = gutter_width(100_000, 7.7, 19.0);
+        let w9 = gutter_width(9, 7.7, 19.0, 1.0);
+        let w99999 = gutter_width(99_999, 7.7, 19.0, 1.0);
+        let w100000 = gutter_width(100_000, 7.7, 19.0, 1.0);
         assert_eq!(w9, w99999);
         assert!(w100000 > w99999);
     }

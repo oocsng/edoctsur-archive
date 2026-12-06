@@ -4,6 +4,7 @@ use crate::colors::color;
 use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::*;
+use crate::scale::ui_scale;
 use gpui::{
     AnyElement, ClickEvent, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled,
     UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
@@ -38,21 +39,22 @@ impl Workbench {
     }
 
     fn explorer_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
         let (bg, hover, fg) = (color(cx, "button.background"), color(cx, "button.hoverBackground"), color(cx, "button.foreground"));
         div()
-            .p(px(20.))
+            .p(px(20. * s))
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(px(12. * s))
             .child("You have not yet opened a folder.")
             .child(
                 div()
                     .id("open-folder")
-                    .h(px(26.))
+                    .h(px(26. * s))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(2.))
+                    .rounded(px(2. * s))
                     .bg(bg)
                     .text_color(fg)
                     .hover(move |s| s.bg(hover))
@@ -64,6 +66,7 @@ impl Workbench {
     }
 
     fn explorer_tree(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
         let name = self.folder_name().unwrap_or_default().to_uppercase();
         let (open, count, scroll, focus) = {
             let ex = self.explorer.as_ref().expect("explorer_tree is only called with an explorer");
@@ -71,17 +74,17 @@ impl Workbench {
         };
         let header = div()
             .id("explorer-header")
-            .h(px(LIST_ROW_HEIGHT))
+            .h(px(LIST_ROW_HEIGHT * s))
             .flex_none()
             .flex()
             .items_center()
-            .text_size(px(11.))
+            .text_size(px(11. * s))
             .font_weight(gpui::FontWeight::BOLD)
             .bg(color(cx, "sideBarSectionHeader.background"))
             .text_color(color(cx, "sideBarSectionHeader.foreground"))
             .border_t_1()
             .border_color(color(cx, "sideBarSectionHeader.border"))
-            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16., color(cx, "sideBarSectionHeader.foreground")))
+            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "sideBarSectionHeader.foreground")))
             .child(name)
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(ex) = &mut this.explorer {
@@ -118,6 +121,7 @@ impl Workbench {
     }
 
     fn explorer_row(&self, i: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let s = ui_scale(cx);
         let ex = self.explorer.as_ref().expect("rows exist only with an explorer");
         let row = &ex.tree.rows()[i];
         let selected = ex.selected == i;
@@ -134,24 +138,24 @@ impl Workbench {
         let file_icon = if is_dir { file_icons::folder_icon(cx, &row.name, row.expanded, row_fg) } else { file_icons::file_icon(cx, &row.name, row_fg) };
         let arrows = !file_icons::hides_explorer_arrows(cx);
         let guides = (0..row.depth).filter(|_| ex.hovered).map(move |d| {
-            div().absolute().top_0().h_full().left(px(d as f32 * INDENT + TWISTIE / 2.0)).w(px(1.)).bg(guide)
+            div().absolute().top_0().h_full().left(px((d as f32 * INDENT + TWISTIE / 2.0) * s)).w(px(1.)).bg(guide)
         });
         div()
             .id(("explorer-row", i))
             .relative()
-            .h(px(LIST_ROW_HEIGHT))
+            .h(px(LIST_ROW_HEIGHT * s))
             .w_full()
             .flex()
             .items_center()
-            .pl(px(row.depth as f32 * INDENT))
+            .pl(px(row.depth as f32 * INDENT * s))
             .when(selected, |d| d.bg(sel_bg).text_color(sel_fg))
             .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
             .children(guides)
-            .child(div().w(px(TWISTIE)).h(px(TWISTIE)).flex_none().when(is_dir && arrows, |d| {
-                d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16., color(cx, "foreground")))
+            .child(div().w(px(TWISTIE * s)).h(px(TWISTIE * s)).flex_none().when(is_dir && arrows, |d| {
+                d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "foreground")))
             }))
             .children(file_icon)
-            .child(div().pl(px(6.)).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
+            .child(div().pl(px(6. * s)).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.explorer_activate(i, path.clone(), is_dir, ev.click_count() >= 2, window, cx);
             }))
