@@ -1210,6 +1210,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "icu_collator",
+ "jsonc-parser",
  "serde_json",
  "tempfile",
 ]

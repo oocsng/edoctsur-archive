@@ -16,6 +16,7 @@ edoctsur-theme = { path = "../theme" }
 gpui.workspace = true
 gpui_platform.workspace = true
 icu_collator = "2"
+jsonc-parser = { version = "0.34", features = ["serde"] }
 serde_json = "1"
 
 [dev-dependencies]

@@ -1,6 +1,6 @@
 # Spike: gpui on Windows
 
-Date: 2026-12-06 · gpui 0.2.2 from crates.io (`gpui = "=0.2.2"`), Rust 1.100 stable MSVC, Windows 11, 300 Hz display (AMD iGPU drives it; an NVIDIA GPU is also present)
+Date: 2026-12-06 · gpui 0.2.2 from crates.io (`gpui = "=0.2.2"`), Rust 1.100 stable MSVC, Windows 11, high-refresh display on a laptop with hybrid graphics
 
 ## Verdict: conditional GO (two items FAILED: first render > 500 ms; ligatures not rendered)
 
@@ -26,7 +26,7 @@ Startup breakdown printed by the spike (release, times since `main()` start):
 - run callback, font lookup: +0.4 ms.
 - window created: ~532-554 ms. First `render()`: right after.
 
-`Application::headless()` (no window, no GPU surface) also takes ~485 ms, so the cost is not window or swap-chain creation. It happens inside gpui's platform setup before any of our code runs. Two untested hypotheses: DirectWrite system-font collection loading with a large font set (this machine has about 110 JetBrainsMono faces installed), or Direct3D adapter/device creation on this hybrid AMD + NVIDIA laptop waking the discrete GPU (`headless()` may still touch it). Next step if the bar matters: profile `Application::new()`, then try a machine or user profile with fewer fonts. If it is gpui itself, the spec allows a `[patch]` checkout. Our own startup code (font lookup, window, first render) is ~45-60 ms.
+`Application::headless()` (no window, no GPU surface) also takes ~485 ms, so the cost is not window or swap-chain creation. It happens inside gpui's platform setup before any of our code runs. Two untested hypotheses: DirectWrite system-font collection loading with a large font set (the test machine has many font faces installed), or Direct3D adapter/device creation on a hybrid-graphics laptop waking the discrete GPU (`headless()` may still touch it). Next step if the bar matters: profile `Application::new()`, then try a machine or user profile with fewer fonts. If it is gpui itself, the spec allows a `[patch]` checkout. Our own startup code (font lookup, window, first render) is ~45-60 ms.
 
 ### Commands and output (final code)
 

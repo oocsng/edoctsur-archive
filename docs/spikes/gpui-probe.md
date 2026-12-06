@@ -1,6 +1,6 @@
 # Spike: gpui ligatures and startup, and the pin
 
-Date: 2026-12-06 · Release builds, Rust stable MSVC, Windows 11, hybrid laptop (discrete NVIDIA adapter enumerated first, AMD iGPU drives the display, 192 font families / 561 faces installed). Font under test: JetBrainsMono Nerd Font 14 px.
+Date: 2026-12-06 · Release builds, Rust stable MSVC, Windows 11, a laptop with hybrid graphics (the discrete GPU is enumerated first, the integrated GPU drives the display) and a large set of installed fonts. Font under test: JetBrainsMono Nerd Font 14 px.
 
 ## Verdict: pin Zed `main` at `ce8287d2db6a529656c58b26161187b499652caf`
 
@@ -40,13 +40,13 @@ The constructor times are **not comparable**: main moved platform init into `run
 |---|---|
 | OleInitialize | 1.6 ms |
 | CreateDXGIFactory2 | 18-20 ms |
-| D3D11CreateDevice, adapter 0 (discrete NVIDIA) | 162-189 ms, every call |
-| D3D11CreateDevice, adapter 1 (AMD iGPU) | 18-21 ms |
+| D3D11CreateDevice, adapter 0 (discrete GPU) | 162-189 ms, every call |
+| D3D11CreateDevice, adapter 1 (integrated GPU) | 18-21 ms |
 | D3D11CreateDevice, adapter 2 (software) | 2 ms |
-| GetSystemFontCollection(checkForUpdates=true) | 87-91 ms (561 faces) |
+| GetSystemFontCollection(checkForUpdates=true) | 87-91 ms (large font set) |
 | same with checkForUpdates=false | 0.0 ms |
 
-Both theories hold, in different amounts. The discrete-GPU wake-up dominates: gpui takes `EnumAdapters(0)`, which here is the NVIDIA adapter, and 0.2.2 creates a device on it twice (a probe, then the real one) for about 350 ms. The font collection with the update check adds about 90 ms; gpui has no way to limit it. Sum for 0.2.2: about 460 ms, which matches the measured 467-505 ms. Main creates the device once (about 175 ms) and passes `checkForUpdates=false` in `DirectWriteTextSystem::new`, so it lands near 285 ms. What is left is mostly the one NVIDIA device. Not done: choosing the low-power adapter (about 20 ms) would save about 150 ms more; it needs a gpui patch or the per-app Windows graphics preference. A candidate for the Look plan if the 300 ms line matters.
+Both theories hold, in different amounts. The discrete-GPU wake-up dominates: gpui takes `EnumAdapters(0)`, which on hybrid-graphics machines is often the discrete GPU, and 0.2.2 creates a device on it twice (a probe, then the real one) for about 350 ms. The font collection with the update check adds about 90 ms; gpui has no way to limit it. Sum for 0.2.2: about 460 ms, which matches the measured 467-505 ms. Main creates the device once (about 175 ms) and passes `checkForUpdates=false` in `DirectWriteTextSystem::new`, so it lands near 285 ms. What is left is mostly the one discrete-GPU device. Not done: choosing the low-power adapter (about 20 ms) would save about 150 ms more; it needs a gpui patch or the per-app Windows graphics preference. A candidate for the Look plan if the 300 ms line matters.
 
 ## What changed in the code
 

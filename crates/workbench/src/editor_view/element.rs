@@ -1,7 +1,7 @@
 //! Painting and mouse handling. Only the visible lines are shaped; gpui caches shaped lines between frames.
-use super::gutter::{LINE_HEIGHT, gutter_width, line_numbers_width};
+use super::gutter::{gutter_width, line_numbers_width};
 use super::text::Display;
-use super::{BLINK_MS, Drag, EditorView, SCROLLBAR_WIDTH};
+use super::{BLINK_MS, Drag, EditorFont, EditorView, SCROLLBAR_WIDTH};
 use crate::colors::color;
 use edoctsur_editor::{Command, Selection, col_len, col_to_byte, word_at};
 use edoctsur_text::Position;
@@ -10,17 +10,15 @@ use gpui::{
     ShapedLine, TextAlign, TextRun, UnderlineStyle, Window, fill, point, px, quad, size,
 };
 
-const FONT_SIZE: f32 = 14.0;
-
-pub(super) fn shape(window: &Window, text: &str, color: Hsla) -> ShapedLine {
-    shape_marked(window, text, color, None)
+pub(super) fn shape(window: &Window, font: &EditorFont, text: &str, color: Hsla) -> ShapedLine {
+    shape_marked(window, font, text, color, None)
 }
 
 /// Like `shape`, with an underline under a byte range: the IME composition.
-fn shape_marked(window: &Window, text: &str, color: Hsla, marked: Option<std::ops::Range<usize>>) -> ShapedLine {
+fn shape_marked(window: &Window, font: &EditorFont, text: &str, color: Hsla, marked: Option<std::ops::Range<usize>>) -> ShapedLine {
     let run = |len: usize, underlined: bool| TextRun {
         len,
-        font: gpui::font("Consolas"),
+        font: font.font.clone(),
         color,
         background_color: None,
         underline: underlined.then(|| UnderlineStyle { thickness: px(1.0), color: Some(color), wavy: false }),
@@ -28,7 +26,7 @@ fn shape_marked(window: &Window, text: &str, color: Hsla, marked: Option<std::op
     };
     let m = marked.unwrap_or(0..0);
     let runs: Vec<TextRun> = [(m.start, false), (m.end - m.start, true), (text.len() - m.end, false)].into_iter().filter(|(len, _)| *len > 0).map(|(len, u)| run(len, u)).collect();
-    window.text_system().shape_line(text.to_string().into(), px(FONT_SIZE), &runs, None)
+    window.text_system().shape_line(text.to_string().into(), px(font.size), &runs, None)
 }
 
 struct Shaped {
@@ -48,10 +46,12 @@ impl Shaped {
 impl EditorView {
     pub(super) fn paint(&mut self, b: Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let fg = color(cx, "editor.foreground");
+        let font = self.font.clone();
+        let line_h = font.line_height;
         self.bounds = b;
-        let digit_w = f32::from(shape(window, "0", fg).width);
+        let digit_w = f32::from(shape(window, &font, "0", fg).width);
         let n = self.state.buffer.line_count();
-        let gutter = gutter_width(n, digit_w);
+        let gutter = gutter_width(n, digit_w, line_h);
         self.gutter = gutter;
         let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
         let view_w = (w - gutter - SCROLLBAR_WIDTH).max(0.0);
@@ -59,23 +59,23 @@ impl EditorView {
         // Scrolling: vertical first (decides which lines exist), then horizontal from the shaped lines.
         let head = self.state.primary().head;
         if self.reveal {
-            let top = head.line as f32 * LINE_HEIGHT;
+            let top = head.line as f32 * line_h;
             if top < self.scroll_y {
                 self.scroll_y = top;
-            } else if top + LINE_HEIGHT > self.scroll_y + h {
-                self.scroll_y = top + LINE_HEIGHT - h;
+            } else if top + line_h > self.scroll_y + h {
+                self.scroll_y = top + line_h - h;
             }
         }
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
-        let first = (self.scroll_y / LINE_HEIGHT).floor() as u32;
-        let end = (((self.scroll_y + h) / LINE_HEIGHT).ceil() as u32).min(n);
+        let first = (self.scroll_y / line_h).floor() as u32;
+        let end = (((self.scroll_y + h) / line_h).ceil() as u32).min(n);
         let tab = self.state.options.tab_size;
         let lines: Vec<Shaped> = (first..end)
             .map(|line| {
                 let text = self.state.buffer.line(line);
                 let display = Display::new(&text, tab);
                 let marked = self.marked.filter(|m| m.start.line == line).map(|m| display.to_display(col_to_byte(&text, m.start.column))..display.to_display(col_to_byte(&text, m.end.column)));
-                let shaped = shape_marked(window, &display.text, fg, marked);
+                let shaped = shape_marked(window, &font, &display.text, fg, marked);
                 Shaped { line, text, display, shaped }
             })
             .collect();
@@ -95,10 +95,10 @@ impl EditorView {
 
         let focused = self.focus.is_focused(window);
         let sels: Vec<Selection> = self.state.selections().to_vec();
-        let (origin, lh) = (b.origin, px(LINE_HEIGHT));
+        let (origin, lh) = (b.origin, px(line_h));
         let content = Bounds::new(point(origin.x + px(gutter), origin.y), size(px(view_w), b.size.height));
         let text_x = origin.x + px(gutter - self.scroll_x);
-        let y_of = |line: u32| origin.y + px(line as f32 * LINE_HEIGHT - self.scroll_y);
+        let y_of = |line: u32| origin.y + px(line as f32 * line_h - self.scroll_y);
         let blink_on = (self.last_input.elapsed().as_millis() as u64 / BLINK_MS).is_multiple_of(2);
         let (hl_bg, hl_border) = (color(cx, "editor.lineHighlightBackground"), color(cx, "editor.lineHighlightBorder"));
         let sel_bg = color(cx, if focused { "editor.selectionBackground" } else { "editor.inactiveSelectionBackground" });
@@ -131,10 +131,10 @@ impl EditorView {
         });
 
         // Line numbers, right-aligned in their column after the glyph margin.
-        let numbers_right = origin.x + px(LINE_HEIGHT + line_numbers_width(n, digit_w));
+        let numbers_right = origin.x + px(line_h + line_numbers_width(n, digit_w));
         for l in &lines {
             let active = l.line == head.line;
-            let num = shape(window, &(l.line + 1).to_string(), color(cx, if active { "editorLineNumber.activeForeground" } else { "editorLineNumber.foreground" }));
+            let num = shape(window, &font, &(l.line + 1).to_string(), color(cx, if active { "editorLineNumber.activeForeground" } else { "editorLineNumber.foreground" }));
             let _ = num.paint(point(numbers_right - num.width, y_of(l.line)), lh, TextAlign::Left, None, window, cx);
         }
 
@@ -152,6 +152,7 @@ impl EditorView {
     }
 
     fn listen_mouse(&self, b: Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let line_h = self.font.line_height;
         let me = cx.entity();
         window.on_mouse_event({
             let me = me.clone();
@@ -183,7 +184,7 @@ impl EditorView {
         });
         window.on_mouse_event(move |ev: &ScrollEvent, phase, _, cx| {
             if phase == DispatchPhase::Bubble && b.contains(&ev.position) {
-                let d = ev.delta.pixel_delta(px(LINE_HEIGHT));
+                let d = ev.delta.pixel_delta(px(line_h));
                 // wheel up is positive; the system's lines-per-notch setting (3 by default) is already in the delta
                 me.update(cx, |v, cx| v.scroll_by(-f32::from(d.x), -f32::from(d.y), cx));
             }

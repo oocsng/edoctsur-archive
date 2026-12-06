@@ -1,7 +1,6 @@
 //! Text and IME input. gpui hands the platform's UTF-16 offsets over; they are columns on the primary cursor's line.
 use super::EditorView;
 use super::element::shape;
-use super::gutter::LINE_HEIGHT;
 use super::text::Display;
 use edoctsur_editor::{Command, Selection, col_to_byte};
 use edoctsur_text::{Position, Range as TextRange};
@@ -88,12 +87,12 @@ impl EntityInputHandler for EditorView {
         let line = self.input_line();
         let text = self.state.buffer.line(line);
         let d = Display::new(&text, self.state.options.tab_size);
-        let shaped = shape(w, &d.text, gpui::transparent_black());
+        let shaped = shape(w, &self.font, &d.text, gpui::transparent_black());
         let x = |col: usize| f32::from(shaped.x_for_index(d.to_display(col_to_byte(&text, col as u32))));
         let (left, right) = (x(range.start), x(range.end));
         Some(Bounds::new(
-            point(element_bounds.left() + px(self.gutter + left - self.scroll_x), element_bounds.top() + px(line as f32 * LINE_HEIGHT - self.scroll_y)),
-            size(px(right - left), px(LINE_HEIGHT)),
+            point(element_bounds.left() + px(self.gutter + left - self.scroll_x), element_bounds.top() + px(line as f32 * self.font.line_height - self.scroll_y)),
+            size(px(right - left), px(self.font.line_height)),
         ))
     }
 

@@ -13,7 +13,7 @@ use gpui::{
     App, Bounds, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, Styled, Window,
     canvas, div, px,
 };
-use gutter::LINE_HEIGHT;
+use crate::settings::EditorFontSettings;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use text::Display;
@@ -26,6 +26,39 @@ pub(crate) enum Drag {
     Text(Position),
     /// Dragging the scrollbar slider; the distance from the slider's top to where it was grabbed.
     Slider(f32),
+}
+
+/// The editor font, resolved once at startup from the user's settings (`crate::settings`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorFont {
+    pub font: gpui::Font,
+    pub size: f32,
+    pub line_height: f32,
+}
+
+impl gpui::Global for EditorFont {}
+
+impl Default for EditorFont {
+    fn default() -> Self {
+        EditorFont::resolve(&EditorFontSettings::default(), &[])
+    }
+}
+
+impl EditorFont {
+    /// Uses the first family in the setting that is installed; the generic "monospace" means Consolas, as in VS Code on Windows.
+    /// The remaining families become fallbacks. Ligatures map to VS Code's "liga"/"calt" on or off.
+    pub fn resolve(s: &EditorFontSettings, installed: &[String]) -> EditorFont {
+        let real = |f: &String| if f.eq_ignore_ascii_case("monospace") { "Consolas".to_string() } else { f.clone() };
+        let families: Vec<String> = s.families.iter().map(real).collect();
+        let pick = families.iter().position(|f| installed.iter().any(|i| i.eq_ignore_ascii_case(f))).unwrap_or(0);
+        let family = families.get(pick).cloned().unwrap_or_else(|| "Consolas".into());
+        let rest: Vec<String> = families.into_iter().enumerate().filter(|(i, _)| *i != pick).map(|(_, f)| f).collect();
+        let on = u32::from(s.ligatures);
+        let mut font = gpui::font(family);
+        font.features = gpui::FontFeatures(std::sync::Arc::new(vec![("liga".into(), on), ("calt".into(), on)]));
+        font.fallbacks = (!rest.is_empty()).then(|| gpui::FontFallbacks::from_fonts(rest));
+        EditorFont { font, size: s.size, line_height: s.line_height }
+    }
 }
 
 pub struct EditorView {
@@ -46,6 +79,7 @@ pub struct EditorView {
     slider_hover: bool,
     /// Whether the editor had focus when it was last rendered.
     focused: bool,
+    font: EditorFont,
 }
 
 impl EditorView {
@@ -73,6 +107,7 @@ impl EditorView {
             bounds: Bounds::default(),
             gutter: 0.0,
             drag: None,
+            font: cx.try_global::<EditorFont>().cloned().unwrap_or_default(),
             slider_hover: false,
             focused: false,
         }
@@ -103,7 +138,7 @@ impl EditorView {
 
     /// Lines in a page-up or page-down step.
     fn page(&self) -> u32 {
-        ((f32::from(self.bounds.size.height) / LINE_HEIGHT) as u32).max(1)
+        ((f32::from(self.bounds.size.height) / self.font.line_height) as u32).max(1)
     }
 
     /// Runs a command; copy and cut hand their text to the clipboard.
@@ -150,7 +185,7 @@ impl EditorView {
 
     pub(crate) fn max_scroll(&self) -> f32 {
         // scrollBeyondLastLine: the last line can reach the top of the viewport
-        (self.state.buffer.line_count() - 1) as f32 * LINE_HEIGHT
+        (self.state.buffer.line_count() - 1) as f32 * self.font.line_height
     }
 
     /// (track height, slider top, slider length), or None when everything fits.
@@ -174,11 +209,11 @@ impl EditorView {
     pub(crate) fn position_at(&self, p: Point<Pixels>, window: &Window) -> Position {
         let last = self.state.buffer.line_count() - 1;
         let y = f32::from(p.y - self.bounds.origin.y) + self.scroll_y;
-        let line = ((y / LINE_HEIGHT).floor().max(0.0) as u32).min(last);
+        let line = ((y / self.font.line_height).floor().max(0.0) as u32).min(last);
         let x = f32::from(p.x - self.bounds.origin.x) - self.gutter + self.scroll_x;
         let text = self.state.buffer.line(line);
         let d = Display::new(&text, self.state.options.tab_size);
-        let shaped = element::shape(window, &d.text, gpui::transparent_black());
+        let shaped = element::shape(window, &self.font, &d.text, gpui::transparent_black());
         let orig = d.to_orig(shaped.closest_index_for_x(px(x.max(0.0))));
         Position { line, column: col_len(&text[..orig]) }
     }
@@ -209,5 +244,26 @@ impl Render for EditorView {
             .bg(color(cx, "editor.background"))
             .on_key_down(cx.listener(Self::on_key_down))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    #[test]
+    fn font_picks_first_installed_family() {
+        let s = EditorFontSettings { families: vec!["Missing".into(), "JetBrainsMono Nerd Font".into(), "monospace".into()], ligatures: true, ..Default::default() };
+        let f = EditorFont::resolve(&s, &["Consolas".into(), "JetBrainsMono Nerd Font".into()]);
+        assert_eq!(f.font.family.as_ref(), "JetBrainsMono Nerd Font");
+        assert_eq!(f.font.fallbacks.as_ref().unwrap().0.as_slice(), ["Missing".to_string(), "Consolas".to_string()]);
+        assert_eq!(f.font.features.tag_value_list(), [("liga".to_string(), 1), ("calt".to_string(), 1)]);
+    }
+
+    #[test]
+    fn default_font_is_consolas_without_ligatures() {
+        let f = EditorFont::default();
+        assert_eq!((f.font.family.as_ref(), f.size, f.line_height), ("Consolas", 14.0, 19.0));
+        assert_eq!(f.font.features.tag_value_list(), [("liga".to_string(), 0), ("calt".to_string(), 0)]);
     }
 }

@@ -234,6 +234,8 @@ pub fn run(folder: Option<PathBuf>) {
         let theme = Theme::load(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes/2026-dark.json")))
             .expect("the 2026 Dark theme loads");
         cx.set_global(ThemeGlobal(theme));
+        let installed = cx.text_system().all_font_names();
+        cx.set_global(crate::editor_view::EditorFont::resolve(&crate::settings::load_editor_font(), &installed));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
