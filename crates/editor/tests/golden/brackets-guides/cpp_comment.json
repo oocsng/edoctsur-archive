@@ -1,0 +1,913 @@
+{
+  "language": "cpp",
+  "config": "cpp/language-configuration.json",
+  "fixture": "test-80644.cpp",
+  "tab_size": 4,
+  "brackets": [
+    {
+      "range": [
+        0,
+        11,
+        0,
+        12
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        1,
+        5,
+        1,
+        6
+      ],
+      "nestingLevel": 1,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        1,
+        6,
+        1,
+        7
+      ],
+      "nestingLevel": 1,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        5,
+        0,
+        5,
+        1
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        6,
+        8,
+        6,
+        9
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        6,
+        9,
+        6,
+        10
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        7,
+        7,
+        7,
+        8
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        7,
+        9,
+        7,
+        10
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        14,
+        8,
+        15
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        16,
+        8,
+        17
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        9,
+        7,
+        9,
+        8
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        9,
+        9,
+        9,
+        10
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        9,
+        11,
+        9,
+        12
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        9,
+        12,
+        9,
+        13
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    }
+  ],
+  "matches": [
+    {
+      "at": [
+        0,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        0,
+        6
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        0,
+        11
+      ],
+      "pair": [
+        [
+          0,
+          11,
+          0,
+          12
+        ],
+        [
+          5,
+          0,
+          5,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        0,
+        12
+      ],
+      "pair": [
+        [
+          0,
+          11,
+          0,
+          12
+        ],
+        [
+          5,
+          0,
+          5,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        1,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        1,
+        4
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        1,
+        5
+      ],
+      "pair": [
+        [
+          1,
+          5,
+          1,
+          6
+        ],
+        [
+          1,
+          6,
+          1,
+          7
+        ]
+      ]
+    },
+    {
+      "at": [
+        1,
+        6
+      ],
+      "pair": [
+        [
+          1,
+          5,
+          1,
+          6
+        ],
+        [
+          1,
+          6,
+          1,
+          7
+        ]
+      ]
+    },
+    {
+      "at": [
+        1,
+        7
+      ],
+      "pair": [
+        [
+          1,
+          5,
+          1,
+          6
+        ],
+        [
+          1,
+          6,
+          1,
+          7
+        ]
+      ]
+    },
+    {
+      "at": [
+        1,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        2,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        2,
+        4
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        2,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        3,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        3,
+        4
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        3,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        4,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        4,
+        4
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        4,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        5,
+        0
+      ],
+      "pair": [
+        [
+          0,
+          11,
+          0,
+          12
+        ],
+        [
+          5,
+          0,
+          5,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        5,
+        1
+      ],
+      "pair": [
+        [
+          0,
+          11,
+          0,
+          12
+        ],
+        [
+          5,
+          0,
+          5,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        5,
+        2
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        6,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        6,
+        5
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        6,
+        8
+      ],
+      "pair": [
+        [
+          6,
+          8,
+          6,
+          9
+        ],
+        [
+          6,
+          9,
+          6,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        6,
+        9
+      ],
+      "pair": [
+        [
+          6,
+          8,
+          6,
+          9
+        ],
+        [
+          6,
+          9,
+          6,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        6,
+        10
+      ],
+      "pair": [
+        [
+          6,
+          8,
+          6,
+          9
+        ],
+        [
+          6,
+          9,
+          6,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        7,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        7,
+        5
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        7,
+        7
+      ],
+      "pair": [
+        [
+          7,
+          7,
+          7,
+          8
+        ],
+        [
+          7,
+          9,
+          7,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        7,
+        8
+      ],
+      "pair": [
+        [
+          7,
+          7,
+          7,
+          8
+        ],
+        [
+          7,
+          9,
+          7,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        7,
+        9
+      ],
+      "pair": [
+        [
+          7,
+          7,
+          7,
+          8
+        ],
+        [
+          7,
+          9,
+          7,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        7,
+        10
+      ],
+      "pair": [
+        [
+          7,
+          7,
+          7,
+          8
+        ],
+        [
+          7,
+          9,
+          7,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        7,
+        11
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        8,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        8,
+        9
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        8,
+        14
+      ],
+      "pair": [
+        [
+          8,
+          14,
+          8,
+          15
+        ],
+        [
+          8,
+          16,
+          8,
+          17
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        15
+      ],
+      "pair": [
+        [
+          8,
+          14,
+          8,
+          15
+        ],
+        [
+          8,
+          16,
+          8,
+          17
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        16
+      ],
+      "pair": [
+        [
+          8,
+          14,
+          8,
+          15
+        ],
+        [
+          8,
+          16,
+          8,
+          17
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        17
+      ],
+      "pair": [
+        [
+          8,
+          14,
+          8,
+          15
+        ],
+        [
+          8,
+          16,
+          8,
+          17
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        18
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        9,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        9,
+        6
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        9,
+        7
+      ],
+      "pair": [
+        [
+          9,
+          7,
+          9,
+          8
+        ],
+        [
+          9,
+          9,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        8
+      ],
+      "pair": [
+        [
+          9,
+          7,
+          9,
+          8
+        ],
+        [
+          9,
+          9,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        9
+      ],
+      "pair": [
+        [
+          9,
+          7,
+          9,
+          8
+        ],
+        [
+          9,
+          9,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        10
+      ],
+      "pair": [
+        [
+          9,
+          7,
+          9,
+          8
+        ],
+        [
+          9,
+          9,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        11
+      ],
+      "pair": [
+        [
+          9,
+          11,
+          9,
+          12
+        ],
+        [
+          9,
+          12,
+          9,
+          13
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        12
+      ],
+      "pair": [
+        [
+          9,
+          11,
+          9,
+          12
+        ],
+        [
+          9,
+          12,
+          9,
+          13
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        13
+      ],
+      "pair": [
+        [
+          9,
+          11,
+          9,
+          12
+        ],
+        [
+          9,
+          12,
+          9,
+          13
+        ]
+      ]
+    },
+    {
+      "at": [
+        10,
+        0
+      ],
+      "pair": null
+    }
+  ],
+  "guides": [
+    0,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    1,
+    2,
+    2,
+    0
+  ],
+  "active_guides": [
+    {
+      "cursor_line": 0,
+      "start_line": 1,
+      "end_line": 4,
+      "indent": 1
+    },
+    {
+      "cursor_line": 1,
+      "start_line": 1,
+      "end_line": 4,
+      "indent": 1
+    },
+    {
+      "cursor_line": 2,
+      "start_line": 1,
+      "end_line": 4,
+      "indent": 1
+    },
+    {
+      "cursor_line": 3,
+      "start_line": 1,
+      "end_line": 4,
+      "indent": 1
+    },
+    {
+      "cursor_line": 4,
+      "start_line": 1,
+      "end_line": 4,
+      "indent": 1
+    },
+    {
+      "cursor_line": 5,
+      "start_line": 1,
+      "end_line": 4,
+      "indent": 1
+    },
+    {
+      "cursor_line": 6,
+      "start_line": 7,
+      "end_line": 9,
+      "indent": 1
+    },
+    {
+      "cursor_line": 7,
+      "start_line": 8,
+      "end_line": 9,
+      "indent": 2
+    },
+    {
+      "cursor_line": 8,
+      "start_line": 8,
+      "end_line": 9,
+      "indent": 2
+    },
+    {
+      "cursor_line": 9,
+      "start_line": 8,
+      "end_line": 9,
+      "indent": 2
+    },
+    {
+      "cursor_line": 10,
+      "start_line": 10,
+      "end_line": 10,
+      "indent": 0
+    }
+  ]
+}

@@ -1,10 +1,14 @@
+mod brackets;
 mod commands;
+mod guides;
 mod language;
 mod movement;
 mod selection;
 mod words;
 
+pub use brackets::{BracketInfo, brackets_in, matching_bracket};
 pub use commands::{Command, Effect, EditorState};
+pub use guides::{GuideLine, indent_guides};
 pub use language::{LanguageConfig, NoKinds, TokenKinds};
 pub use movement::{col_len, col_to_byte, visible_col};
 pub use selection::Selection;

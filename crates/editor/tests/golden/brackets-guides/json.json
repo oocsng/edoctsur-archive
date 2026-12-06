@@ -1,0 +1,869 @@
+{
+  "language": "json",
+  "config": "json/language-configuration.json",
+  "fixture": "test.json",
+  "tab_size": 4,
+  "brackets": [
+    {
+      "range": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        2,
+        12,
+        2,
+        13
+      ],
+      "nestingLevel": 1,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        13,
+        8,
+        14
+      ],
+      "nestingLevel": 2,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        39,
+        8,
+        40
+      ],
+      "nestingLevel": 3,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        40,
+        8,
+        41
+      ],
+      "nestingLevel": 3,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        43,
+        8,
+        44
+      ],
+      "nestingLevel": 3,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        44,
+        8,
+        45
+      ],
+      "nestingLevel": 3,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        8,
+        45,
+        8,
+        46
+      ],
+      "nestingLevel": 2,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        9,
+        15,
+        9,
+        16
+      ],
+      "nestingLevel": 2,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        11,
+        2,
+        11,
+        3
+      ],
+      "nestingLevel": 2,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        12,
+        1,
+        12,
+        2
+      ],
+      "nestingLevel": 1,
+      "isInvalid": false
+    },
+    {
+      "range": [
+        13,
+        0,
+        13,
+        1
+      ],
+      "nestingLevel": 0,
+      "isInvalid": false
+    }
+  ],
+  "matches": [
+    {
+      "at": [
+        0,
+        0
+      ],
+      "pair": [
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          13,
+          0,
+          13,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        0,
+        1
+      ],
+      "pair": [
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          13,
+          0,
+          13,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        1,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        1,
+        6
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        1,
+        13
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        2,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        2,
+        6
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        2,
+        12
+      ],
+      "pair": [
+        [
+          2,
+          12,
+          2,
+          13
+        ],
+        [
+          12,
+          1,
+          12,
+          2
+        ]
+      ]
+    },
+    {
+      "at": [
+        2,
+        13
+      ],
+      "pair": [
+        [
+          2,
+          12,
+          2,
+          13
+        ],
+        [
+          12,
+          1,
+          12,
+          2
+        ]
+      ]
+    },
+    {
+      "at": [
+        3,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        3,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        3,
+        17
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        4,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        4,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        4,
+        17
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        5,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        5,
+        14
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        5,
+        29
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        6,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        6,
+        9
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        6,
+        19
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        7,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        7,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        7,
+        17
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        8,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        8,
+        13
+      ],
+      "pair": [
+        [
+          8,
+          13,
+          8,
+          14
+        ],
+        [
+          8,
+          45,
+          8,
+          46
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        14
+      ],
+      "pair": [
+        [
+          8,
+          13,
+          8,
+          14
+        ],
+        [
+          8,
+          45,
+          8,
+          46
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        23
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        8,
+        39
+      ],
+      "pair": [
+        [
+          8,
+          39,
+          8,
+          40
+        ],
+        [
+          8,
+          40,
+          8,
+          41
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        40
+      ],
+      "pair": [
+        [
+          8,
+          39,
+          8,
+          40
+        ],
+        [
+          8,
+          40,
+          8,
+          41
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        41
+      ],
+      "pair": [
+        [
+          8,
+          39,
+          8,
+          40
+        ],
+        [
+          8,
+          40,
+          8,
+          41
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        43
+      ],
+      "pair": [
+        [
+          8,
+          43,
+          8,
+          44
+        ],
+        [
+          8,
+          44,
+          8,
+          45
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        44
+      ],
+      "pair": [
+        [
+          8,
+          43,
+          8,
+          44
+        ],
+        [
+          8,
+          44,
+          8,
+          45
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        45
+      ],
+      "pair": [
+        [
+          8,
+          13,
+          8,
+          14
+        ],
+        [
+          8,
+          45,
+          8,
+          46
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        46
+      ],
+      "pair": [
+        [
+          8,
+          13,
+          8,
+          14
+        ],
+        [
+          8,
+          45,
+          8,
+          46
+        ]
+      ]
+    },
+    {
+      "at": [
+        8,
+        47
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        9,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        9,
+        8
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        9,
+        15
+      ],
+      "pair": [
+        [
+          9,
+          15,
+          9,
+          16
+        ],
+        [
+          11,
+          2,
+          11,
+          3
+        ]
+      ]
+    },
+    {
+      "at": [
+        9,
+        16
+      ],
+      "pair": [
+        [
+          9,
+          15,
+          9,
+          16
+        ],
+        [
+          11,
+          2,
+          11,
+          3
+        ]
+      ]
+    },
+    {
+      "at": [
+        10,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        10,
+        7
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        10,
+        15
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        11,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        11,
+        1
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        11,
+        2
+      ],
+      "pair": [
+        [
+          9,
+          15,
+          9,
+          16
+        ],
+        [
+          11,
+          2,
+          11,
+          3
+        ]
+      ]
+    },
+    {
+      "at": [
+        11,
+        3
+      ],
+      "pair": [
+        [
+          9,
+          15,
+          9,
+          16
+        ],
+        [
+          11,
+          2,
+          11,
+          3
+        ]
+      ]
+    },
+    {
+      "at": [
+        12,
+        0
+      ],
+      "pair": null
+    },
+    {
+      "at": [
+        12,
+        1
+      ],
+      "pair": [
+        [
+          2,
+          12,
+          2,
+          13
+        ],
+        [
+          12,
+          1,
+          12,
+          2
+        ]
+      ]
+    },
+    {
+      "at": [
+        12,
+        2
+      ],
+      "pair": [
+        [
+          2,
+          12,
+          2,
+          13
+        ],
+        [
+          12,
+          1,
+          12,
+          2
+        ]
+      ]
+    },
+    {
+      "at": [
+        13,
+        0
+      ],
+      "pair": [
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          13,
+          0,
+          13,
+          1
+        ]
+      ]
+    },
+    {
+      "at": [
+        13,
+        1
+      ],
+      "pair": [
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          13,
+          0,
+          13,
+          1
+        ]
+      ]
+    }
+  ],
+  "guides": [
+    0,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    2,
+    1,
+    0
+  ],
+  "active_guides": [
+    {
+      "cursor_line": 0,
+      "start_line": 1,
+      "end_line": 12,
+      "indent": 1
+    },
+    {
+      "cursor_line": 1,
+      "start_line": 1,
+      "end_line": 12,
+      "indent": 1
+    },
+    {
+      "cursor_line": 2,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 3,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 4,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 5,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 6,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 7,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 8,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 9,
+      "start_line": 10,
+      "end_line": 10,
+      "indent": 3
+    },
+    {
+      "cursor_line": 10,
+      "start_line": 10,
+      "end_line": 10,
+      "indent": 3
+    },
+    {
+      "cursor_line": 11,
+      "start_line": 10,
+      "end_line": 10,
+      "indent": 3
+    },
+    {
+      "cursor_line": 12,
+      "start_line": 3,
+      "end_line": 11,
+      "indent": 2
+    },
+    {
+      "cursor_line": 13,
+      "start_line": 1,
+      "end_line": 12,
+      "indent": 1
+    }
+  ]
+}

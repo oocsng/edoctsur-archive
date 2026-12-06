@@ -7,6 +7,12 @@ use serde_json::Value;
 /// Coarse token classification supplied by the syntax cache (or a stub in tests).
 pub trait TokenKinds {
     fn kind_at(&self, p: Position) -> StandardTokenType;
+
+    /// Optional revision token for safe bracket-stack caching. Returning `Some(rev)` asserts that
+    /// `kind_at` results are identical while `rev` is unchanged; `None` disables caching.
+    fn revision(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Default `TokenKinds` implementation when no syntax tokenizer is attached.
@@ -15,6 +21,10 @@ pub struct NoKinds;
 impl TokenKinds for NoKinds {
     fn kind_at(&self, _p: Position) -> StandardTokenType {
         StandardTokenType::Other
+    }
+
+    fn revision(&self) -> Option<u64> {
+        Some(0)
     }
 }
 
