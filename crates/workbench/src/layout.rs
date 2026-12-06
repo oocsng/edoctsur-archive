@@ -1,0 +1,153 @@
+//! Workbench layout math: where each part sits for a window size. Pure numbers, no UI.
+//! Default sizes are Code-OSS's (DEFAULT_CUSTOM_TITLEBAR_HEIGHT, ActivitybarPart.ACTION_HEIGHT,
+//! StatusbarPart.HEIGHT, EDITOR_TAB_HEIGHT, sideBar/panel size defaults and minimums).
+
+pub const TITLE_BAR_HEIGHT: f32 = 35.0;
+pub const ACTIVITY_BAR_WIDTH: f32 = 48.0;
+pub const STATUS_BAR_HEIGHT: f32 = 22.0;
+pub const TAB_HEIGHT: f32 = 35.0;
+pub const LIST_ROW_HEIGHT: f32 = 22.0;
+pub const SIDEBAR_DEFAULT: f32 = 300.0;
+pub const SIDEBAR_MIN: f32 = 170.0;
+pub const PANEL_DEFAULT: f32 = 300.0;
+pub const PANEL_MIN: f32 = 77.0;
+/// Narrowest the editor part may get: DEFAULT_EDITOR_MIN_DIMENSIONS (220 x 70) in
+/// out/vs/workbench/browser/parts/editor/editor.js at the pinned Code-OSS.
+pub const EDITOR_MIN_WIDTH: f32 = 220.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutState {
+    pub sidebar_visible: bool,
+    pub sidebar_width: f32,
+    pub panel_visible: bool,
+    pub panel_height: f32,
+}
+
+impl Default for LayoutState {
+    fn default() -> Self {
+        Self { sidebar_visible: true, sidebar_width: SIDEBAR_DEFAULT, panel_visible: false, panel_height: PANEL_DEFAULT }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Parts {
+    pub title_bar: Rect,
+    pub activity_bar: Rect,
+    pub side_bar: Option<Rect>,
+    pub editor: Rect,
+    pub panel: Option<Rect>,
+    pub status_bar: Rect,
+}
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect { x, y, w: w.max(0.0), h: h.max(0.0) }
+}
+
+/// The panel sits under the editor only (VS Code's default "center" alignment).
+pub fn compute(window_w: f32, window_h: f32, s: &LayoutState) -> Parts {
+    let title_h = TITLE_BAR_HEIGHT.min(window_h.max(0.0));
+    let status_h = STATUS_BAR_HEIGHT.min((window_h - title_h).max(0.0));
+    let body_y = title_h;
+    let body_h = (window_h - title_h - status_h).max(0.0);
+    let activity_w = ACTIVITY_BAR_WIDTH.min(window_w.max(0.0));
+    let side_w = if s.sidebar_visible { s.sidebar_width.min((window_w - activity_w).max(0.0)) } else { 0.0 };
+    let editor_x = activity_w + side_w;
+    let editor_w = (window_w - editor_x).max(0.0);
+    let panel_h = if s.panel_visible { s.panel_height.min(body_h) } else { 0.0 };
+    Parts {
+        title_bar: rect(0.0, 0.0, window_w, title_h),
+        activity_bar: rect(0.0, body_y, activity_w, body_h),
+        side_bar: s.sidebar_visible.then(|| rect(activity_w, body_y, side_w, body_h)),
+        editor: rect(editor_x, body_y, editor_w, body_h - panel_h),
+        panel: s.panel_visible.then(|| rect(editor_x, body_y + body_h - panel_h, editor_w, panel_h)),
+        status_bar: rect(0.0, body_y + body_h, window_w, status_h),
+    }
+}
+
+/// Clamped to [SIDEBAR_MIN, window_w - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH]; a window too small for both
+/// minimums keeps SIDEBAR_MIN.
+pub fn resize_sidebar(window_w: f32, s: &mut LayoutState, new_width: f32) {
+    let max = (window_w - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH).max(SIDEBAR_MIN);
+    s.sidebar_width = new_width.clamp(SIDEBAR_MIN, max);
+}
+
+/// Clamped to [PANEL_MIN, editor area height - TAB_HEIGHT].
+pub fn resize_panel(window_h: f32, s: &mut LayoutState, new_height: f32) {
+    let area = window_h - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT;
+    let max = (area - TAB_HEIGHT).max(PANEL_MIN);
+    s.panel_height = new_height.clamp(PANEL_MIN, max);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_1440x900() {
+        let p = compute(1440.0, 900.0, &LayoutState::default());
+        assert_eq!(p.title_bar, Rect { x: 0.0, y: 0.0, w: 1440.0, h: 35.0 });
+        assert_eq!(p.activity_bar, Rect { x: 0.0, y: 35.0, w: 48.0, h: 843.0 });
+        assert_eq!(p.side_bar, Some(Rect { x: 48.0, y: 35.0, w: 300.0, h: 843.0 }));
+        assert_eq!(p.editor, Rect { x: 348.0, y: 35.0, w: 1092.0, h: 843.0 });
+        assert_eq!(p.status_bar, Rect { x: 0.0, y: 878.0, w: 1440.0, h: 22.0 });
+        assert_eq!(p.panel, None);
+    }
+
+    #[test]
+    fn panel_under_editor_only() {
+        let s = LayoutState { panel_visible: true, ..Default::default() };
+        let p = compute(1440.0, 900.0, &s);
+        assert_eq!(p.editor.h, 543.0);
+        assert_eq!(p.panel, Some(Rect { x: 348.0, y: 578.0, w: 1092.0, h: 300.0 }));
+        assert_eq!(p.side_bar.unwrap().h, 843.0);
+    }
+
+    #[test]
+    fn hidden_sidebar_gives_editor_full_width() {
+        let s = LayoutState { sidebar_visible: false, ..Default::default() };
+        let p = compute(1440.0, 900.0, &s);
+        assert_eq!(p.side_bar, None);
+        assert_eq!((p.editor.x, p.editor.w), (48.0, 1392.0));
+    }
+
+    #[test]
+    fn sidebar_resize_clamps() {
+        let mut s = LayoutState::default();
+        resize_sidebar(1440.0, &mut s, 50.0);
+        assert_eq!(s.sidebar_width, SIDEBAR_MIN);
+        resize_sidebar(1440.0, &mut s, 5000.0);
+        assert_eq!(s.sidebar_width, 1440.0 - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH);
+        resize_sidebar(300.0, &mut s, 5000.0);
+        assert_eq!(s.sidebar_width, SIDEBAR_MIN);
+    }
+
+    #[test]
+    fn panel_resize_clamps() {
+        let mut s = LayoutState::default();
+        resize_panel(900.0, &mut s, 10.0);
+        assert_eq!(s.panel_height, PANEL_MIN);
+        resize_panel(900.0, &mut s, 5000.0);
+        assert_eq!(s.panel_height, 900.0 - 35.0 - 22.0 - TAB_HEIGHT);
+    }
+
+    #[test]
+    fn tiny_window_never_negative() {
+        let s = LayoutState { panel_visible: true, ..Default::default() };
+        for (w, h) in [(200.0, 100.0), (0.0, 0.0), (30.0, 10.0)] {
+            let p = compute(w, h, &s);
+            let all = [Some(p.title_bar), Some(p.activity_bar), p.side_bar, Some(p.editor), p.panel, Some(p.status_bar)];
+            for r in all.into_iter().flatten() {
+                assert!(r.x >= 0.0 && r.y >= 0.0 && r.w >= 0.0 && r.h >= 0.0, "{w}x{h}: {r:?}");
+                assert!(r.x + r.w <= w + 0.001 && r.y + r.h <= h + 0.001, "{w}x{h}: {r:?} leaves the window");
+            }
+        }
+    }
+}
