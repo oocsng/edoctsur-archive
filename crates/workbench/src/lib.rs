@@ -10,6 +10,7 @@ pub mod keymap;
 pub mod layout;
 pub mod lsp;
 pub mod panel;
+pub mod problems;
 pub mod reload;
 pub mod resources;
 pub mod scale;

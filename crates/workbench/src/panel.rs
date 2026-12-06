@@ -86,6 +86,7 @@ impl Workbench {
                     .pr(px(4. * s))
                     .children(tabs),
             )
+            .when(self.panel_tab == 0, |d| d.child(self.render_problems_tab(cx)))
             .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(cx)))
     }
 

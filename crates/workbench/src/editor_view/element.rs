@@ -4,13 +4,15 @@ use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, scrollbar_slider_radius, scrollbar_width};
 use crate::colors::{ThemeGlobal, color, hsla};
+use crate::lsp::LanguageServersGlobal;
 use crate::scale::ui_scale;
 use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, indent_guides, matching_bracket, word_at};
+use lsp_types::{Diagnostic, DiagnosticSeverity, DiagnosticTag};
 use edoctsur_syntax::{FontStyle, TokenStyle};
 use edoctsur_text::{Position, Range as TextRange};
 use edoctsur_theme::Rgba;
 use gpui::{
-    Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent,
+    App, Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent,
     ShapedLine, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, fill, point, px, quad, size,
 };
 use std::ops::Range;
@@ -43,9 +45,138 @@ fn text_run(font: &EditorFont, r: &Run) -> TextRun {
     }
 }
 
-fn shape_runs(window: &Window, font: &EditorFont, text: &str, runs: &[Run]) -> ShapedLine {
-    let runs: Vec<TextRun> = runs.iter().map(|r| text_run(font, r)).collect();
-    window.text_system().shape_line(text.to_string().into(), px(font.size), &runs, None)
+struct DiagPalette {
+    error: Hsla,
+    warning: Hsla,
+    info: Hsla,
+    unnecessary_alpha: Option<f32>,
+}
+
+impl DiagPalette {
+    fn from_app(cx: &App) -> Self {
+        let theme = &cx.global::<ThemeGlobal>().0;
+        let get = |k| hsla(theme.color(k).unwrap_or(Rgba { r: 255, g: 0, b: 255, a: 255 }));
+        Self {
+            error: get("editorError.foreground"),
+            warning: get("editorWarning.foreground"),
+            info: get("editorInfo.foreground"),
+            unnecessary_alpha: theme.color("editorUnnecessaryCode.opacity").map(|c| c.a as f32 / 255.0),
+        }
+    }
+}
+
+struct LineDiag {
+    bytes: Range<usize>,
+    squiggle: Option<(u8, Hsla)>,
+    unnecessary: bool,
+    deprecated: bool,
+}
+
+fn apply_diagnostics(
+    font: &EditorFont,
+    runs: &[Run],
+    text: &str,
+    display: &Display,
+    line_info: (u32, u32),
+    diags: &[Diagnostic],
+    palette: &DiagPalette,
+) -> Vec<TextRun> {
+    let (line, line_count) = line_info;
+    let mut active = Vec::new();
+    for d in diags {
+        let Some(cols) = clamp_diagnostic_range_on_line(d.range, line, line_count, text) else {
+            continue;
+        };
+        let b0 = display.to_display(col_to_byte(text, cols.start));
+        let b1 = display.to_display(col_to_byte(text, cols.end));
+        if b0 >= b1 {
+            continue;
+        }
+        let squiggle = match d.severity {
+            None | Some(DiagnosticSeverity::ERROR) => Some((0, palette.error)),
+            Some(DiagnosticSeverity::WARNING) => Some((1, palette.warning)),
+            Some(DiagnosticSeverity::INFORMATION) => Some((2, palette.info)),
+            // shortcut: Hint diagnostics draw no squiggle (VS Code draws 2px dotted hint underlines); add when hint styling is needed.
+            Some(DiagnosticSeverity::HINT) | Some(_) => None,
+        };
+        let unnecessary = d
+            .tags
+            .as_ref()
+            .is_some_and(|t| t.contains(&DiagnosticTag::UNNECESSARY));
+        let deprecated = d
+            .tags
+            .as_ref()
+            .is_some_and(|t| t.contains(&DiagnosticTag::DEPRECATED));
+        if squiggle.is_some() || unnecessary || deprecated {
+            active.push(LineDiag {
+                bytes: b0..b1,
+                squiggle,
+                unnecessary,
+                deprecated,
+            });
+        }
+    }
+    if active.is_empty() {
+        return runs.iter().map(|r| text_run(font, r)).collect();
+    }
+
+    let mut run_starts = Vec::with_capacity(runs.len() + 1);
+    let mut off = 0;
+    for r in runs {
+        run_starts.push(off);
+        off += r.len;
+    }
+    let mut cuts = run_starts.clone();
+    cuts.push(off);
+    for d in &active {
+        cuts.push(d.bytes.start.min(off));
+        cuts.push(d.bytes.end.min(off));
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+
+    cuts.windows(2)
+        .filter(|w| w[0] < w[1])
+        .map(|w| {
+            let start = w[0];
+            let run_idx = run_starts.partition_point(|s| *s <= start).saturating_sub(1);
+            let run = &runs[run_idx];
+            let mut tr = text_run(font, run);
+            tr.len = w[1] - start;
+
+            let mut best_squiggle: Option<(u8, Hsla)> = None;
+            let mut unnecessary = false;
+            let mut deprecated = false;
+            for d in &active {
+                if d.bytes.contains(&start) {
+                    if let Some((rank, col)) = d.squiggle
+                        && best_squiggle.is_none_or(|(best, _)| rank < best)
+                    {
+                        best_squiggle = Some((rank, col));
+                    }
+                    unnecessary |= d.unnecessary;
+                    deprecated |= d.deprecated;
+                }
+            }
+            if unnecessary && let Some(alpha) = palette.unnecessary_alpha {
+                tr.color.a *= alpha;
+            }
+            if deprecated {
+                tr.strikethrough = Some(StrikethroughStyle {
+                    thickness: px(1.0),
+                    color: Some(tr.color),
+                });
+            }
+            if !run.marked && let Some((_, col)) = best_squiggle {
+                tr.underline = Some(UnderlineStyle {
+                    thickness: px(1.0),
+                    color: Some(col),
+                    wavy: true,
+                });
+            }
+            tr
+        })
+        .collect()
 }
 
 struct Shaped {
@@ -107,6 +238,12 @@ impl EditorView {
                 rgba("editorBracketHighlight.unexpectedBracket.foreground"),
             )
         };
+        let palette = DiagPalette::from_app(cx);
+        let diags: Vec<Diagnostic> = self
+            .path
+            .as_deref()
+            .and_then(|p| cx.try_global::<LanguageServersGlobal>().map(|g| g.0.read(cx).diagnostics().for_path(p).to_vec()))
+            .unwrap_or_default();
         let kinds = self.lang.kinds();
         let config = self.lang.config.clone();
         let brackets = config.as_deref().map(|c| brackets_in(&self.state.buffer, c, &kinds, first..end)).unwrap_or_default();
@@ -122,7 +259,8 @@ impl EditorView {
                     .collect();
                 let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
                 let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
-                let shaped = shape_runs(window, &font, &display.text, &runs);
+                let text_runs = apply_diagnostics(&font, &runs, &text, &display, (line, n), &diags, &palette);
+                let shaped = window.text_system().shape_line(display.text.clone().into(), px(font.size), &text_runs, None);
                 Shaped { line, text, display, shaped }
             })
             .collect();
@@ -367,5 +505,224 @@ impl EditorView {
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn line_text_runs(&self, line: u32, cx: &App) -> Vec<TextRun> {
+        let n = self.state.buffer.line_count();
+        let tab = self.state.options.tab_size;
+        let (default_style, bracket_colors, unexpected) = {
+            let theme = &cx.global::<ThemeGlobal>().0;
+            let rgba = |key: &str| theme.color(key).unwrap_or(Rgba { r: 255, g: 0, b: 255, a: 255 });
+            (
+                TokenStyle { foreground: rgba("editor.foreground"), font_style: FontStyle::NONE },
+                [1, 2, 3, 4, 5, 6].map(|i| rgba(&format!("editorBracketHighlight.foreground{i}"))),
+                rgba("editorBracketHighlight.unexpectedBracket.foreground"),
+            )
+        };
+        let palette = DiagPalette::from_app(cx);
+        let diags: Vec<Diagnostic> = self
+            .path
+            .as_deref()
+            .and_then(|p| cx.try_global::<LanguageServersGlobal>().map(|g| g.0.read(cx).diagnostics().for_path(p).to_vec()))
+            .unwrap_or_default();
+        let kinds = self.lang.kinds();
+        let config = self.lang.config.clone();
+        let brackets = config
+            .as_deref()
+            .map(|c| brackets_in(&self.state.buffer, c, &kinds, line..(line + 1).min(n)))
+            .unwrap_or_default();
+        let marked_cols = self.marked_ranges();
+        let text = self.state.buffer.line(line);
+        let display = Display::new(&text, tab);
+        let br: Vec<(Range<u32>, Rgba)> = brackets
+            .iter()
+            .filter(|b| b.range.start.line == line && b.range.end.line == line)
+            .map(|b| (b.range.start.column..b.range.end.column, if b.unmatched { unexpected } else { bracket_colors[b.depth as usize % 6] }))
+            .collect();
+        let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
+        let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
+        apply_diagnostics(&self.font, &runs, &text, &display, (line, n), &diags, &palette)
+    }
+}
+
+pub(crate) fn clamp_diagnostic_range_on_line(
+    range: lsp_types::Range,
+    line: u32,
+    line_count: u32,
+    text: &str,
+) -> Option<Range<u32>> {
+    if line_count == 0 {
+        return None;
+    }
+    let a = (range.start.line, range.start.character);
+    let b = (range.end.line, range.end.character);
+    let (start, end) = if a <= b { (range.start, range.end) } else { (range.end, range.start) };
+
+    let last = line_count - 1;
+    let start_line = start.line.min(last);
+    let end_line = end.line.min(last);
+    if line < start_line || line > end_line {
+        return None;
+    }
+
+    let len = col_len(text);
+    if start_line == end_line {
+        if len == 0 {
+            return None;
+        }
+        let mut s = start.character.min(len);
+        let mut e = end.character.max(start.character).min(len);
+        if s == e {
+            if s < len {
+                let b = col_to_byte(text, s);
+                let step = text[b..].chars().next().map_or(1, |c| c.len_utf16() as u32);
+                e = (s + step).min(len);
+            } else {
+                let step = text.chars().next_back().map_or(1, |c| c.len_utf16() as u32);
+                s = len.saturating_sub(step);
+            }
+        }
+        Some(s..e)
+    } else if line == start_line {
+        let s = start.character.min(len);
+        (s < len).then_some(s..len)
+    } else if line == end_line {
+        let e = end.character.min(len);
+        (e > 0).then_some(0..e)
+    } else {
+        (len > 0).then_some(0..len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lsp::test_support::{count_method, wait_until_vcx, with_syntax, write_script};
+    use crate::lsp::{LanguageServers, LanguageServersGlobal};
+    use edoctsur_editor::EditorState;
+    use edoctsur_lsp::uri::path_to_uri;
+    use gpui::{AppContext, TestAppContext};
+    use lsp_types::{Position as LspPos, Range as LspRange};
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn range_past_end_of_line_is_clamped_not_dropped() {
+        let text = "let x = 1;";
+        let r = LspRange::new(LspPos::new(0, 4), LspPos::new(0, 99));
+        assert_eq!(clamp_diagnostic_range_on_line(r, 0, 1, text), Some(4..10));
+
+        // Entirely past end of line clamps to the last character, never dropped.
+        let past = LspRange::new(LspPos::new(0, 50), LspPos::new(0, 60));
+        assert_eq!(clamp_diagnostic_range_on_line(past, 0, 1, text), Some(9..10));
+
+        // Zero-width at end of line clamps to the last character.
+        let eol = LspRange::new(LspPos::new(0, 10), LspPos::new(0, 10));
+        assert_eq!(clamp_diagnostic_range_on_line(eol, 0, 1, text), Some(9..10));
+
+        // Range past the last line of the document clamps to the last line.
+        let past_doc = LspRange::new(LspPos::new(5, 0), LspPos::new(5, 3));
+        assert_eq!(clamp_diagnostic_range_on_line(past_doc, 0, 1, text), Some(0..3));
+    }
+
+    #[gpui::test]
+    fn squiggle_runs_carry_the_severity_colour(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        with_syntax(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        let content = "let err = warn + info + hint + un + dep;\n";
+        fs::write(&file, content).unwrap();
+        let uri = path_to_uri(&file);
+
+        let (cmd, log) = write_script(
+            dir.path(),
+            "diag.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"send": {
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": uri.as_str(),
+                        "diagnostics": [
+                            {"range": {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 7}}, "severity": 1, "message": "err"},
+                            {"range": {"start": {"line": 0, "character": 10}, "end": {"line": 0, "character": 14}}, "severity": 2, "message": "warn"},
+                            {"range": {"start": {"line": 0, "character": 17}, "end": {"line": 0, "character": 21}}, "severity": 3, "message": "info"},
+                            {"range": {"start": {"line": 0, "character": 24}, "end": {"line": 0, "character": 28}}, "severity": 4, "message": "hint"},
+                            {"range": {"start": {"line": 0, "character": 31}, "end": {"line": 0, "character": 33}}, "severity": 4, "tags": [1], "message": "unused"},
+                            {"range": {"start": {"line": 0, "character": 36}, "end": {"line": 0, "character": 39}}, "severity": 4, "tags": [2], "message": "deprecated"}
+                        ]
+                    }
+                }},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+
+        wait_until_vcx(vcx, |vcx| {
+            count_method(&log, "textDocument/didOpen") == 1
+                && servers.read_with(vcx, |s, _| s.diagnostics().for_path(&file).len() == 6)
+        });
+
+        let (runs, err_c, warn_c, info_c, unnec_alpha) = view.read_with(vcx, |v, cx| {
+            let runs = v.line_text_runs(0, cx);
+            let theme = &cx.global::<ThemeGlobal>().0;
+            let err_c = hsla(theme.color("editorError.foreground").unwrap());
+            let warn_c = hsla(theme.color("editorWarning.foreground").unwrap());
+            let info_c = hsla(theme.color("editorInfo.foreground").unwrap());
+            let unnec_alpha = theme.color("editorUnnecessaryCode.opacity").map(|c| c.a as f32 / 255.0);
+            (runs, err_c, warn_c, info_c, unnec_alpha)
+        });
+
+        let run_at = |byte_offset: usize| -> &TextRun {
+            let mut pos = 0;
+            for r in &runs {
+                if byte_offset >= pos && byte_offset < pos + r.len {
+                    return r;
+                }
+                pos += r.len;
+            }
+            panic!("no run at byte {byte_offset}; runs = {runs:?}");
+        };
+
+        // err at 4..7
+        assert_eq!(
+            run_at(4).underline,
+            Some(UnderlineStyle { thickness: px(1.0), color: Some(err_c), wavy: true })
+        );
+        // warn at 10..14
+        assert_eq!(
+            run_at(10).underline,
+            Some(UnderlineStyle { thickness: px(1.0), color: Some(warn_c), wavy: true })
+        );
+        // info at 17..21
+        assert_eq!(
+            run_at(17).underline,
+            Some(UnderlineStyle { thickness: px(1.0), color: Some(info_c), wavy: true })
+        );
+        // hint at 24..28 draws nothing
+        assert_eq!(run_at(24).underline, None);
+        // unnecessary at 31..33 is dimmed by editorUnnecessaryCode.opacity
+        if let Some(alpha) = unnec_alpha {
+            assert!(run_at(31).color.a <= alpha + 0.02, "expected unnecessary alpha <= {alpha}, got {}", run_at(31).color.a);
+        }
+        // deprecated at 36..39 is struck through
+        assert!(run_at(36).strikethrough.is_some());
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
     }
 }

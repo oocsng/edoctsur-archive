@@ -6,6 +6,7 @@ use edoctsur_editor::Command;
 pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-b", "workbench.action.toggleSidebarVisibility"),
     ("ctrl-j", "workbench.action.togglePanel"),
+    ("ctrl-shift-m", "workbench.actions.view.problems"),
     ("ctrl-shift-e", "workbench.view.explorer"),
     ("ctrl-n", "workbench.action.files.newUntitledFile"),
     ("ctrl-o", "workbench.action.files.openFile"),

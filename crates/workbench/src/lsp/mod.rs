@@ -1,4 +1,7 @@
+pub mod diagnostics;
 pub mod output;
+
+pub use diagnostics::Diagnostics;
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -94,6 +97,7 @@ pub struct LanguageServers {
     servers: HashMap<ServerKey, ServerEntry>,
     missing_logged: HashSet<&'static str>,
     output: OutputLog,
+    diagnostics: Diagnostics,
     shutting_down: bool,
 }
 
@@ -175,6 +179,7 @@ impl LanguageServers {
             servers: HashMap::new(),
             missing_logged: HashSet::new(),
             output: OutputLog::default(),
+            diagnostics: Diagnostics::default(),
             shutting_down: false,
         }
     }
@@ -465,6 +470,10 @@ impl LanguageServers {
         self.output.rev()
     }
 
+    pub fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn start_server(
         &mut self,
         spec: &'static ServerSpec,
@@ -697,7 +706,14 @@ impl LanguageServers {
                 true
             }
             Incoming::Notification { method, params } => {
-                if (method == "window/logMessage" || method == "window/showMessage")
+                if method == "textDocument/publishDiagnostics" {
+                    if let Ok(p) =
+                        serde_json::from_value::<lsp_types::PublishDiagnosticsParams>(params)
+                    {
+                        self.diagnostics.set(p.uri, p.version, p.diagnostics);
+                        cx.notify();
+                    }
+                } else if (method == "window/logMessage" || method == "window/showMessage")
                     && let Some(text) = params.get("message").and_then(|v| v.as_str())
                 {
                     if text.contains('\n') {
@@ -788,19 +804,18 @@ impl LanguageServers {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) mod test_support {
     use crate::colors::ThemeGlobal;
-    use crate::editor_view::{EditorView, Syntax, SyntaxGlobal};
-    use edoctsur_editor::{Command, EditorState};
-    use edoctsur_lsp::uri::path_to_uri;
-    use gpui::{AppContext, TestAppContext};
-    use serde_json::json;
+    use crate::editor_view::{Syntax, SyntaxGlobal};
+    use edoctsur_lsp::servers::ServerCommand;
+    use gpui::TestAppContext;
+    use serde_json::Value;
     use std::fs;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, OnceLock};
+    use std::time::{Duration, Instant};
 
-    fn fake_lsp_bin() -> PathBuf {
+    pub(crate) fn fake_lsp_bin() -> PathBuf {
         static BIN: OnceLock<PathBuf> = OnceLock::new();
         BIN.get_or_init(|| {
             let exe = std::env::current_exe().expect("current_exe");
@@ -839,7 +854,7 @@ mod tests {
         .clone()
     }
 
-    fn write_script(dir: &Path, name: &str, steps: Value) -> (ServerCommand, PathBuf) {
+    pub(crate) fn write_script(dir: &Path, name: &str, steps: Value) -> (ServerCommand, PathBuf) {
         let script = dir.join(name);
         fs::write(&script, serde_json::to_vec(&steps).unwrap()).unwrap();
         let mut log_os = script.clone().into_os_string();
@@ -852,7 +867,7 @@ mod tests {
         (cmd, log)
     }
 
-    fn read_log(path: &Path) -> Vec<Value> {
+    pub(crate) fn read_log(path: &Path) -> Vec<Value> {
         let Ok(text) = fs::read_to_string(path) else {
             return Vec::new();
         };
@@ -862,7 +877,7 @@ mod tests {
             .collect()
     }
 
-    fn wait_until(cx: &mut TestAppContext, mut pred: impl FnMut(&mut TestAppContext) -> bool) {
+    pub(crate) fn wait_until(cx: &mut TestAppContext, mut pred: impl FnMut(&mut TestAppContext) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             cx.run_until_parked();
@@ -874,7 +889,7 @@ mod tests {
         }
     }
 
-    fn wait_until_vcx(
+    pub(crate) fn wait_until_vcx(
         vcx: &mut gpui::VisualTestContext,
         mut pred: impl FnMut(&mut gpui::VisualTestContext) -> bool,
     ) {
@@ -889,14 +904,14 @@ mod tests {
         }
     }
 
-    fn count_method(log: &Path, method: &str) -> usize {
+    pub(crate) fn count_method(log: &Path, method: &str) -> usize {
         read_log(log)
             .iter()
             .filter(|m| m.get("method").and_then(|v| v.as_str()) == Some(method))
             .count()
     }
 
-    fn with_syntax(cx: &mut TestAppContext) {
+    pub(crate) fn with_syntax(cx: &mut TestAppContext) {
         let res = crate::resources::resources_dir();
         let theme = edoctsur_theme::Theme::load(
             &res.join("extensions/theme-defaults/themes/2026-dark.json"),
@@ -910,6 +925,20 @@ mod tests {
             cx.set_global(SyntaxGlobal(Arc::new(syntax)));
         });
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+    use crate::editor_view::EditorView;
+    use edoctsur_editor::{Command, EditorState};
+    use edoctsur_lsp::uri::path_to_uri;
+    use gpui::{AppContext, TestAppContext};
+    use serde_json::json;
+    use std::fs;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[gpui::test]
     fn opening_a_rust_file_starts_one_server_and_sends_did_open(cx: &mut TestAppContext) {

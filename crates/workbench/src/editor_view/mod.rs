@@ -149,6 +149,10 @@ impl EditorView {
             cx.notify();
         })
         .detach();
+        if let Some(lsp) = cx.try_global::<LanguageServersGlobal>() {
+            let lsp = lsp.0.clone();
+            cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
+        }
         EditorView {
             state,
             path,
@@ -344,6 +348,14 @@ impl EditorView {
 
     pub(crate) fn select_to(&mut self, anchor: Position, head: Position, cx: &mut Context<Self>) {
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
+        self.last_input = Instant::now();
+        cx.notify();
+    }
+
+    pub fn reveal_position(&mut self, pos: Position, cx: &mut Context<Self>) {
+        let pos = self.state.buffer.clamp(pos);
+        self.state.exec(Command::SetCursors(vec![Selection::caret(pos)]));
+        self.reveal = true;
         self.last_input = Instant::now();
         cx.notify();
     }

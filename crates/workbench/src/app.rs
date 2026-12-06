@@ -44,6 +44,7 @@ pub struct Workbench {
     pub status: Option<StatusInfo>,
     pub(crate) output_scroll: UniformListScrollHandle,
     pub(crate) last_output_rev: u64,
+    pub(crate) problems: crate::problems::ProblemsState,
     sash: Option<Sash>,
     pub(crate) focus: FocusHandle,
 }
@@ -88,6 +89,7 @@ impl Workbench {
             status: None,
             output_scroll: UniformListScrollHandle::new(),
             last_output_rev: 0,
+            problems: crate::problems::ProblemsState::default(),
             sash: None,
             focus,
         }
@@ -109,6 +111,14 @@ impl Workbench {
         match id {
             "workbench.action.toggleSidebarVisibility" => self.layout.sidebar_visible = !self.layout.sidebar_visible,
             "workbench.action.togglePanel" => self.layout.panel_visible = !self.layout.panel_visible,
+            "workbench.actions.view.problems" => {
+                if self.layout.panel_visible && self.panel_tab == 0 {
+                    self.layout.panel_visible = false;
+                } else {
+                    self.panel_tab = 0;
+                    self.layout.panel_visible = true;
+                }
+            }
             "workbench.view.explorer" => {
                 self.activity = 0;
                 self.layout.sidebar_visible = true;
