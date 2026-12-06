@@ -79,7 +79,20 @@ impl Workbench {
     /// The tab list changed: drop what no tab shows any more and hand focus to the active tab if asked.
     pub(crate) fn tabs_changed(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let model = &self.area.model;
+        let removed: Vec<gpui::Entity<EditorView>> = self
+            .area
+            .content
+            .iter()
+            .filter(|(id, _)| model.get(**id).is_none())
+            .filter_map(|(_, c)| match c {
+                TabContent::Text(v) => Some(v.clone()),
+                TabContent::Notice { .. } => None,
+            })
+            .collect();
         self.area.content.retain(|id, _| model.get(*id).is_some());
+        for v in removed {
+            v.update(cx, |v, cx| v.close_lsp(cx));
+        }
         if focus {
             match self.area.active_view() {
                 Some(v) => window.focus(&v.focus_handle(cx), cx),
@@ -139,7 +152,7 @@ impl Workbench {
     pub fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_dirty(cx);
         if self.area.model.dirty_tabs().is_empty() {
-            cx.quit();
+            crate::app::quit_with_lsp_shutdown(cx);
         } else {
             self.confirm_exit(true, window, cx);
         }
@@ -152,7 +165,7 @@ impl Workbench {
             if settle_all(&ids, async |id| ask_about(&this, id, cx).await).await {
                 this.update_in(cx, |wb, window, cx| {
                     wb.area.exit_confirmed = true;
-                    if quit { cx.quit() } else { window.remove_window() }
+                    if quit { crate::app::quit_with_lsp_shutdown(cx) } else { window.remove_window() }
                 })
                 .ok();
             }
@@ -239,7 +252,7 @@ async fn save_tab(this: &WeakEntity<Workbench>, id: u64, as_new: bool, cx: &mut 
             Ok(()) => {
                 view.update(cx, |v, cx| {
                     v.state.buffer.mark_saved();
-                    v.path = Some(target.clone());
+                    v.on_saved(target.clone(), cx);
                     cx.notify();
                 });
                 wb.area.model.set_path(id, target.clone());

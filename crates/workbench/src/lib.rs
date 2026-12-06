@@ -8,6 +8,7 @@ pub mod file_icons;
 pub mod icons;
 pub mod keymap;
 pub mod layout;
+pub mod lsp;
 pub mod panel;
 pub mod reload;
 pub mod resources;

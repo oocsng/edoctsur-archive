@@ -8,7 +8,7 @@ use crate::scale::{UiScale, system_scale, ui_scale};
 use edoctsur_theme::Theme;
 use gpui::{
     App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
-    PathPromptOptions, Render, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+    PathPromptOptions, Render, Stateful, Styled, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -42,6 +42,8 @@ pub struct Workbench {
     pub area: EditorArea,
     last_title: String,
     pub status: Option<StatusInfo>,
+    pub(crate) output_scroll: UniformListScrollHandle,
+    pub(crate) last_output_rev: u64,
     sash: Option<Sash>,
     pub(crate) focus: FocusHandle,
 }
@@ -66,6 +68,12 @@ impl Workbench {
         window.set_rem_size(px(16.0 * ui_scale(cx)));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        if let Some(lsp) = cx.try_global::<crate::lsp::LanguageServersGlobal>() {
+            let lsp = lsp.0.clone();
+            let f = folder.clone();
+            lsp.update(cx, |s, _| s.set_folder(f));
+            cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
+        }
         Self {
             layout: LayoutState::default(),
             explorer: folder.clone().map(|f| ExplorerState::new(f, cx)),
@@ -78,6 +86,8 @@ impl Workbench {
             hover_panel_tab: None,
             hover_activity: None,
             status: None,
+            output_scroll: UniformListScrollHandle::new(),
+            last_output_rev: 0,
             sash: None,
             focus,
         }
@@ -122,6 +132,11 @@ impl Workbench {
                 this.update_in(cx, |wb, _window, cx| {
                     wb.folder = paths.into_iter().next();
                     wb.explorer = wb.folder.clone().map(|f| ExplorerState::new(f, cx));
+                    if let Some(lsp) = cx.try_global::<crate::lsp::LanguageServersGlobal>() {
+                        let lsp = lsp.0.clone();
+                        let f = wb.folder.clone();
+                        lsp.update(cx, |s, _| s.set_folder(f));
+                    }
                     cx.notify();
                 })
                 .ok();
@@ -290,6 +305,20 @@ pub(crate) fn install_icons(cx: &mut App, contribs: &edoctsur_extensions::Contri
     cx.set_global(icons);
 }
 
+pub(crate) fn quit_with_lsp_shutdown(cx: &mut App) {
+    if let Some(lsp) = cx.try_global::<crate::lsp::LanguageServersGlobal>() {
+        let entity = lsp.0.clone();
+        let fut = entity.update(cx, |s, _| s.shutdown());
+        cx.spawn(async move |cx| {
+            fut.await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    } else {
+        cx.quit();
+    }
+}
+
 pub fn run(folder: Option<PathBuf>) {
     // "edoctsur ." should show the folder's name, not "."; Windows' \\?\ prefix is dropped again.
     let folder = folder.map(|p| match p.canonicalize() {
@@ -320,9 +349,17 @@ pub fn run(folder: Option<PathBuf>) {
         let font_settings = crate::settings::load_editor_font();
         cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names(), scale));
         crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings });
+        let lsp_settings = crate::settings::load_user_settings_json();
+        let lsp_folder = folder.clone();
+        let lsp = cx.new(|_| {
+            let mut servers = crate::lsp::LanguageServers::new(lsp_settings);
+            servers.set_folder(lsp_folder);
+            servers
+        });
+        cx.set_global(crate::lsp::LanguageServersGlobal(lsp));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
-                cx.quit();
+                quit_with_lsp_shutdown(cx);
             }
         })
         .detach();

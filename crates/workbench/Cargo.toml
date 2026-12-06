@@ -12,6 +12,9 @@ path = "src/main.rs"
 [dependencies]
 edoctsur-editor = { version = "0.0.0", path = "../editor" }
 edoctsur-extensions = { version = "0.0.0", path = "../extensions" }
+edoctsur-lsp = { version = "0.0.0", path = "../lsp" }
+async-channel = "2"
+lsp-types = "0.97"
 edoctsur-syntax = { version = "0.0.0", path = "../syntax" }
 edoctsur-text = { version = "0.0.0", path = "../text" }
 edoctsur-theme = { path = "../theme" }
@@ -25,6 +28,7 @@ serde_json = "1"
 windows-registry = "0.6.1"
 
 [dev-dependencies]
+edoctsur-lsp = { version = "0.0.0", path = "../lsp" }
 gpui = { workspace = true, features = ["test-support"] }
 futures = "0.3"
 tempfile = "3"

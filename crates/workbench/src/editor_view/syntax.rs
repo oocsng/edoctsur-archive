@@ -43,6 +43,7 @@ impl gpui::Global for SyntaxGlobal {}
 /// What one editor knows about its language: grammar, language configuration and the incremental token cache.
 pub struct ViewLanguage {
     syntax: Option<Arc<Syntax>>,
+    pub id: String,
     pub name: String,
     grammar: Option<Arc<Grammar>>,
     pub config: Option<Arc<LanguageConfig>>,
@@ -61,14 +62,15 @@ impl ViewLanguage {
     pub fn new(syntax: Option<Arc<Syntax>>, state: &mut EditorState, path: Option<&Path>) -> ViewLanguage {
         let cache = TokenCache::new(state.buffer.line_count());
         let Some(s) = syntax.clone() else {
-            return ViewLanguage { syntax, name: "Plain Text".into(), grammar: None, config: None, cache, rev: 0 };
+            return ViewLanguage { syntax, id: "plaintext".into(), name: "Plain Text".into(), grammar: None, config: None, cache, rev: 0 };
         };
         let file = path.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let id = s.languages.detect(&file, &state.buffer.line(0)).to_string();
         let grammar = s.registry.scope_for_language(&id).and_then(|scope| s.registry.grammar(scope));
         let config = s.languages.configuration(&id).and_then(load_config);
         state.set_language(config.clone());
-        ViewLanguage { name: s.languages.display_name(&id).to_string(), syntax, grammar, config, cache, rev: 0 }
+        let name = s.languages.display_name(&id).to_string();
+        ViewLanguage { id, name, syntax, grammar, config, cache, rev: 0 }
     }
 
     /// Switches to another `Syntax` with the same grammars: the cache holds resolved colours, so it starts over.

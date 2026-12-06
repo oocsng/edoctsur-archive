@@ -1,8 +1,11 @@
 use crate::app::{Workbench, at};
 use crate::colors::{color, color_or};
+use crate::editor_view::EditorFont;
 use crate::layout::*;
+use crate::lsp::LanguageServersGlobal;
 use crate::scale::ui_scale;
-use gpui::{Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, prelude::*, px};
+use gpui::{AnyElement, Context, InteractiveElement, IntoElement, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, div, prelude::*, px, uniform_list};
+use std::ops::Range;
 
 const TABS: &[&str] = &["Problems", "Output", "Debug Console", "Terminal", "Ports"];
 const PILL_HEIGHT: f32 = 24.0;
@@ -11,7 +14,7 @@ const PILL_PADDING_X: f32 = 8.0;
 const PILL_RADIUS: f32 = 4.0;
 
 impl Workbench {
-    pub(crate) fn render_panel(&self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_panel(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let active_bg = color(cx, "modernTab.activeBackground");
         let active_fg = color_or(cx, &["modernTab.activeForeground", "panelTitle.activeForeground"]);
@@ -83,6 +86,61 @@ impl Workbench {
                     .pr(px(4. * s))
                     .children(tabs),
             )
+            .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(cx)))
+    }
+
+    fn render_output_tab(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let s = ui_scale(cx);
+        let font = cx.try_global::<EditorFont>().cloned().unwrap_or_default();
+        let (count, rev) = cx
+            .try_global::<LanguageServersGlobal>()
+            .map(|g| {
+                let s = g.0.read(cx);
+                (s.output_lines().len(), s.output_rev())
+            })
+            .unwrap_or((0, 0));
+        if rev != self.last_output_rev && count > 0 {
+            self.output_scroll.scroll_to_item(count - 1, ScrollStrategy::Bottom);
+        }
+        self.last_output_rev = rev;
+        let scroll = self.output_scroll.clone();
+        div()
+            .debug_selector(|| "panel-output".into())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(
+                uniform_list(
+                    "panel-output-rows",
+                    count,
+                    cx.processor(move |_this, range: Range<usize>, _window, cx| {
+                        let Some(g) = cx.try_global::<LanguageServersGlobal>() else {
+                            return Vec::new();
+                        };
+                        let lines = g.0.read(cx).output_lines();
+                        range
+                            .filter_map(|i| {
+                                let (server, text) = lines.get(i)?;
+                                Some(
+                                    div()
+                                        .h(px(font.line_height))
+                                        .px(px(12. * s))
+                                        .flex()
+                                        .items_center()
+                                        .font(font.font.clone())
+                                        .text_size(px(font.size))
+                                        .whitespace_nowrap()
+                                        .child(format!("[{server}] {text}"))
+                                        .into_any_element(),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(&scroll)
+                .size_full(),
+            )
+            .into_any_element()
     }
 }
 

@@ -7,6 +7,7 @@ pub mod text;
 
 use crate::app::{StatusInfo, keystroke_name};
 use crate::keymap::{command_for, editor_command};
+use crate::lsp::{DocId, LanguageServersGlobal};
 use edoctsur_editor::{Command, EditorState, Effect, Selection, col_len, visible_col};
 use edoctsur_text::{Eol, Position, Range};
 use gpui::{
@@ -94,6 +95,8 @@ pub struct EditorView {
     focused: bool,
     font: EditorFont,
     lang: ViewLanguage,
+    lsp_doc: Option<DocId>,
+    lsp_buffer_version: u64,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
 }
@@ -107,6 +110,22 @@ fn trace_latency() -> bool {
 impl EditorView {
     pub fn new(mut state: EditorState, path: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let lang = ViewLanguage::new(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut state, path.as_deref());
+        let lsp_buffer_version = state.buffer.version();
+        let lsp_doc = match (path.as_deref(), cx.try_global::<LanguageServersGlobal>()) {
+            (Some(p), Some(lsp)) => {
+                let lsp = lsp.0.clone();
+                let text = state.buffer.text_in(Range { start: Position { line: 0, column: 0 }, end: Position { line: u32::MAX, column: u32::MAX } });
+                lsp.update(cx, |s, cx| s.open(p, &lang.id, text, cx))
+            }
+            _ => None,
+        };
+        cx.on_release(|v, cx| {
+            if let (Some(doc), Some(lsp)) = (v.lsp_doc.take(), cx.try_global::<LanguageServersGlobal>()) {
+                let lsp = lsp.0.clone();
+                lsp.update(cx, |s, _| s.closed(doc));
+            }
+        })
+        .detach();
         // Wakes the view at each blink phase boundary, only while it has focus (checked in paint through last_input).
         cx.spawn(async move |this, cx| {
             loop {
@@ -146,7 +165,44 @@ impl EditorView {
             slider_hover: false,
             focused: false,
             lang,
+            lsp_doc,
+            lsp_buffer_version,
             input_at: None,
+        }
+    }
+
+    pub fn lsp_doc(&self) -> Option<DocId> {
+        self.lsp_doc
+    }
+
+    pub(crate) fn full_text(&self) -> String {
+        self.state.buffer.text_in(Range { start: Position { line: 0, column: 0 }, end: Position { line: u32::MAX, column: u32::MAX } })
+    }
+
+    pub(crate) fn close_lsp(&mut self, cx: &mut Context<Self>) {
+        if let (Some(doc), Some(lsp)) = (self.lsp_doc.take(), cx.try_global::<LanguageServersGlobal>()) {
+            let lsp = lsp.0.clone();
+            lsp.update(cx, |s, _| s.closed(doc));
+        }
+    }
+
+    pub(crate) fn on_saved(&mut self, new_path: PathBuf, cx: &mut Context<Self>) {
+        if self.path.as_ref() == Some(&new_path) {
+            if let (Some(doc), Some(lsp)) = (self.lsp_doc, cx.try_global::<LanguageServersGlobal>()) {
+                let lsp = lsp.0.clone();
+                lsp.update(cx, |s, _| s.saved(doc));
+            }
+            return;
+        }
+        self.close_lsp(cx);
+        self.path = Some(new_path.clone());
+        self.lang = ViewLanguage::new(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, Some(&new_path));
+        self.lsp_buffer_version = self.state.buffer.version();
+        if let Some(lsp) = cx.try_global::<LanguageServersGlobal>() {
+            let lsp = lsp.0.clone();
+            let text = self.full_text();
+            let lang_id = self.lang.id.clone();
+            self.lsp_doc = lsp.update(cx, |s, cx| s.open(&new_path, &lang_id, text, cx));
         }
     }
 
@@ -191,6 +247,17 @@ impl EditorView {
     /// Something changed the text or the cursors: end any composition, show the cursor, scroll to it.
     pub(crate) fn edited(&mut self, cx: &mut Context<Self>) {
         self.lang.sync_edits(&mut self.state.buffer);
+        let version = self.state.buffer.version();
+        if version != self.lsp_buffer_version {
+            self.lsp_buffer_version = version;
+            if let (Some(doc), Some(lsp)) = (self.lsp_doc, cx.try_global::<LanguageServersGlobal>()) {
+                let lsp = lsp.0.clone();
+                let buf = &self.state.buffer;
+                lsp.update(cx, |s, cx| {
+                    s.changed(doc, || buf.text_in(Range { start: Position { line: 0, column: 0 }, end: Position { line: u32::MAX, column: u32::MAX } }), cx);
+                });
+            }
+        }
         self.marked = None;
         self.reveal = true;
         self.last_input = Instant::now();

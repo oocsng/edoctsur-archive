@@ -103,6 +103,20 @@ pub fn user_settings_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("edoctsur").join("User").join("settings.json"))
 }
 
+/// Parses JSONC settings text into a raw JSON value, or `Value::Null` when broken.
+pub fn parse_settings_json(text: &str) -> Value {
+    jsonc_parser::parse_to_serde_value(text, &Default::default()).unwrap_or(Value::Null)
+}
+
+/// Reads the user's `settings.json` as raw JSON, or `Value::Null` when the file is missing or broken.
+pub fn load_user_settings_json() -> Value {
+    let Some(path) = user_settings_path() else { return Value::Null };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parse_settings_json(&text),
+        Err(_) => Value::Null,
+    }
+}
+
 /// The user's editor font settings; defaults when there is no settings file, or it can't be read or parsed.
 pub fn load_editor_font() -> EditorFontSettings {
     load_settings(parse_editor_font)
@@ -301,5 +315,13 @@ mod tests {
     #[test]
     fn broken_json_for_workbench_settings_is_an_error() {
         assert!(parse_workbench_settings("{ \"workbench.colorTheme\": ").is_err());
+    }
+
+    #[test]
+    fn parse_settings_json_reads_jsonc_and_returns_null_when_broken() {
+        let v = parse_settings_json(r#"{ // comment
+ "rust-analyzer.server.path": "ra.exe", }"#);
+        assert_eq!(v["rust-analyzer.server.path"], "ra.exe");
+        assert_eq!(parse_settings_json("{ broken"), Value::Null);
     }
 }
