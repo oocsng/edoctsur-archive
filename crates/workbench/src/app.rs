@@ -258,3 +258,43 @@ pub fn run(folder: Option<PathBuf>) {
         cx.activate(true);
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use edoctsur_editor::Command;
+    use gpui::TestAppContext;
+
+    /// Opens a.txt as a preview tab and types into it, then runs `then` in the same update:
+    /// gpui draws only between updates, so nothing has rendered (synced the dirty flag) yet.
+    fn typed_then<R>(cx: &mut TestAppContext, then: impl FnOnce(&mut Workbench, &std::path::Path, &mut Window, &mut Context<Workbench>) -> R) -> R {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "two\n").unwrap();
+        let theme = Theme::load(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes/2026-dark.json"))).unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
+        win.update(cx, |wb, window, cx| {
+            wb.open_path(dir.path().join("a.txt"), true, window, cx);
+            let view = wb.area.active_view().unwrap().clone();
+            view.update(cx, |v, _| v.state.exec(Command::Type("x".into())));
+            then(wb, dir.path(), window, cx)
+        })
+        .unwrap()
+    }
+
+    #[gpui::test]
+    fn closing_the_window_asks_before_the_next_frame(cx: &mut TestAppContext) {
+        let closes = typed_then(cx, |wb, _, window, cx| wb.should_close(window, cx));
+        assert!(!closes, "a dirty tab must keep the window open until the user answers");
+    }
+
+    #[gpui::test]
+    fn a_dirty_preview_tab_is_not_replaced_by_the_next_click(cx: &mut TestAppContext) {
+        let titles = typed_then(cx, |wb, dir, window, cx| {
+            wb.open_path(dir.join("b.txt"), true, window, cx);
+            wb.area.model.tabs().iter().map(|t| t.title.clone()).collect::<Vec<_>>()
+        });
+        assert_eq!(titles, ["a.txt", "b.txt"]);
+    }
+}

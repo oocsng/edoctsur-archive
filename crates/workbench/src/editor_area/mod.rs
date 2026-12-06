@@ -39,6 +39,7 @@ impl Workbench {
     /// Opens a file. `preview` is a single click in the Explorer: it replaces the preview tab and keeps focus where it was.
     // shortcut: the file is read on the UI thread; fine up to the 50 MB limit, move to a background task if it stutters.
     pub fn open_path(&mut self, path: PathBuf, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_dirty(cx);
         if self.area.model.tabs().iter().any(|t| t.path.as_ref() == Some(&path)) {
             self.area.model.open(Some(path), preview);
             return self.tabs_changed(!preview, window, cx);
@@ -89,6 +90,7 @@ impl Workbench {
     }
 
     /// Copies each text tab's unsaved state into the model (a dirty preview tab becomes pinned).
+    /// Render calls it, and so does every action that reads the flag, because input can arrive before the next frame.
     pub(crate) fn sync_dirty(&mut self, cx: &Context<Self>) {
         for (id, c) in &self.area.content {
             if let TabContent::Text(v) = c {
@@ -108,6 +110,7 @@ impl Workbench {
     // ---- closing ---------------------------------------------------------------------------
 
     pub fn close_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_dirty(cx);
         if self.area.model.request_close(id) == CloseDecision::Closed {
             return self.tabs_changed(true, window, cx);
         }
@@ -125,6 +128,7 @@ impl Workbench {
 
     /// The window's close button. False keeps the window open while the user is asked about unsaved tabs.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.sync_dirty(cx);
         if self.area.exit_confirmed || self.area.model.dirty_tabs().is_empty() {
             return true;
         }
@@ -133,6 +137,7 @@ impl Workbench {
     }
 
     pub fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_dirty(cx);
         if self.area.model.dirty_tabs().is_empty() {
             cx.quit();
         } else {

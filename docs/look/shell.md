@@ -11,7 +11,7 @@ Reference: the installed VS Code 1.143.1 (same version as the pinned Code-OSS), 
 
 ## Measurements
 
-Method (`PowerShell`, scratch script outside the repo): start the process, poll the window every 10 ms. "Window" = main window handle exists. "First content" = the window shows at least 6 distinct colours on a 24x14 sample grid. "Status bar painted" = the pixel in the middle of the status bar equals the 2026 Dark status bar colour (`#191a1b`). The last one is the closest thing to "the workbench is on screen". Each run is a cold start of a new process; 3 runs each. RAM: working set and private bytes summed over the process tree 8 s after opening 5 files (`.gitignore`, `Cargo.lock`, `Cargo.toml`, `LICENSE`, `README.md`) by double click (edoctsur) or CLI (VS Code).
+Method (`PowerShell`, scratch script outside the repo): start the process, poll the window every 10 ms. "Window" = main window handle exists. "First content" = the window shows at least 6 distinct colours on a 24x14 sample grid. "Status bar painted" = the pixel in the middle of the status bar equals the 2026 Dark status bar colour (`#191a1b`). The last one is the closest thing to "the workbench is on screen". Each run is a cold start of a new process; 3 runs each. RAM: working set and private bytes summed over the process tree 8 s after opening 5 files: `.gitignore`, `Cargo.lock`, `Cargo.toml`, `LICENSE`, `README.md` by double click in edoctsur; `README.md`, `Cargo.toml`, `LICENSE`, `.gitignore`, `rust-toolchain.toml` through the CLI in VS Code (small text files either way).
 
 | | edoctsur | VS Code 1.143.1 |
 |---|---|---|
@@ -33,7 +33,7 @@ Reading against the spec ("Startup to an editable file: well under VS Code's. Id
 |---|---|
 | ![edoctsur](shell-edoctsur.png) | ![VS Code](shell-vscode.png) |
 
-The VS Code tab order differs only because its files were opened through the CLI.
+The tab order and one file (`Cargo.lock` against `rust-toolchain.toml`) differ because VS Code's files were opened through the CLI.
 
 ## Visible differences
 
@@ -62,5 +62,5 @@ All of these are known and belong to the next plan (Look) or later, except 1 and
 These are not claimed as passed.
 
 1. **Telex typing in the editor.** Run `target\release\edoctsur.exe .`, double-click `README.md`, switch the keyboard to Vietnamese Telex, type `tieesng Vieejt`. Expect "tiếng Việt" with the word being composed underlined until you press space, Backspace after "ế" to remove the whole composed character, and Ctrl+Z to undo a whole word at once. I could not drive a real IME from a script, so none of this has been seen working.
-2. **Task Manager RAM.** Open Task Manager, Details tab. Start edoctsur on this folder, open the 5 files above, wait 10 s, read "Memory (active private working set)" for `edoctsur.exe`. Do the same for VS Code (sum all `Code.exe` rows, or use the Processes tab group total). My scripted numbers above use working set and private bytes, which are not the same counters.
+2. **Task Manager RAM.** Open Task Manager, Details tab. Start edoctsur on this folder, open 5 small files, wait 10 s, read "Memory (active private working set)" for `edoctsur.exe`. Do the same for VS Code (sum all `Code.exe` rows, or use the Processes tab group total). My scripted numbers above use working set and private bytes, which are not the same counters.
 3. **Look sign-off.** Say whether the eight differences above are acceptable for the shell, or which ones to fix before Look.
