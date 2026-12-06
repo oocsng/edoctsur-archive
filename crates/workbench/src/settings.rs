@@ -70,6 +70,30 @@ pub fn format_settings_from_json(json: &Value) -> FormatSettings {
     s
 }
 
+/// Hover keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoverSettings {
+    /// `editor.hover.delay` in milliseconds (default: 300).
+    pub delay_ms: u64,
+}
+
+impl gpui::Global for HoverSettings {}
+
+impl Default for HoverSettings {
+    fn default() -> Self {
+        Self { delay_ms: 300 }
+    }
+}
+
+/// Reads hover keys from an already-parsed settings JSON value.
+pub fn hover_settings_from_json(json: &Value) -> HoverSettings {
+    let mut s = HoverSettings::default();
+    if let Some(ms) = json.get("editor.hover.delay").and_then(Value::as_u64) {
+        s.delay_ms = ms;
+    }
+    s
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;

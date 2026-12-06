@@ -4,8 +4,10 @@ use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, scrollbar_slider_radius, scrollbar_width};
 use crate::colors::{ThemeGlobal, color, hsla};
-use crate::lsp::LanguageServersGlobal;
+use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
+use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::scale::ui_scale;
+use crate::settings::HoverSettings;
 use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, indent_guides, matching_bracket, word_at};
 use lsp_types::{Diagnostic, DiagnosticSeverity, DiagnosticTag};
 use edoctsur_syntax::{FontStyle, TokenStyle};
@@ -390,7 +392,11 @@ impl EditorView {
             let me = me.clone();
             move |ev: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left && b.contains(&ev.position) {
-                    me.update(cx, |v, cx| v.mouse_down(ev, window, cx));
+                    me.update(cx, |v, cx| {
+                        if !v.hover.contains_point(ev.position) {
+                            v.mouse_down(ev, window, cx);
+                        }
+                    });
                 }
             }
         });
@@ -418,12 +424,17 @@ impl EditorView {
             if phase == DispatchPhase::Bubble && b.contains(&ev.position) {
                 let d = ev.delta.pixel_delta(px(line_h));
                 // wheel up is positive; the system's lines-per-notch setting (3 by default) is already in the delta
-                me.update(cx, |v, cx| v.scroll_by(-f32::from(d.x), -f32::from(d.y), cx));
+                me.update(cx, |v, cx| {
+                    if !v.hover.contains_point(ev.position) {
+                        v.scroll_by(-f32::from(d.x), -f32::from(d.y), cx);
+                    }
+                });
             }
         });
     }
 
     fn mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.hover.hide(cx);
         window.focus(&self.focus, cx);
         let b = self.bounds;
         if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - scrollbar_width(ui_scale(cx)) {
@@ -503,8 +514,188 @@ impl EditorView {
                     self.slider_hover = over;
                     cx.notify();
                 }
+                self.update_hover_on_move(ev.position, window, cx);
             }
         }
+    }
+
+    fn hover_anchor_at(&self, p: gpui::Point<gpui::Pixels>, window: &Window, scale: f32) -> Option<HoverAnchor> {
+        let b = self.bounds;
+        let scrollbar_w = scrollbar_width(scale);
+        let rel_x = f32::from(p.x - b.origin.x);
+        let rel_y = f32::from(p.y - b.origin.y);
+        if rel_x < self.gutter
+            || rel_x >= f32::from(b.size.width) - scrollbar_w
+            || rel_y < 0.0
+            || rel_y >= f32::from(b.size.height)
+        {
+            return None;
+        }
+        let line_h = self.font.line_height;
+        let y_doc = rel_y + self.scroll_y;
+        if y_doc < 0.0 {
+            return None;
+        }
+        let line = (y_doc / line_h).floor() as u32;
+        if line >= self.state.buffer.line_count() {
+            return None;
+        }
+        let text = self.state.buffer.line(line);
+        if text.is_empty() {
+            return None;
+        }
+        let x_line = rel_x - self.gutter + self.scroll_x;
+        if x_line < 0.0 {
+            return None;
+        }
+        let d = Display::new(&text, self.state.options.tab_size);
+        let shaped = shape(window, &self.font, &d.text, gpui::transparent_black());
+        if x_line > f32::from(shaped.width) {
+            return None;
+        }
+        let disp_idx = shaped
+            .index_for_x(px(x_line))
+            .unwrap_or_else(|| shaped.closest_index_for_x(px(x_line)));
+        let orig = d.to_orig(disp_idx);
+        let line_cols = col_len(&text);
+        let col = col_len(&text[..orig]).min(line_cols);
+        let (col_start, col_end) = word_at(&text, col, &self.state.options.word_separators)
+            .filter(|(a, z)| a < z)
+            .unwrap_or((col, (col + 1).min(line_cols)));
+        let word_x = f32::from(shaped.x_for_index(d.to_display(col_to_byte(&text, col_start))));
+        Some(HoverAnchor {
+            position: Position { line, column: col },
+            col_start,
+            col_end,
+            left: self.gutter + word_x - self.scroll_x,
+            top: line as f32 * line_h - self.scroll_y,
+            line_height: line_h,
+        })
+    }
+
+    fn update_hover_on_move(&mut self, pos: gpui::Point<gpui::Pixels>, window: &Window, cx: &mut Context<Self>) {
+        if self.hover.contains_point(pos) {
+            return;
+        }
+        let scale = ui_scale(cx);
+        let Some(anchor) = self.hover_anchor_at(pos, window, scale) else {
+            self.hover.hide(cx);
+            return;
+        };
+        if self.hover.matches_active(&anchor) || self.hover.matches_pending(&anchor) {
+            return;
+        }
+        self.schedule_hover(anchor, cx);
+    }
+
+    fn schedule_hover(&mut self, anchor: HoverAnchor, cx: &mut Context<Self>) {
+        let generation = self.hover.start_pending(anchor.clone(), cx);
+        let delay = std::time::Duration::from_millis(
+            cx.try_global::<HoverSettings>().copied().unwrap_or_default().delay_ms,
+        );
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let req = match this.update(cx, |v, cx| v.begin_hover_after_delay(generation, &anchor, cx)) {
+                Ok(Some(r)) => r,
+                _ => return,
+            };
+            let reply = req.pending.await;
+            let _ = this.update(cx, |v, cx| {
+                v.finish_hover_reply(generation, &anchor, req.doc, req.lsp_version, req.buf_version, reply, cx);
+            });
+        });
+        self.hover.set_task(task);
+    }
+
+    fn diagnostics_at_pos(&self, pos: Position, cx: &App) -> Vec<HoverDiagnostic> {
+        let Some(path) = self.path.as_deref() else {
+            return Vec::new();
+        };
+        let Some(lsp) = cx.try_global::<LanguageServersGlobal>() else {
+            return Vec::new();
+        };
+        lsp.0
+            .read(cx)
+            .diagnostics()
+            .at(path, pos)
+            .into_iter()
+            .map(HoverDiagnostic::from_lsp)
+            .collect()
+    }
+
+    fn begin_hover_after_delay(
+        &mut self,
+        generation: u64,
+        anchor: &HoverAnchor,
+        cx: &mut Context<Self>,
+    ) -> Option<InFlightHover> {
+        if self.hover.generation() != generation {
+            return None;
+        }
+        let diagnostics = self.diagnostics_at_pos(anchor.position, cx);
+        if !diagnostics.is_empty() {
+            self.hover.show(anchor.clone(), diagnostics, Vec::new(), cx);
+        }
+        let (doc, path, lsp) = (
+            self.lsp_doc?,
+            self.path.as_deref()?,
+            cx.try_global::<LanguageServersGlobal>()?.0.clone(),
+        );
+        lsp.update(cx, |s, _| s.flush(doc));
+        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+        if !hover_supported(&caps) {
+            return None;
+        }
+        let params = lsp_types::HoverParams {
+            text_document_position_params: lsp_types::TextDocumentPositionParams {
+                text_document: lsp_types::TextDocumentIdentifier {
+                    uri: edoctsur_lsp::uri::path_to_uri(path),
+                },
+                position: lsp_types::Position {
+                    line: anchor.position.line,
+                    character: anchor.position.column,
+                },
+            },
+            work_done_progress_params: Default::default(),
+        };
+        let pending = client.request::<lsp_types::request::HoverRequest>(params);
+        Some(InFlightHover {
+            doc,
+            lsp_version,
+            buf_version: self.state.buffer.version(),
+            pending,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_hover_reply(
+        &mut self,
+        generation: u64,
+        anchor: &HoverAnchor,
+        doc: DocId,
+        lsp_version: i32,
+        buf_version: u64,
+        reply: Result<Option<lsp_types::Hover>, edoctsur_lsp::client::RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hover.generation() != generation || self.state.buffer.version() != buf_version {
+            return;
+        }
+        let current_lsp_version = cx
+            .try_global::<LanguageServersGlobal>()
+            .and_then(|g| g.0.read(cx).server_for(doc).map(|(_, _, v)| v));
+        if current_lsp_version != Some(lsp_version) {
+            return;
+        }
+        let Ok(Some(hover)) = reply else {
+            return;
+        };
+        let contents = extract_hover_contents(&hover);
+        if contents.is_empty() {
+            return;
+        }
+        let diagnostics = self.diagnostics_at_pos(anchor.position, cx);
+        self.hover.show(anchor.clone(), diagnostics, contents, cx);
     }
 
     #[cfg(test)]
@@ -544,6 +735,13 @@ impl EditorView {
         let runs = line_runs(&text, &display, self.lang.tokens(line), default_style, &br, &mk);
         apply_diagnostics(&self.font, &runs, &text, &display, (line, n), &diags, &palette)
     }
+}
+
+struct InFlightHover {
+    doc: DocId,
+    lsp_version: i32,
+    buf_version: u64,
+    pending: edoctsur_lsp::client::Pending<Option<lsp_types::Hover>>,
 }
 
 pub(crate) fn clamp_diagnostic_range_on_line(

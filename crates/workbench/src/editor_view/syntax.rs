@@ -33,6 +33,66 @@ impl Syntax {
     pub fn with_theme(&self, theme: &Theme) -> Syntax {
         Syntax { registry: self.registry.clone(), languages: self.languages.clone(), theme: TokenTheme::new(theme) }
     }
+
+    /// Tokenizes a fenced code snippet using the grammar for `lang` (language id or file extension).
+    /// Returns per-line `(byte_len, TokenStyle)` runs, or `None` when no grammar matches `lang`.
+    pub fn tokenize_code(&self, lang: &str, code: &str) -> Option<Vec<Vec<(usize, TokenStyle)>>> {
+        let token = lang
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if token.is_empty() {
+            return None;
+        }
+        let scope = self.registry.scope_for_language(&token).or_else(|| {
+            let detected = self.languages.detect(&format!("x.{token}"), "");
+            self.registry.scope_for_language(detected)
+        })?;
+        let grammar = self.registry.grammar(scope)?;
+        let default_style = self.theme.style(&[]);
+        let mut state = grammar.initial_state();
+        let mut out = Vec::new();
+        for raw in code.split('\n') {
+            let line = raw.strip_suffix('\r').unwrap_or(raw);
+            if line.is_empty() {
+                out.push(Vec::new());
+                continue;
+            }
+            if line.len() > edoctsur_syntax::MAX_TOKENIZATION_LINE_LENGTH as usize {
+                out.push(vec![(line.len(), default_style)]);
+                continue;
+            }
+            let lt = grammar.tokenize_line(&self.registry, line, &state);
+            state = lt.end_state;
+            let mut runs: Vec<(usize, TokenStyle)> = Vec::with_capacity(lt.tokens.len().max(1));
+            let mut prev = 0usize;
+            for (idx, tok) in lt.tokens.iter().enumerate() {
+                let start = tok.start.min(line.len()).max(prev);
+                let end = lt.tokens.get(idx + 1).map_or(line.len(), |n| n.start.min(line.len()));
+                if start > prev {
+                    runs.push((start - prev, default_style));
+                }
+                if end > start {
+                    let style = self.theme.style(&tok.scopes);
+                    if let Some(last) = runs.last_mut()
+                        && last.1 == style
+                    {
+                        last.0 += end - start;
+                    } else {
+                        runs.push((end - start, style));
+                    }
+                    prev = end;
+                }
+            }
+            if prev < line.len() {
+                runs.push((line.len() - prev, default_style));
+            }
+            out.push(runs);
+        }
+        Some(out)
+    }
 }
 
 #[derive(Clone)]

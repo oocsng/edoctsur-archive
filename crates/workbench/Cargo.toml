@@ -22,6 +22,7 @@ gpui.workspace = true
 gpui_platform.workspace = true
 icu_collator = "2"
 jsonc-parser = { version = "0.34", features = ["serde"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]

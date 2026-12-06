@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use lsp_types::{
     ApplyWorkspaceEditParams, ClientCapabilities, DiagnosticTag,
-    DynamicRegistrationClientCapabilities, PublishDiagnosticsClientCapabilities, TagSupport,
-    TextDocumentClientCapabilities, WindowClientCapabilities, WorkspaceClientCapabilities,
-    WorkspaceEditClientCapabilities,
+    DynamicRegistrationClientCapabilities, HoverClientCapabilities, MarkupKind,
+    PublishDiagnosticsClientCapabilities, TagSupport, TextDocumentClientCapabilities,
+    WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -313,6 +313,10 @@ pub fn capabilities() -> ClientCapabilities {
                     value_set: vec![DiagnosticTag::UNNECESSARY, DiagnosticTag::DEPRECATED],
                 }),
                 ..Default::default()
+            }),
+            hover: Some(HoverClientCapabilities {
+                dynamic_registration: Some(false),
+                content_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
             }),
             formatting: Some(DynamicRegistrationClientCapabilities {
                 dynamic_registration: Some(false),

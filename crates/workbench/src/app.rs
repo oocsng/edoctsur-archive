@@ -361,6 +361,7 @@ pub fn run(folder: Option<PathBuf>) {
         crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings });
         let lsp_settings = crate::settings::load_user_settings_json();
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
+        cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));
         let lsp_folder = folder.clone();
         let lsp = cx.new(|_| {
             let mut servers = crate::lsp::LanguageServers::new(lsp_settings);

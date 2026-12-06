@@ -6,6 +6,7 @@ mod syntax;
 pub mod text;
 
 use crate::app::{StatusInfo, keystroke_name};
+use crate::hover::HoverState;
 use crate::keymap::{command_for, editor_command};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use edoctsur_editor::{Command, EditorState, Effect, Selection, col_len, visible_col};
@@ -97,6 +98,7 @@ pub struct EditorView {
     lang: ViewLanguage,
     lsp_doc: Option<DocId>,
     lsp_buffer_version: u64,
+    hover: HoverState,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
 }
@@ -171,12 +173,33 @@ impl EditorView {
             lang,
             lsp_doc,
             lsp_buffer_version,
+            hover: HoverState::default(),
             input_at: None,
         }
     }
 
     pub fn lsp_doc(&self) -> Option<DocId> {
         self.lsp_doc
+    }
+
+    #[cfg(test)]
+    pub(crate) fn editor_bounds(&self) -> Bounds<Pixels> {
+        self.bounds
+    }
+
+    #[cfg(test)]
+    pub(crate) fn editor_gutter(&self) -> f32 {
+        self.gutter
+    }
+
+    #[cfg(test)]
+    pub(crate) fn font_line_height(&self) -> f32 {
+        self.font.line_height
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hover_diagnostic_messages(&self) -> Vec<String> {
+        self.hover.diagnostic_messages()
     }
 
     pub(crate) fn full_text(&self) -> String {
@@ -271,6 +294,7 @@ impl EditorView {
                 });
             }
         }
+        self.hover.hide(cx);
         self.marked = None;
         self.reveal = true;
         self.last_input = Instant::now();
@@ -288,6 +312,12 @@ impl EditorView {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if ev.keystroke.key == "escape" && self.hover.is_visible() {
+            self.hover.hide(cx);
+            cx.stop_propagation();
+            return;
+        }
+        self.hover.hide(cx);
         let Some(id) = command_for(&keystroke_name(&ev.keystroke)) else { return };
         let started = trace_latency().then(Instant::now);
         if id == "editor.action.clipboardPasteAction" {
@@ -339,6 +369,7 @@ impl EditorView {
     }
 
     pub(crate) fn scroll_by(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        self.hover.hide(cx);
         self.scroll_y = (self.scroll_y + dy).clamp(0.0, self.max_scroll());
         self.scroll_x = (self.scroll_x + dx).max(0.0);
         cx.notify();
@@ -382,6 +413,7 @@ impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.focused = self.focus.is_focused(window);
         let me = cx.entity();
+        let hover = self.hover.render(self.bounds, &self.font, cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -390,6 +422,7 @@ impl Render for EditorView {
             .overflow_hidden()
             .on_key_down(cx.listener(Self::on_key_down))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
+            .children(hover)
     }
 }
 
