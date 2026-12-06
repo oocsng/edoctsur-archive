@@ -195,6 +195,11 @@ impl Workbench {
                     self.close_tab(a, window, cx);
                 }
             }
+            "editor.action.formatDocument" => {
+                if let Some(view) = self.area.active_view().cloned() {
+                    crate::lsp::apply::format_document(view, cx).detach();
+                }
+            }
             _ => return false,
         }
         true
@@ -246,6 +251,17 @@ async fn save_tab(this: &WeakEntity<Workbench>, id: u64, as_new: bool, cx: &mut 
             }
         }
     };
+    let format_settings = cx
+        .update(|_, cx| cx.try_global::<crate::settings::FormatSettings>().copied().unwrap_or_default())
+        .unwrap_or_default();
+    if format_settings.format_on_save {
+        let timeout = std::time::Duration::from_millis(format_settings.participants_timeout_ms);
+        if let Ok(task) = cx.update(|_, cx| {
+            crate::lsp::apply::format_document_with_timeout(view.clone(), Some(timeout), cx)
+        }) {
+            task.await;
+        }
+    }
     let saved = this.update_in(cx, |wb, window, cx| {
         let bytes = view.read(cx).state.buffer.to_bytes();
         match save_atomic(&target, &bytes) {

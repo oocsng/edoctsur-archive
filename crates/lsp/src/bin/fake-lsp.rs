@@ -41,7 +41,9 @@ fn main() -> anyhow::Result<()> {
                     Ok(Some(msg)) => {
                         log_msg(&mut log, &msg);
                         if msg.get("method").and_then(|v| v.as_str()) == Some(method) {
-                            last_id = msg.get("id").cloned();
+                            if let Some(id) = msg.get("id") {
+                                last_id = Some(id.clone());
+                            }
                             break;
                         }
                     }
@@ -54,6 +56,17 @@ fn main() -> anyhow::Result<()> {
                     "jsonrpc": "2.0",
                     "id": id,
                     "result": result,
+                });
+                if write_message(&mut writer, &resp).is_err() {
+                    return Ok(());
+                }
+            }
+        } else if let Some(err) = step.get("reply_error") {
+            if let Some(id) = last_id.take() {
+                let resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": err,
                 });
                 if write_message(&mut writer, &resp).is_err() {
                     return Ok(());

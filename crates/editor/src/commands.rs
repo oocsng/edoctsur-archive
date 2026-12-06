@@ -151,6 +151,26 @@ impl EditorState {
         self.run_edits(vec![Spec::new(range, text)], merge);
     }
 
+    /// Applies pre-validated non-overlapping edits (for example from an LSP server) as one undo step.
+    pub fn apply_edits(&mut self, edits: &[Edit], merge: bool) {
+        if edits.is_empty() {
+            return;
+        }
+        self.typing = false;
+        self.composing = false;
+        self.auto_closed.clear();
+        self.find_whole_word = None;
+        self.last_match = None;
+        let before = (self.sels.clone(), self.primary);
+        let version = self.buffer.version();
+        let new_ranges = self.buffer.apply(edits, merge);
+        let moved = |p: Position| map_through_edits(p, edits, &new_ranges);
+        let items = self.sels.iter().map(|s| (Selection { anchor: moved(s.anchor), head: moved(s.head) }, None)).collect();
+        let primary = self.primary;
+        self.install(items, primary);
+        self.remember(before, version, merge);
+    }
+
     // ---- selection bookkeeping -------------------------------------------------------------
 
     /// Clamps, sorts and merges. `items` are (selection, sticky column); `primary` indexes into them.
@@ -1418,5 +1438,24 @@ impl EditorState {
             Some((sels, primary)) => self.install_plain(sels, primary),
             None => self.install_plain(ranges.into_iter().map(|r| Selection::caret(r.end)).collect(), 0),
         }
+    }
+}
+
+/// Where `p` (in the text before `edits`) ends up after them; `new_ranges` is what `Buffer::apply` returned.
+/// A position inside a replaced range moves to the end of the new text.
+fn map_through_edits(p: Position, edits: &[Edit], new_ranges: &[Range]) -> Position {
+    let mut last: Option<(Position, Position)> = None; // (old end, new end) of the last edit ending at or before p
+    for (e, n) in edits.iter().zip(new_ranges) {
+        if e.range.start < p && p < e.range.end {
+            return n.end;
+        }
+        if e.range.end <= p && last.is_none_or(|(old_end, _)| e.range.end >= old_end) {
+            last = Some((e.range.end, n.end));
+        }
+    }
+    match last {
+        None => p,
+        Some((old_end, new_end)) if p.line == old_end.line => Position { line: new_end.line, column: new_end.column + (p.column - old_end.column) },
+        Some((old_end, new_end)) => Position { line: p.line + new_end.line - old_end.line, column: p.column },
     }
 }

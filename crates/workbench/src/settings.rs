@@ -38,6 +38,44 @@ impl Default for WorkbenchSettings {
     }
 }
 
+/// Save and formatting keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatSettings {
+    /// `editor.formatOnSave` (default: false).
+    pub format_on_save: bool,
+    /// `files.participants.timeout` in milliseconds (default: 60000).
+    pub participants_timeout_ms: u64,
+}
+
+impl gpui::Global for FormatSettings {}
+
+impl Default for FormatSettings {
+    fn default() -> Self {
+        Self {
+            format_on_save: false,
+            participants_timeout_ms: 60_000,
+        }
+    }
+}
+
+/// Reads formatting/save keys from an already-parsed settings JSON value.
+pub fn format_settings_from_json(json: &Value) -> FormatSettings {
+    let mut s = FormatSettings::default();
+    if let Some(b) = json.get("editor.formatOnSave").and_then(Value::as_bool) {
+        s.format_on_save = b;
+    }
+    if let Some(ms) = json.get("files.participants.timeout").and_then(Value::as_u64) {
+        s.participants_timeout_ms = ms;
+    }
+    s
+}
+
+/// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
+pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
+    let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
+    Ok(format_settings_from_json(&json))
+}
+
 /// The user's workbench settings; defaults when there is no settings file, or it can't be read or parsed.
 pub fn load_workbench_settings() -> WorkbenchSettings {
     load_settings(parse_workbench_settings)
@@ -323,5 +361,23 @@ mod tests {
  "rust-analyzer.server.path": "ra.exe", }"#);
         assert_eq!(v["rust-analyzer.server.path"], "ra.exe");
         assert_eq!(parse_settings_json("{ broken"), Value::Null);
+    }
+
+    #[test]
+    fn format_settings_default_and_parse() {
+        let def = parse_format_settings("{}").unwrap();
+        assert_eq!(def, FormatSettings { format_on_save: false, participants_timeout_ms: 60_000 });
+
+        let custom = parse_format_settings(
+            r#"{ "editor.formatOnSave": true, "files.participants.timeout": 200 }"#,
+        )
+        .unwrap();
+        assert_eq!(custom, FormatSettings { format_on_save: true, participants_timeout_ms: 200 });
+
+        let wrong = parse_format_settings(
+            r#"{ "editor.formatOnSave": "yes", "files.participants.timeout": -5 }"#,
+        )
+        .unwrap();
+        assert_eq!(wrong, FormatSettings::default());
     }
 }

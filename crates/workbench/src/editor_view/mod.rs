@@ -238,6 +238,15 @@ impl EditorView {
         ((f32::from(self.bounds.size.height) / self.font.line_height) as u32).max(1)
     }
 
+    /// Applies validated server edits as one undo step and syncs syntax + LSP state.
+    pub fn apply_server_edits(&mut self, edits: &[edoctsur_text::Edit], merge: bool, cx: &mut Context<Self>) {
+        if edits.is_empty() {
+            return;
+        }
+        self.state.apply_edits(edits, merge);
+        self.edited(cx);
+    }
+
     /// Runs a command; copy and cut hand their text to the clipboard.
     pub(crate) fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
         if let Effect::Clipboard { text, per_cursor, whole_line } = self.state.exec_with(cmd, &self.lang.kinds()) {
@@ -283,6 +292,8 @@ impl EditorView {
         let started = trace_latency().then(Instant::now);
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);
+        } else if id == "editor.action.formatDocument" {
+            crate::lsp::apply::format_document(cx.entity(), cx).detach();
         } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
             return; // nothing to remove: Escape belongs to whoever else wants it
         } else if let Some(cmd) = editor_command(id, self.page()) {

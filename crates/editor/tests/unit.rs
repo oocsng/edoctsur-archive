@@ -148,3 +148,14 @@ fn replace_edits_the_range_and_merges_undo() {
     st.exec(Command::Undo);
     assert_eq!(text(&st), "hello");
 }
+
+#[test]
+fn server_edits_move_cursors_with_the_text() {
+    use edoctsur_text::Edit;
+    // Format-like edits: indent line 1, add a line above line 2, and replace the word the third cursor is in.
+    let mut st = state("fn f() {\nlet x = 1;\nfoo(x)\n}", &[caret(1, 4), caret(2, 6), caret(2, 1)]);
+    let e = |a: Position, b: Position, t: &str| Edit { range: Range { start: a, end: b }, text: t.into() };
+    st.apply_edits(&[e(p(1, 0), p(1, 0), "    "), e(p(2, 0), p(2, 0), "\n"), e(p(2, 0), p(2, 3), "bar_baz")], false);
+    assert_eq!(text(&st), "fn f() {\n    let x = 1;\n\nbar_baz(x)\n}");
+    assert_eq!(st.selections(), &[caret(1, 8), caret(3, 7), caret(3, 10)]);
+}

@@ -56,6 +56,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-c", "editor.action.clipboardCopyAction"),
     ("ctrl-x", "editor.action.clipboardCutAction"),
     ("ctrl-v", "editor.action.clipboardPasteAction"),
+    ("alt-shift-f", "editor.action.formatDocument"),
 ];
 
 /// The editor command behind a command id; `page` is the number of lines a page key moves. Paste is not here: it needs the clipboard.
@@ -116,7 +117,9 @@ mod tests {
     #[test]
     fn every_editor_key_maps_to_a_command() {
         for (k, id) in KEYMAP {
-            let handled_elsewhere = id.starts_with("workbench.") || *id == "editor.action.clipboardPasteAction";
+            let handled_elsewhere = id.starts_with("workbench.")
+                || *id == "editor.action.clipboardPasteAction"
+                || *id == "editor.action.formatDocument";
             assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");
         }
         assert_eq!(editor_command("cursorDownSelect", 10), Some(Command::CursorDown { select: true }));

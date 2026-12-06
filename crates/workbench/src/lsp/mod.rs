@@ -1,3 +1,4 @@
+pub mod apply;
 pub mod diagnostics;
 pub mod output;
 
@@ -26,7 +27,7 @@ use lsp_types::{
     TextDocumentSyncCapability, TextDocumentSyncSaveOptions, Uri, VersionedTextDocumentIdentifier,
     WorkspaceFolder,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use self::output::OutputLog;
 
@@ -101,7 +102,7 @@ pub struct LanguageServers {
     shutting_down: bool,
 }
 
-async fn race<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> Result<A, B> {
+pub(crate) async fn race<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> Result<A, B> {
     let mut a = std::pin::pin!(a);
     let mut b = std::pin::pin!(b);
     std::future::poll_fn(|cx| {
@@ -474,6 +475,45 @@ impl LanguageServers {
         &self.diagnostics
     }
 
+    pub(crate) fn log_output(
+        &mut self,
+        server_id: &str,
+        line: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.output.push(server_id, line);
+        cx.notify();
+    }
+
+    pub(crate) fn server_id_for(&self, doc: DocId) -> Option<&'static str> {
+        let doc_key = self.handles.get(&doc)?;
+        Some(doc_key.0.0)
+    }
+
+    pub(crate) fn version_for_uri(&self, uri: &Uri) -> Option<i32> {
+        let norm = normalize(uri);
+        self.docs
+            .values()
+            .find(|d| d.uri == norm)
+            .map(|d| d.version)
+    }
+
+    fn client_for_key(&self, key: &ServerKey, generation: u64) -> Option<Rc<Client>> {
+        if self.shutting_down {
+            return None;
+        }
+        let entry = self.servers.get(key)?;
+        if entry.generation != generation {
+            return None;
+        }
+        match &entry.status {
+            ServerStatus::Starting { client, .. } | ServerStatus::Ready { client, .. } => {
+                Some(Rc::clone(client))
+            }
+            ServerStatus::Failed => None,
+        }
+    }
+
     fn start_server(
         &mut self,
         spec: &'static ServerSpec,
@@ -558,6 +598,42 @@ impl LanguageServers {
         let pump_key = key.clone();
         let pump_task = cx.spawn(async move |this, cx| {
             while let Ok(msg) = pump_rx.recv().await {
+                if let Incoming::ApplyEdit { id, params } = msg {
+                    // Release the borrow on LanguageServers before apply_workspace_edit opens or edits views.
+                    let client = this
+                        .read_with(cx, |s, _| s.client_for_key(&pump_key, generation))
+                        .ok()
+                        .flatten();
+                    let Some(client) = client else {
+                        break;
+                    };
+                    let outcome = cx.update(|cx| apply::apply_workspace_edit(params.edit, cx));
+                    let resp = match outcome {
+                        Ok(()) => lsp_types::ApplyWorkspaceEditResponse {
+                            applied: true,
+                            failure_reason: None,
+                            failed_change: None,
+                        },
+                        Err(reason) => {
+                            let _ = this.update(cx, |s, cx| {
+                                s.log_output(
+                                    pump_key.0,
+                                    format!("workspace/applyEdit rejected: {reason}"),
+                                    cx,
+                                );
+                            });
+                            lsp_types::ApplyWorkspaceEditResponse {
+                                applied: false,
+                                failure_reason: Some(reason),
+                                failed_change: None,
+                            }
+                        }
+                    };
+                    if let Ok(val) = serde_json::to_value(resp) {
+                        let _ = client.respond(id, Ok(val));
+                    }
+                    continue;
+                }
                 let keep_going = this
                     .update(cx, |s, cx| s.on_incoming(&pump_key, generation, msg, cx))
                     .unwrap_or(false);
@@ -727,17 +803,7 @@ impl LanguageServers {
                 }
                 true
             }
-            Incoming::ApplyEdit { id, .. } => {
-                if let ServerStatus::Starting { client, .. } | ServerStatus::Ready { client, .. } =
-                    &entry.status
-                {
-                    let _ = client.respond(
-                        id,
-                        Ok(json!({ "applied": false, "failureReason": "not implemented" })),
-                    );
-                }
-                true
-            }
+            Incoming::ApplyEdit { .. } => true,
             Incoming::Exited(_code) => {
                 if matches!(entry.status, ServerStatus::Failed) {
                     return false;

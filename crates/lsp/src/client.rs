@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use lsp_types::{
     ApplyWorkspaceEditParams, ClientCapabilities, DiagnosticTag,
-    PublishDiagnosticsClientCapabilities, TagSupport, TextDocumentClientCapabilities,
-    WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
+    DynamicRegistrationClientCapabilities, PublishDiagnosticsClientCapabilities, TagSupport,
+    TextDocumentClientCapabilities, WindowClientCapabilities, WorkspaceClientCapabilities,
+    WorkspaceEditClientCapabilities,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -292,6 +293,7 @@ impl Client {
 pub fn capabilities() -> ClientCapabilities {
     ClientCapabilities {
         workspace: Some(WorkspaceClientCapabilities {
+            apply_edit: Some(true),
             configuration: Some(true),
             workspace_edit: Some(WorkspaceEditClientCapabilities {
                 document_changes: Some(true),
@@ -311,6 +313,9 @@ pub fn capabilities() -> ClientCapabilities {
                     value_set: vec![DiagnosticTag::UNNECESSARY, DiagnosticTag::DEPRECATED],
                 }),
                 ..Default::default()
+            }),
+            formatting: Some(DynamicRegistrationClientCapabilities {
+                dynamic_registration: Some(false),
             }),
             ..Default::default()
         }),
