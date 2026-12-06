@@ -4,7 +4,7 @@ use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, scrollbar_slider_radius, scrollbar_width};
 use crate::code_actions::BulbKind;
-use crate::colors::{ThemeGlobal, color, color_or, hsla};
+use crate::colors::{ThemeGlobal, color, color_or, hsla, rgba_or};
 use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::references::{GotoKind, Request, found};
@@ -313,7 +313,8 @@ impl EditorView {
         let text_x = origin.x + px(gutter - self.scroll_x);
         let y_of = |line: u32| origin.y + px(line as f32 * line_h - self.scroll_y);
         let blink_on = (self.last_input.elapsed().as_millis() as u64 / BLINK_MS).is_multiple_of(2);
-        let (hl_bg, hl_border) = (color(cx, "editor.lineHighlightBackground"), color(cx, "editor.lineHighlightBorder"));
+        // Code-OSS gives lineHighlightBackground no default: themes like Dark+ leave it unset and draw only the border.
+        let (hl_bg, hl_border) = (rgba_or(cx, &["editor.lineHighlightBackground"]).map_or(gpui::transparent_black(), hsla), color(cx, "editor.lineHighlightBorder"));
         let sel_bg = color(cx, if focused { "editor.selectionBackground" } else { "editor.inactiveSelectionBackground" });
         let cursor = color(cx, "editorCursor.foreground");
         let (guide, guide_active, ws) = (color(cx, "editorIndentGuide.background1"), color(cx, "editorIndentGuide.activeBackground1"), color(cx, "editorWhitespace.foreground"));
