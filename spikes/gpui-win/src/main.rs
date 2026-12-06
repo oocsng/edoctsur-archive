@@ -3,7 +3,7 @@ mod scroll;
 mod text_line;
 
 use gpui::{
-    App, Application, Bounds, Context, Entity, Focusable, IntoElement, Render, ScrollStrategy, SharedString, TitlebarOptions,
+    App, Bounds, Context, Entity, Focusable, IntoElement, Render, ScrollStrategy, SharedString, TitlebarOptions,
     UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size, uniform_list,
 };
 use input::LineInput;
@@ -90,7 +90,7 @@ impl Render for Viewer {
                         })
                         .collect::<Vec<_>>()
                 })
-                .track_scroll(self.scroll.clone())
+                .track_scroll(&self.scroll)
                 .flex_1(),
             )
     }
@@ -99,7 +99,7 @@ impl Render for Viewer {
 fn main() {
     let main_start = Instant::now();
     let autoscroll = std::env::args().any(|a| a == "--autoscroll");
-    let app = Application::new();
+    let app = gpui_platform::application();
     println!("startup: Application::new returned at {:.1} ms", main_start.elapsed().as_secs_f64() * 1000.0);
     app.run(move |cx: &mut App| {
         println!("startup: run callback at {:.1} ms", main_start.elapsed().as_secs_f64() * 1000.0);
@@ -117,10 +117,10 @@ fn main() {
                 titlebar: Some(TitlebarOptions { title: Some("edoctsur spike".into()), ..Default::default() }),
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 println!("startup: window created at {:.1} ms", main_start.elapsed().as_secs_f64() * 1000.0);
                 let input = cx.new(LineInput::new);
-                window.focus(&input.focus_handle(cx));
+                window.focus(&input.focus_handle(cx), cx);
                 cx.new(|_cx| Viewer {
                     scroll: UniformListScrollHandle::new(),
                     font,
@@ -135,7 +135,7 @@ fn main() {
                 })
             },
         )
-        .unwrap();
+        .detach();
         cx.activate(true);
     });
 }

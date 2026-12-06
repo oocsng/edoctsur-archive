@@ -6,4 +6,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-gpui = "=0.2.2"
+gpui.workspace = true
+gpui_platform.workspace = true

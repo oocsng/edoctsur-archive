@@ -109,7 +109,7 @@ fn paint_line(me: &Entity<LineInput>, focus: &FocusHandle, area: Bounds<Pixels>,
         (input.shape(window), input.line.selection.end)
     };
     let height = window.line_height();
-    let _ = shaped.paint(area.origin, height, window, cx);
+    let _ = shaped.paint(area.origin, height, gpui::TextAlign::Left, None, window, cx);
     if focus.is_focused(window) {
         let caret_at = point(area.left() + shaped.x_for_index(caret), area.top());
         window.paint_quad(fill(Bounds::new(caret_at, size(px(1.5), height)), rgb(0xaeafad)));
