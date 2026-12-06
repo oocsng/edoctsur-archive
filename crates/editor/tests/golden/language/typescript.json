@@ -1,0 +1,1367 @@
+{
+  "language": "typescript",
+  "config": "typescript-basics/language-configuration.json",
+  "cases": [
+    {
+      "name": "ac_paren_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()"
+    },
+    {
+      "name": "ac_paren_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "() x"
+    },
+    {
+      "name": "ac_paren_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(foo"
+    },
+    {
+      "name": "ac_paren_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "();"
+    },
+    {
+      "name": "ac_paren_before_comma",
+      "text": ",",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(),"
+    },
+    {
+      "name": "ac_paren_before_dot",
+      "text": ".",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()."
+    },
+    {
+      "name": "ac_paren_before_colon",
+      "text": ":",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "():"
+    },
+    {
+      "name": "ac_paren_before_eq",
+      "text": "=",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()="
+    },
+    {
+      "name": "ac_paren_before_angle",
+      "text": ">",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()>"
+    },
+    {
+      "name": "ac_paren_before_backtick",
+      "text": "`",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()`"
+    },
+    {
+      "name": "ac_paren_before_plus",
+      "text": "+",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(+"
+    },
+    {
+      "name": "ac_backtick_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "``"
+    },
+    {
+      "name": "ac_backtick_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "`` x"
+    },
+    {
+      "name": "ac_backtick_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "`foo"
+    },
+    {
+      "name": "ac_backtick_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "``;"
+    },
+    {
+      "name": "ac_template_interp",
+      "text": "`hello $`",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "primary": 0,
+      "text_after": "`hello ${}`"
+    },
+    {
+      "name": "ac_jsdoc_open",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "/"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/** */"
+    },
+    {
+      "name": "overtype_backtick",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        },
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "``"
+    },
+    {
+      "name": "del_auto_backtick",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "surround_backtick",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "`hello`"
+    },
+    {
+      "name": "surround_squote",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'hello'"
+    },
+    {
+      "name": "surround_dollar",
+      "text": "name",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "$"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "$name"
+    },
+    {
+      "name": "enter_jsdoc_between",
+      "text": "/** */",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          3,
+          1,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/**\n * \n */"
+    },
+    {
+      "name": "enter_jsdoc_between_indented",
+      "text": "    /** */",
+      "from": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          7,
+          1,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    /**\n     * \n     */"
+    },
+    {
+      "name": "enter_jsdoc_open_text",
+      "text": "/** hello",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          3,
+          1,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/** hello\n * "
+    },
+    {
+      "name": "enter_jsdoc_cont",
+      "text": "/**\n * line 1",
+      "from": [
+        [
+          1,
+          9,
+          1,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          3,
+          2,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/**\n * line 1\n * "
+    },
+    {
+      "name": "enter_jsdoc_end",
+      "text": "/**\n * line 1\n */",
+      "from": [
+        [
+          2,
+          3,
+          2,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          3,
+          0,
+          3,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/**\n * line 1\n */\n"
+    },
+    {
+      "name": "enter_jsdoc_end_dashes",
+      "text": "/**\n *-----*/",
+      "from": [
+        [
+          1,
+          9,
+          1,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          0,
+          2,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/**\n *-----*/\n"
+    },
+    {
+      "name": "enter_switch_case",
+      "text": "    case 1:",
+      "from": [
+        [
+          0,
+          11,
+          0,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          8,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    case 1:\n        "
+    },
+    {
+      "name": "enter_switch_default",
+      "text": "    default:",
+      "from": [
+        [
+          0,
+          12,
+          0,
+          12
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          8,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    default:\n        "
+    },
+    {
+      "name": "enter_between_braces",
+      "text": "function f() {}",
+      "from": [
+        [
+          0,
+          14,
+          0,
+          14
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "function f() {\n    \n}"
+    },
+    {
+      "name": "enter_between_parens",
+      "text": "foo()",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo(\n    \n)"
+    },
+    {
+      "name": "enter_between_brackets",
+      "text": "const a = [];",
+      "from": [
+        [
+          0,
+          11,
+          0,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const a = [\n    \n];"
+    },
+    {
+      "name": "enter_between_braces_with_trailing",
+      "text": "if (x) {a}",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "if (x) {\n    a}"
+    },
+    {
+      "name": "enter_after_arrow_indent_next",
+      "text": "const f = () =>",
+      "from": [
+        [
+          0,
+          15,
+          0,
+          15
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const f = () =>\n    "
+    },
+    {
+      "name": "enter_after_if_no_brace",
+      "text": "if (cond)",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "if (cond)\n    "
+    },
+    {
+      "name": "enter_single_line_if_outdent",
+      "text": "if (cond)\n    doWork();",
+      "from": [
+        [
+          1,
+          13,
+          1,
+          13
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          0,
+          2,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "if (cond)\n    doWork();\n"
+    },
+    {
+      "name": "enter_inside_line_comment",
+      "text": "// part1 part2",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          3,
+          1,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// part1\n//  part2"
+    },
+    {
+      "name": "type_close_brace_dedents",
+      "text": "function f() {\n    ",
+      "from": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "}"
+        }
+      ],
+      "to": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "function f() {\n}"
+    },
+    {
+      "name": "notin_squote_in_string",
+      "text": "const s = \"it\";",
+      "from": [
+        [
+          0,
+          13,
+          0,
+          13
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          14,
+          0,
+          14
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const s = \"it'\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 10,
+          "end": 14,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_squote_in_comment",
+      "text": "// don",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// don'",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 6,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "notin_backtick_in_string",
+      "text": "const s = \"hi\";",
+      "from": [
+        [
+          0,
+          13,
+          0,
+          13
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          14,
+          0,
+          14
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const s = \"hi`\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 10,
+          "end": 14,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_backtick_in_comment",
+      "text": "// code ",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// code `",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 8,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_string",
+      "text": "const s = \"hi\";",
+      "from": [
+        [
+          0,
+          13,
+          0,
+          13
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          14,
+          0,
+          14
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const s = \"hi\"\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 10,
+          "end": 14,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_comment",
+      "text": "// say ",
+      "from": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// say \"\"",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 7,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "line_comment_multi",
+      "text": "const a = 1;\nconst b = 2;",
+      "from": [
+        [
+          0,
+          0,
+          1,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// const a = 1;\n// const b = 2;"
+    },
+    {
+      "name": "block_comment_inline",
+      "text": "const a = 1;",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          9,
+          0,
+          10
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const /* a */ = 1;"
+    }
+  ]
+}

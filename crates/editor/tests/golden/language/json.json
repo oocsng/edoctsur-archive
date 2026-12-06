@@ -1,0 +1,774 @@
+{
+  "language": "json",
+  "config": "json/language-configuration.json",
+  "cases": [
+    {
+      "name": "ac_brace_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{}"
+    },
+    {
+      "name": "ac_brace_before_ws",
+      "text": " ",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{} "
+    },
+    {
+      "name": "ac_brace_before_word",
+      "text": "abc",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{abc"
+    },
+    {
+      "name": "ac_bracket_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[]"
+    },
+    {
+      "name": "ac_bracket_before_comma",
+      "text": ",",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[],"
+    },
+    {
+      "name": "ac_dquote_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\""
+    },
+    {
+      "name": "ac_dquote_before_colon",
+      "text": ":",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\":"
+    },
+    {
+      "name": "ac_dquote_before_word",
+      "text": "key",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"key"
+    },
+    {
+      "name": "overtype_auto_dquote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        },
+        {
+          "cmd": "Type",
+          "arg": "k"
+        },
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"k\""
+    },
+    {
+      "name": "overtype_user_dquote",
+      "text": "\"\"",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\"\""
+    },
+    {
+      "name": "del_auto_brace",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_dquote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "surround_dquote",
+      "text": "key",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"key\""
+    },
+    {
+      "name": "surround_brace",
+      "text": "\"a\": 1",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\"a\": 1}"
+    },
+    {
+      "name": "enter_between_braces",
+      "text": "{}",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\n    \n}"
+    },
+    {
+      "name": "enter_between_brackets",
+      "text": "{\"a\": []}",
+      "from": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\"a\": [\n    \n]}"
+    },
+    {
+      "name": "enter_after_open_brace",
+      "text": "{",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\n    "
+    },
+    {
+      "name": "enter_after_open_bracket",
+      "text": "{\n    \"a\": [",
+      "from": [
+        [
+          1,
+          10,
+          1,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          8,
+          2,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\n    \"a\": [\n        "
+    },
+    {
+      "name": "type_close_brace_dedents",
+      "text": "{\n    ",
+      "from": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "}"
+        }
+      ],
+      "to": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\n}"
+    },
+    {
+      "name": "type_close_bracket_dedents",
+      "text": "[\n    ",
+      "from": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "]"
+        }
+      ],
+      "to": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[\n]"
+    },
+    {
+      "name": "notin_brace_in_string",
+      "text": "{\"a\": \"hi\"}",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\"a\": \"hi{\"}",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 6,
+          "end": 10,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_bracket_in_string",
+      "text": "{\"a\": \"hi\"}",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\"a\": \"hi[\"}",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 6,
+          "end": 10,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_string",
+      "text": "{\"a\": \"hi\"}",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{\"a\": \"hi\"\"}",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 6,
+          "end": 10,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_comment",
+      "text": "// note ",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// note \"",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 8,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "line_comment_single",
+      "text": "    \"a\": 1",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    // \"a\": 1"
+    },
+    {
+      "name": "block_comment_inline",
+      "text": "{\"a\": 1}",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          10
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{/* \"a\": 1 */}"
+    }
+  ]
+}

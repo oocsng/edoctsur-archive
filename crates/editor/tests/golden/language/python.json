@@ -1,0 +1,1183 @@
+{
+  "language": "python",
+  "config": "python/language-configuration.json",
+  "cases": [
+    {
+      "name": "ac_squote_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "''"
+    },
+    {
+      "name": "ac_squote_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'' x"
+    },
+    {
+      "name": "ac_squote_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'foo"
+    },
+    {
+      "name": "ac_squote_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'')"
+    },
+    {
+      "name": "ac_squote_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'';"
+    },
+    {
+      "name": "ac_squote_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo'"
+    },
+    {
+      "name": "ac_dquote_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\""
+    },
+    {
+      "name": "ac_dquote_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\" x"
+    },
+    {
+      "name": "ac_dquote_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"foo"
+    },
+    {
+      "name": "ac_dquote_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\")"
+    },
+    {
+      "name": "ac_dquote_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\";"
+    },
+    {
+      "name": "ac_dquote_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo\""
+    },
+    {
+      "name": "ac_backtick_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "``"
+    },
+    {
+      "name": "ac_backtick_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "`` x"
+    },
+    {
+      "name": "ac_fstring_dquote",
+      "text": "f",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "f\"\""
+    },
+    {
+      "name": "ac_rstring_squote",
+      "text": "r",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "r''"
+    },
+    {
+      "name": "ac_bstring_dquote",
+      "text": "b",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "b\"\""
+    },
+    {
+      "name": "ac_fstring_after_ident",
+      "text": "af",
+      "from": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "af\"\""
+    },
+    {
+      "name": "ac_triple_dquote",
+      "text": "\"\"",
+      "from": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\"\"\""
+    },
+    {
+      "name": "overtype_squote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        },
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "''"
+    },
+    {
+      "name": "del_auto_squote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_fstring",
+      "text": "f",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "f"
+    },
+    {
+      "name": "surround_squote",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'hello'"
+    },
+    {
+      "name": "surround_backtick",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "`"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "`hello`"
+    },
+    {
+      "name": "enter_after_def_colon",
+      "text": "def foo():",
+      "from": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "def foo():\n    "
+    },
+    {
+      "name": "enter_after_if_colon_indented",
+      "text": "    if x > 0:",
+      "from": [
+        [
+          0,
+          13,
+          0,
+          13
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          8,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    if x > 0:\n        "
+    },
+    {
+      "name": "enter_after_class_colon",
+      "text": "class Foo(Bar):",
+      "from": [
+        [
+          0,
+          15,
+          0,
+          15
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "class Foo(Bar):\n    "
+    },
+    {
+      "name": "enter_after_else_colon",
+      "text": "    else:",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          8,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    else:\n        "
+    },
+    {
+      "name": "enter_after_async_def_colon",
+      "text": "async def run():",
+      "from": [
+        [
+          0,
+          16,
+          0,
+          16
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "async def run():\n    "
+    },
+    {
+      "name": "enter_after_non_block_colon",
+      "text": "x: int",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          0,
+          1,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "x: int\n"
+    },
+    {
+      "name": "enter_between_braces",
+      "text": "d = {}",
+      "from": [
+        [
+          0,
+          5,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "d = {\n    \n}"
+    },
+    {
+      "name": "enter_between_brackets",
+      "text": "a = []",
+      "from": [
+        [
+          0,
+          5,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "a = [\n    \n]"
+    },
+    {
+      "name": "line_comment_single",
+      "text": "x = 1",
+      "from": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "# x = 1"
+    },
+    {
+      "name": "line_comment_uncomment",
+      "text": "    # x = 1",
+      "from": [
+        [
+          0,
+          5,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    x = 1"
+    },
+    {
+      "name": "line_comment_multi",
+      "text": "def f():\n    x = 1\n    y = 2",
+      "from": [
+        [
+          1,
+          0,
+          2,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          1,
+          0,
+          2,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "def f():\n    # x = 1\n    # y = 2"
+    },
+    {
+      "name": "block_comment_word",
+      "text": "x = 1",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          9
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\"\" x = 1 \"\"\""
+    },
+    {
+      "name": "block_comment_uncomment",
+      "text": "\"\"\" x = 1 \"\"\"",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          13
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "x = 1"
+    },
+    {
+      "name": "notin_squote_in_string",
+      "text": "s = \"it\"",
+      "from": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "s = \"it'\"",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 4,
+          "end": 8,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_squote_in_comment",
+      "text": "# don",
+      "from": [
+        [
+          0,
+          5,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "# don'",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 5,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_string",
+      "text": "s = \"hi\"",
+      "from": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "s = \"hi\"\"",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 4,
+          "end": 8,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_fstring_in_string",
+      "text": "s = \"f\"",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "s = \"f\"\"",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 4,
+          "end": 7,
+          "kind": "string"
+        }
+      ]
+    }
+  ]
+}

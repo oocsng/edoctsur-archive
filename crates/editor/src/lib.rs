@@ -1,9 +1,11 @@
 mod commands;
+mod language;
 mod movement;
 mod selection;
 mod words;
 
 pub use commands::{Command, Effect, EditorState};
+pub use language::{LanguageConfig, NoKinds, TokenKinds};
 pub use movement::{col_len, col_to_byte, visible_col};
 pub use selection::Selection;
 pub use words::word_at;

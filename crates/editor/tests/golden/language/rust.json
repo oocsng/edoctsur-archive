@@ -1,0 +1,2731 @@
+{
+  "language": "rust",
+  "config": "rust/language-configuration.json",
+  "cases": [
+    {
+      "name": "ac_brace_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{}"
+    },
+    {
+      "name": "ac_brace_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{} x"
+    },
+    {
+      "name": "ac_brace_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{foo"
+    },
+    {
+      "name": "ac_brace_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{})"
+    },
+    {
+      "name": "ac_brace_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{};"
+    },
+    {
+      "name": "ac_brace_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo{}"
+    },
+    {
+      "name": "ac_bracket_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[]"
+    },
+    {
+      "name": "ac_bracket_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[] x"
+    },
+    {
+      "name": "ac_bracket_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[foo"
+    },
+    {
+      "name": "ac_bracket_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[])"
+    },
+    {
+      "name": "ac_bracket_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[];"
+    },
+    {
+      "name": "ac_bracket_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo[]"
+    },
+    {
+      "name": "ac_paren_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()"
+    },
+    {
+      "name": "ac_paren_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "() x"
+    },
+    {
+      "name": "ac_paren_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(foo"
+    },
+    {
+      "name": "ac_paren_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()"
+    },
+    {
+      "name": "ac_paren_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "();"
+    },
+    {
+      "name": "ac_paren_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo()"
+    },
+    {
+      "name": "ac_dquote_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\""
+    },
+    {
+      "name": "ac_dquote_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\" x"
+    },
+    {
+      "name": "ac_dquote_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"foo"
+    },
+    {
+      "name": "ac_dquote_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\")"
+    },
+    {
+      "name": "ac_dquote_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\";"
+    },
+    {
+      "name": "ac_dquote_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo\""
+    },
+    {
+      "name": "ac_squote_not_pair",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'"
+    },
+    {
+      "name": "ac_multicursor_paren",
+      "text": "a\nb",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ],
+        [
+          1,
+          2,
+          1,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "a()\nb()"
+    },
+    {
+      "name": "overtype_auto_paren",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "()"
+    },
+    {
+      "name": "overtype_auto_paren_after_inner",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "Type",
+          "arg": "x"
+        },
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(x)"
+    },
+    {
+      "name": "overtype_user_paren",
+      "text": "()",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "())"
+    },
+    {
+      "name": "overtype_auto_brace",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        },
+        {
+          "cmd": "Type",
+          "arg": "}"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{}"
+    },
+    {
+      "name": "overtype_user_brace",
+      "text": "{}",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "}"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "{}}"
+    },
+    {
+      "name": "overtype_auto_dquote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        },
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\""
+    },
+    {
+      "name": "overtype_user_dquote",
+      "text": "\"\"",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\"\""
+    },
+    {
+      "name": "overtype_nested_parens",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "Type",
+          "arg": ")"
+        },
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(())"
+    },
+    {
+      "name": "overtype_after_move_away_and_back",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "CursorLeft",
+          "select": false
+        },
+        {
+          "cmd": "CursorRight",
+          "select": false
+        },
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "())"
+    },
+    {
+      "name": "overtype_after_move_past",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "CursorRight",
+          "select": false
+        },
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "())"
+    },
+    {
+      "name": "del_auto_paren",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_bracket",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_brace",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_dquote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_user_paren",
+      "text": "()",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ")"
+    },
+    {
+      "name": "del_user_dquote",
+      "text": "\"\"",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\""
+    },
+    {
+      "name": "del_auto_after_inner_del",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "Type",
+          "arg": "a"
+        },
+        {
+          "cmd": "DeleteLeft"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_nested",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "DeleteLeft"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_multicursor",
+      "text": "a\nb",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "a\nb"
+    },
+    {
+      "name": "surround_paren_fwd",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(hello)"
+    },
+    {
+      "name": "surround_paren_bwd",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          5,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(hello)"
+    },
+    {
+      "name": "surround_brace",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "{"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "h{ell}o"
+    },
+    {
+      "name": "surround_bracket",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[hello]"
+    },
+    {
+      "name": "surround_dquote",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"hello\""
+    },
+    {
+      "name": "surround_angle",
+      "text": "T",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "<"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "<T>"
+    },
+    {
+      "name": "surround_squote_not_pair",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'"
+    },
+    {
+      "name": "surround_close_replaces",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": ")"
+    },
+    {
+      "name": "surround_letter_replaces",
+      "text": "hello",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "x"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "x"
+    },
+    {
+      "name": "surround_multiline",
+      "text": "foo\nbar",
+      "from": [
+        [
+          0,
+          0,
+          1,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          1,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "(foo\nbar)"
+    },
+    {
+      "name": "surround_multicursor",
+      "text": "foo\nbar",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          3
+        ],
+        [
+          1,
+          0,
+          1,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "["
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          4
+        ],
+        [
+          1,
+          1,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "[foo]\n[bar]"
+    },
+    {
+      "name": "enter_between_braces",
+      "text": "fn main() {}",
+      "from": [
+        [
+          0,
+          11,
+          0,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "fn main() {\n    \n}"
+    },
+    {
+      "name": "enter_between_braces_indented",
+      "text": "    if x {}",
+      "from": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          8,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    if x {\n        \n    }"
+    },
+    {
+      "name": "enter_between_parens",
+      "text": "foo()",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo(\n    \n)"
+    },
+    {
+      "name": "enter_between_brackets",
+      "text": "let a = [];",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let a = [\n    \n];"
+    },
+    {
+      "name": "enter_after_open_brace",
+      "text": "fn main() {",
+      "from": [
+        [
+          0,
+          11,
+          0,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "fn main() {\n    "
+    },
+    {
+      "name": "enter_after_open_brace_indented",
+      "text": "    if x {",
+      "from": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          8,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    if x {\n        "
+    },
+    {
+      "name": "enter_inside_line_comment",
+      "text": "// hello world",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          3,
+          1,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// hello\n//  world"
+    },
+    {
+      "name": "enter_eol_line_comment",
+      "text": "// hello",
+      "from": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          0,
+          1,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// hello\n"
+    },
+    {
+      "name": "enter_after_decrease_line",
+      "text": "fn f() {\n    x();\n    }",
+      "from": [
+        [
+          2,
+          5,
+          2,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          3,
+          4,
+          3,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "fn f() {\n    x();\n    }\n    "
+    },
+    {
+      "name": "type_close_brace_dedents",
+      "text": "fn f() {\n    ",
+      "from": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "}"
+        }
+      ],
+      "to": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "fn f() {\n}"
+    },
+    {
+      "name": "type_close_paren_dedents",
+      "text": "foo(\n    ",
+      "from": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": ")"
+        }
+      ],
+      "to": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo(\n)"
+    },
+    {
+      "name": "line_comment_single",
+      "text": "let x = 1;",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// let x = 1;"
+    },
+    {
+      "name": "line_comment_indented",
+      "text": "    let x = 1;",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    // let x = 1;"
+    },
+    {
+      "name": "line_comment_uncomment",
+      "text": "    // let x = 1;",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    let x = 1;"
+    },
+    {
+      "name": "line_comment_uncomment_no_space",
+      "text": "    //let x = 1;",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    let x = 1;"
+    },
+    {
+      "name": "line_comment_empty_line",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// "
+    },
+    {
+      "name": "line_comment_multi_lines",
+      "text": "fn a() {\n    let x = 1;\n    let y = 2;\n}",
+      "from": [
+        [
+          1,
+          2,
+          2,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          1,
+          2,
+          2,
+          13
+        ]
+      ],
+      "primary": 0,
+      "text_after": "fn a() {\n    // let x = 1;\n    // let y = 2;\n}"
+    },
+    {
+      "name": "line_comment_multi_mixed_indent",
+      "text": "    let x = 1;\n        let y = 2;\n\n    let z = 3;",
+      "from": [
+        [
+          0,
+          0,
+          3,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          3,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    // let x = 1;\n    //     let y = 2;\n\n    // let z = 3;"
+    },
+    {
+      "name": "line_comment_multi_partial",
+      "text": "    // let x = 1;\n    let y = 2;",
+      "from": [
+        [
+          0,
+          0,
+          1,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          1,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    // // let x = 1;\n    // let y = 2;"
+    },
+    {
+      "name": "line_comment_multi_all_commented",
+      "text": "    // let x = 1;\n    // let y = 2;",
+      "from": [
+        [
+          0,
+          0,
+          1,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "    let x = 1;\n    let y = 2;"
+    },
+    {
+      "name": "line_comment_sel_ends_col0",
+      "text": "let a = 1;\nlet b = 2;\nlet c = 3;",
+      "from": [
+        [
+          0,
+          0,
+          2,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          2,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// let a = 1;\n// let b = 2;\nlet c = 3;"
+    },
+    {
+      "name": "line_comment_multicursor_same_line",
+      "text": "let a = 1;",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          5,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ],
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// let a = 1;"
+    },
+    {
+      "name": "block_comment_empty",
+      "text": "let x = 1;",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let /*  */x = 1;"
+    },
+    {
+      "name": "block_comment_word",
+      "text": "let x = 1;",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let /* x */ = 1;"
+    },
+    {
+      "name": "block_comment_uncomment",
+      "text": "let /* x */ = 1;",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let x = 1;"
+    },
+    {
+      "name": "block_comment_uncomment_tight",
+      "text": "let /*x*/ = 1;",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let x = 1;"
+    },
+    {
+      "name": "block_comment_multiline",
+      "text": "let x = 1;\nlet y = 2;",
+      "from": [
+        [
+          0,
+          4,
+          1,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          1,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let /* x = 1;\nlet y */ = 2;"
+    },
+    {
+      "name": "block_comment_toggle_twice",
+      "text": "let x = 1;",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        },
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let x = 1;"
+    },
+    {
+      "name": "notin_dquote_in_string",
+      "text": "let s = \"hello\";",
+      "from": [
+        [
+          0,
+          11,
+          0,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          12,
+          0,
+          12
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let s = \"he\"llo\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 8,
+          "end": 15,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_comment",
+      "text": "// say ",
+      "from": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          8,
+          0,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// say \"\"",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 7,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "notin_paren_in_string",
+      "text": "let s = \"hello\";",
+      "from": [
+        [
+          0,
+          14,
+          0,
+          14
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "("
+        }
+      ],
+      "to": [
+        [
+          0,
+          15,
+          0,
+          15
+        ]
+      ],
+      "primary": 0,
+      "text_after": "let s = \"hello()\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 8,
+          "end": 15,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "composition_multicursor_ime",
+      "text": "a\nb\nc",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          2,
+          1,
+          2,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "CompositionType",
+          "arg": "ê",
+          "replace_prev": 0
+        },
+        {
+          "cmd": "CompositionType",
+          "arg": "ế",
+          "replace_prev": 1
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ],
+        [
+          1,
+          2,
+          1,
+          2
+        ],
+        [
+          2,
+          2,
+          2,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "aế\nbế\ncế"
+    },
+    {
+      "name": "composition_three_empty_lines",
+      "text": "\n\n",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          2,
+          0,
+          2,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "CompositionType",
+          "arg": "ê",
+          "replace_prev": 0
+        },
+        {
+          "cmd": "CompositionType",
+          "arg": "ế",
+          "replace_prev": 1
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          2,
+          1,
+          2,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "ế\nế\nế"
+    },
+    {
+      "name": "composition_single_telex",
+      "text": "t",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "CompositionType",
+          "arg": "e",
+          "replace_prev": 0
+        },
+        {
+          "cmd": "CompositionType",
+          "arg": "ê",
+          "replace_prev": 1
+        },
+        {
+          "cmd": "CompositionType",
+          "arg": "ế",
+          "replace_prev": 1
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "tế"
+    }
+  ]
+}

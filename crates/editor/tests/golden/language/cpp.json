@@ -1,0 +1,1049 @@
+{
+  "language": "cpp",
+  "config": "cpp/language-configuration.json",
+  "cases": [
+    {
+      "name": "ac_squote_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "''"
+    },
+    {
+      "name": "ac_squote_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'' x"
+    },
+    {
+      "name": "ac_squote_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'foo"
+    },
+    {
+      "name": "ac_squote_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'')"
+    },
+    {
+      "name": "ac_squote_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'';"
+    },
+    {
+      "name": "ac_squote_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo'"
+    },
+    {
+      "name": "ac_dquote_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\""
+    },
+    {
+      "name": "ac_dquote_before_ws",
+      "text": " x",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\" x"
+    },
+    {
+      "name": "ac_dquote_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"foo"
+    },
+    {
+      "name": "ac_dquote_before_close",
+      "text": ")",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\")"
+    },
+    {
+      "name": "ac_dquote_before_semi",
+      "text": ";",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "\"\";"
+    },
+    {
+      "name": "ac_dquote_after_word_eol",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "foo\""
+    },
+    {
+      "name": "ac_block_comment_eol",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "/"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/**/"
+    },
+    {
+      "name": "ac_block_comment_before_word",
+      "text": "foo",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "/"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/*foo"
+    },
+    {
+      "name": "ac_doc_comment_eol",
+      "text": "/* */",
+      "from": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/** */ */"
+    },
+    {
+      "name": "ac_doc_comment_fresh",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "/"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/** */"
+    },
+    {
+      "name": "overtype_squote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        },
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "''"
+    },
+    {
+      "name": "overtype_user_squote",
+      "text": "''",
+      "from": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          2,
+          0,
+          2
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'''"
+    },
+    {
+      "name": "del_auto_squote",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": ""
+    },
+    {
+      "name": "del_auto_block_comment",
+      "text": "",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "/"
+        },
+        {
+          "cmd": "Type",
+          "arg": "*"
+        },
+        {
+          "cmd": "DeleteLeft"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "/*/"
+    },
+    {
+      "name": "surround_squote",
+      "text": "abc",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "'abc'"
+    },
+    {
+      "name": "surround_angle",
+      "text": "int",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          3
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "<"
+        }
+      ],
+      "to": [
+        [
+          0,
+          1,
+          0,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "<int>"
+    },
+    {
+      "name": "enter_between_braces",
+      "text": "void f() {}",
+      "from": [
+        [
+          0,
+          10,
+          0,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "primary": 0,
+      "text_after": "void f() {\n    \n}"
+    },
+    {
+      "name": "enter_single_line_if_outdent",
+      "text": "if (x)\n    foo();",
+      "from": [
+        [
+          1,
+          10,
+          1,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          0,
+          2,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "if (x)\n    foo();\n"
+    },
+    {
+      "name": "enter_single_line_else_outdent",
+      "text": "else\n    bar();",
+      "from": [
+        [
+          1,
+          10,
+          1,
+          10
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          0,
+          2,
+          0
+        ]
+      ],
+      "primary": 0,
+      "text_after": "else\n    bar();\n"
+    },
+    {
+      "name": "enter_single_line_if_with_brace_no_outdent",
+      "text": "if (x)\n    {",
+      "from": [
+        [
+          1,
+          5,
+          1,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          2,
+          8,
+          2,
+          8
+        ]
+      ],
+      "primary": 0,
+      "text_after": "if (x)\n    {\n        "
+    },
+    {
+      "name": "enter_inside_line_comment",
+      "text": "// first second",
+      "from": [
+        [
+          0,
+          9,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Enter"
+        }
+      ],
+      "to": [
+        [
+          1,
+          3,
+          1,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// first \n// second"
+    },
+    {
+      "name": "type_close_bracket_dedents",
+      "text": "int a[] = [\n    ",
+      "from": [
+        [
+          1,
+          4,
+          1,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "]"
+        }
+      ],
+      "to": [
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "primary": 0,
+      "text_after": "int a[] = [\n]"
+    },
+    {
+      "name": "notin_squote_in_string",
+      "text": "const char* s = \"it\";",
+      "from": [
+        [
+          0,
+          19,
+          0,
+          19
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          20,
+          0,
+          20
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const char* s = \"it'\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 16,
+          "end": 20,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_squote_in_comment",
+      "text": "// don",
+      "from": [
+        [
+          0,
+          6,
+          0,
+          6
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "'"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          7
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// don'",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 6,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "notin_dquote_in_string",
+      "text": "const char* s = \"hi\";",
+      "from": [
+        [
+          0,
+          19,
+          0,
+          19
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "\""
+        }
+      ],
+      "to": [
+        [
+          0,
+          20,
+          0,
+          20
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const char* s = \"hi\"\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 16,
+          "end": 20,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_block_comment_in_string",
+      "text": "const char* s = \"/\";",
+      "from": [
+        [
+          0,
+          18,
+          0,
+          18
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          19,
+          0,
+          19
+        ]
+      ],
+      "primary": 0,
+      "text_after": "const char* s = \"/*\";",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 16,
+          "end": 19,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "name": "notin_block_comment_in_comment",
+      "text": "// /",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "Type",
+          "arg": "*"
+        }
+      ],
+      "to": [
+        [
+          0,
+          5,
+          0,
+          5
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// /*",
+      "kinds": [
+        {
+          "line": 0,
+          "start": 0,
+          "end": 4,
+          "kind": "comment"
+        }
+      ]
+    },
+    {
+      "name": "line_comment_toggle",
+      "text": "int x = 1;",
+      "from": [
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleLineComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          3,
+          0,
+          3
+        ]
+      ],
+      "primary": 0,
+      "text_after": "// int x = 1;"
+    },
+    {
+      "name": "block_comment_toggle",
+      "text": "int x = 1;",
+      "from": [
+        [
+          0,
+          4,
+          0,
+          9
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "ToggleBlockComment"
+        }
+      ],
+      "to": [
+        [
+          0,
+          7,
+          0,
+          12
+        ]
+      ],
+      "primary": 0,
+      "text_after": "int /* x = 1 */;"
+    }
+  ]
+}
