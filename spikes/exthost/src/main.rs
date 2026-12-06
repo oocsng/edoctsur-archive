@@ -18,6 +18,11 @@ fn abs(p: &Path) -> Result<PathBuf> {
     Ok(std::path::absolute(p)?)
 }
 
+/// First `n` chars (not bytes: args hold Vietnamese and emoji).
+fn head(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
 fn range(l1: u32, c1: u32, l2: u32, c2: u32) -> Value {
     json!({ "startLineNumber": l1, "startColumn": c1, "endLineNumber": l2, "endColumn": c2 })
 }
@@ -122,7 +127,7 @@ impl Driver {
                 RpcMessage::Request { req, rpc_id, method, args, .. } => {
                     let name = self.main_names.get(&rpc_id).cloned().unwrap_or_else(|| format!("#{rpc_id}"));
                     let full = format!("{name}.{method}");
-                    let preview = if let Args::Json(s) = &args { s.chars().take(240).collect() } else { String::new() };
+                    let preview = if let Args::Json(s) = &args { head(s, 240) } else { String::new() };
                     eprintln!("<- {full} {preview}");
                     seen.push(full.clone());
                     // Every call gets an ack then an empty OK reply; spike implements no services.
@@ -138,7 +143,7 @@ impl Driver {
                     if let Args::Json(s) = args {
                         let args: Vec<Value> = serde_json::from_str(&s)?;
                         if decorates_line(&method, &args, 2) {
-                            eprintln!("   decoration on the indented line: {}", &s[..s.len().min(300)]);
+                            eprintln!("   decoration on the indented line: {}", head(&s, 300));
                             return Ok(());
                         }
                     }
@@ -203,6 +208,12 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn head_cuts_on_char_boundaries() {
+        assert_eq!(head("tiếng 🦀 việt", 7), "tiếng 🦀");
+        assert_eq!(head("ab", 9), "ab");
+    }
 
     #[test]
     fn detects_decoration_on_line_2() {

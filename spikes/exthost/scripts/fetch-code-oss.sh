@@ -19,7 +19,9 @@ if [ ! -d node_modules/typescript ] || [ -n "${FORCE_NPM_CI:-}" ]; then
   # Full install builds every native module (some need Spectre libs). The ext host needs only
   # two of them, so fall back to --ignore-scripts and rebuild just those.
   if ! npm ci; then
-    sleep 3; rm -rf node_modules   # the failed attempt leaves a half-removed tree (EBUSY otherwise)
+    # the failed attempt leaves a half-removed tree and Windows may still hold files (EBUSY): retry
+    for i in 1 2 3 4 5 6; do sleep 5; rm -rf node_modules && break; done
+    [ ! -e node_modules ]
     npm ci --ignore-scripts
     # --ignore-scripts also skipped the build/ tools (esbuild) that transpile-client needs
     (cd build && npm ci --ignore-scripts)
