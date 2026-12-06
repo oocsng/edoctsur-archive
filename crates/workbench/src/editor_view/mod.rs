@@ -405,8 +405,8 @@ mod font_tests {
 
     #[test]
     fn resolve_at_scale_scales_size_and_line_height_without_re_rounding() {
-        let f = EditorFont::resolve(&EditorFontSettings::default(), &[], 1.25);
-        assert_eq!(f.size, 17.5);
-        assert_eq!(f.line_height, 23.75);
+        let f = EditorFont::resolve(&EditorFontSettings::default(), &[], 1.5);
+        assert_eq!(f.size, 21.0);
+        assert_eq!(f.line_height, 28.5);
     }
 }
