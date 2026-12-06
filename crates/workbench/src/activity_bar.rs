@@ -6,21 +6,38 @@ use crate::scale::ui_scale;
 use gpui::{Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, prelude::*};
 
 pub const ACTIVITY_VIEWS: &[(&str, &str)] =
-    &[("files", "EXPLORER"), ("search", "SEARCH"), ("source-control", "SOURCE CONTROL"), ("debug-alt", "RUN AND DEBUG"), ("extensions", "EXTENSIONS")];
+    &[("files", "Explorer"), ("search", "Search"), ("source-control", "Source Control"), ("debug-alt", "Run and Debug"), ("extensions", "Extensions")];
 const BOTTOM: &[&str] = &["account", "settings-gear"];
+
+const PILL_SIZE: f32 = 32.0;
+const PILL_RADIUS: f32 = 4.0;
+const PILL_TOP_INSET: f32 = 5.0;
 
 impl Workbench {
     pub(crate) fn render_activity_bar(&self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
-        let (fg, dim, border) = (color(cx, "activityBar.foreground"), color(cx, "activityBar.inactiveForeground"), color(cx, "activityBar.activeBorder"));
-        let slot = || div().relative().w(px(ACTIVITY_BAR_WIDTH * s)).h(px(ACTIVITY_BAR_WIDTH * s)).flex().items_center().justify_center();
+        let dim = color(cx, "activityBar.inactiveForeground");
+        let (active_bg, active_fg) = (color(cx, "modernActivityBarItem.activeBackground"), color(cx, "modernActivityBarItem.activeForeground"));
+        let (hover_bg, hover_fg) = (color(cx, "modernActivityBarItem.hoverBackground"), color(cx, "modernActivityBarItem.hoverForeground"));
+        let pill = || div().w(px(PILL_SIZE * s)).h(px(PILL_SIZE * s)).rounded(px(PILL_RADIUS * s)).flex().items_center().justify_center();
         let top = ACTIVITY_VIEWS.iter().enumerate().map(|(i, (name, _))| {
             let active = self.activity == i;
-            let shade = if active || self.hover_activity == Some(i) { fg } else { dim };
-            slot()
+            let hovered = !active && self.hover_activity == Some(i);
+            let fg = if active { active_fg } else if hovered { hover_fg } else { dim };
+            div()
                 .id(("activity", i))
-                .when(active, |d| d.child(div().absolute().left_0().top_0().h_full().w(px(2. * s)).bg(border)))
-                .child(icon(name, 24. * s, shade))
+                .w_full()
+                .h(px(ACTIVITY_BAR_WIDTH * s))
+                .pt(px(PILL_TOP_INSET * s))
+                .pb(px((ACTIVITY_BAR_WIDTH - PILL_SIZE - PILL_TOP_INSET) * s))
+                .flex()
+                .justify_center()
+                .child(
+                    pill()
+                        .when(active, |d| d.bg(active_bg))
+                        .when(hovered, |d| d.bg(hover_bg))
+                        .child(icon(name, 24. * s, fg)),
+                )
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over {
                         this.hover_activity = Some(i);
@@ -36,11 +53,23 @@ impl Workbench {
                     cx.notify();
                 }))
         });
-        let bottom = BOTTOM.iter().map(|name| slot().child(icon(name, 24. * s, dim)));
+        let bottom = BOTTOM.iter().map(|name| {
+            div()
+                .w_full()
+                .h(px(ACTIVITY_BAR_WIDTH * s))
+                .pt(px((ACTIVITY_BAR_WIDTH - PILL_SIZE - PILL_TOP_INSET) * s))
+                .pb(px(PILL_TOP_INSET * s))
+                .flex()
+                .justify_center()
+                .child(pill().child(icon(name, 24. * s, dim)))
+        });
         at(r)
-            .bg(color(cx, "activityBar.background"))
-            .border_r_1()
-            .border_color(color(cx, "activityBar.border"))
+            .overflow_hidden()
+            .bg(color(cx, "modernActivityBar.background"))
+            .border_1()
+            .border_color(color(cx, "modernActivityBar.border"))
+            .rounded_l(px(CARD_RADIUS * s))
+            .when(!self.layout.sidebar_visible, |d| d.rounded_r(px(CARD_RADIUS * s)))
             .flex()
             .flex_col()
             .justify_between()

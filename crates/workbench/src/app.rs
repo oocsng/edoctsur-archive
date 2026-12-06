@@ -149,9 +149,18 @@ impl Workbench {
         let view = window.viewport_size();
         let (w, h) = (f32::from(view.width), f32::from(view.height));
         let s = ui_scale(cx);
+        let parts = compute(w, h, &self.layout, s);
         match sash {
-            Sash::Side => resize_sidebar(w, &mut self.layout, f32::from(ev.position.x) - ACTIVITY_BAR_WIDTH * s, s),
-            Sash::Panel => resize_panel(h, &mut self.layout, h - STATUS_BAR_HEIGHT * s - f32::from(ev.position.y), s),
+            Sash::Side => {
+                if let Some(r) = parts.side_bar {
+                    resize_sidebar(w, &mut self.layout, f32::from(ev.position.x) - r.x, s);
+                }
+            }
+            Sash::Panel => {
+                if let Some(p) = parts.panel {
+                    resize_panel(h, &mut self.layout, p.y + p.h - f32::from(ev.position.y), s);
+                }
+            }
         }
         cx.notify();
     }
@@ -200,7 +209,7 @@ impl Render for Workbench {
             .track_focus(&self.focus)
             .size_full()
             .relative()
-            .bg(color(cx, "editor.background"))
+            .bg(color(cx, "modernUI.shellBackground"))
             .text_color(color(cx, "foreground"))
             .font_family("Segoe UI")
             .text_size(px(13. * s))
@@ -480,8 +489,8 @@ mod tests {
         let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(Some(dir.path().to_path_buf()), window, cx));
         vcx.run_until_parked();
         let k = 2usize;
-        let header_offset = (TITLE_BAR_HEIGHT + TAB_HEIGHT + LIST_ROW_HEIGHT) * scale;
-        let click_x = ACTIVITY_BAR_WIDTH * scale + 50.0;
+        let header_offset = (TITLE_BAR_HEIGHT + 32.0 + 28.0) * scale;
+        let click_x = (4.0 + 44.0) * scale + 50.0;
         let click_y = header_offset + (k as f32 + 0.5) * LIST_ROW_HEIGHT * scale;
         vcx.simulate_click(point(px(click_x), px(click_y)), Modifiers::none());
         vcx.run_until_parked();
@@ -505,5 +514,75 @@ mod tests {
         assert_eq!(f32::from(status_bounds.size.height), STATUS_BAR_HEIGHT * scale);
         let rem = vcx.update(|window, _| f32::from(window.rem_size()));
         assert_eq!(rem, 16.0 * scale);
+    }
+
+    #[gpui::test]
+    fn explorer_click_selects_first_row_at_scale_1(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, point};
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(dir.path().join(name), "hello\n").unwrap();
+        }
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(Some(dir.path().to_path_buf()), window, cx));
+        wb.update(vcx, |wb, cx| {
+            wb.explorer.as_mut().unwrap().selected = 2;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        // Middle of row 0 below title bar (35), sidebar title (32), root header (28)
+        let click_x = 48.0 + 50.0;
+        let click_y = TITLE_BAR_HEIGHT + 32.0 + 28.0 + 0.5 * LIST_ROW_HEIGHT;
+        vcx.simulate_click(point(px(click_x), px(click_y)), Modifiers::none());
+        vcx.run_until_parked();
+        let selected = wb.read_with(vcx, |wb, _| wb.explorer.as_ref().unwrap().selected);
+        assert_eq!(selected, 0);
+        // Clicking at y = 35 + 32 + 27 = 94 hits the 28 px root header (not row 0) and collapses it
+        vcx.simulate_click(point(px(click_x), px(TITLE_BAR_HEIGHT + 32.0 + 27.0)), Modifiers::none());
+        vcx.run_until_parked();
+        let open = wb.read_with(vcx, |wb, _| wb.explorer.as_ref().unwrap().section_open);
+        assert!(!open, "y=94 must hit the 28 px root-folder header");
+    }
+
+    #[gpui::test]
+    fn sidebar_title_and_root_header_preserve_case(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("MyProject");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "hi\n").unwrap();
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let (_wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(Some(root), window, cx));
+        vcx.run_until_parked();
+        let title_bounds = vcx.debug_bounds("sidebar-title:Explorer").expect("sidebar title should render 'Explorer' in title case");
+        assert!(vcx.debug_bounds("sidebar-title:EXPLORER").is_none(), "sidebar title must not be uppercase");
+        assert_eq!(f32::from(title_bounds.size.height), 32.0);
+        let header_bounds = vcx.debug_bounds("explorer-header:MyProject").expect("root header should preserve folder case");
+        assert!(vcx.debug_bounds("explorer-header:MYPROJECT").is_none(), "root header must not uppercase folder name");
+        assert_eq!(f32::from(header_bounds.size.height), 28.0);
+    }
+
+    #[test]
+    fn modern_ui_theme_colors_resolve() {
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        for key in [
+            "modernUI.shellBackground",
+            "modernActivityBar.background",
+            "modernActivityBar.border",
+            "modernActivityBarItem.activeBackground",
+            "modernActivityBarItem.activeForeground",
+            "modernActivityBarItem.hoverBackground",
+            "modernActivityBarItem.hoverForeground",
+            "activityBar.inactiveForeground",
+            "surface.background",
+            "surface.border",
+            "sideBar.background",
+            "list.hoverBackground",
+            "editor.background",
+            "editor.border",
+        ] {
+            assert!(theme.color(key).is_some(), "missing theme color key {key}");
+        }
     }
 }

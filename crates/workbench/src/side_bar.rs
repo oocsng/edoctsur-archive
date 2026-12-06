@@ -3,27 +3,33 @@ use crate::app::{Workbench, at};
 use crate::colors::color;
 use crate::layout::*;
 use crate::scale::ui_scale;
-use gpui::{Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use gpui::{Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div, prelude::*, px};
 
 impl Workbench {
     pub(crate) fn render_side_bar(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let title = ACTIVITY_VIEWS[self.activity].1;
         at(r)
-            .bg(color(cx, "sideBar.background"))
+            .overflow_hidden()
+            .bg(color(cx, "surface.background"))
             .text_color(color(cx, "sideBar.foreground"))
+            .border_t_1()
             .border_r_1()
-            .border_color(color(cx, "sideBar.border"))
+            .border_b_1()
+            .border_color(color(cx, "surface.border"))
+            .rounded_r(px(CARD_RADIUS * s))
             .flex()
             .flex_col()
             .child(
                 div()
-                    .h(px(TAB_HEIGHT * s))
+                    .debug_selector(move || format!("sidebar-title:{title}"))
+                    .h(px(SIDEBAR_TITLE_HEIGHT * s))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .pl(px(20. * s))
-                    .text_size(px(11. * s))
+                    .pl(px(12. * s))
+                    .text_size(px(12. * s))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color(cx, "sideBarTitle.foreground"))
                     .child(title),
             )

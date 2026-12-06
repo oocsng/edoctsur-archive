@@ -3,10 +3,14 @@
 //! StatusbarPart.HEIGHT, EDITOR_TAB_HEIGHT, sideBar/panel size defaults and minimums).
 
 pub const TITLE_BAR_HEIGHT: f32 = 35.0;
-pub const ACTIVITY_BAR_WIDTH: f32 = 48.0;
+pub const ACTIVITY_BAR_WIDTH: f32 = 44.0;
 pub const STATUS_BAR_HEIGHT: f32 = 22.0;
 pub const TAB_HEIGHT: f32 = 35.0;
+pub const SIDEBAR_TITLE_HEIGHT: f32 = 32.0;
+pub const EXPLORER_HEADER_HEIGHT: f32 = 28.0;
 pub const LIST_ROW_HEIGHT: f32 = 22.0;
+pub const CARD_GAP: f32 = 4.0;
+pub const CARD_RADIUS: f32 = 8.0;
 pub const SIDEBAR_DEFAULT: f32 = 300.0;
 pub const SIDEBAR_MIN: f32 = 170.0;
 pub const PANEL_DEFAULT: f32 = 300.0;
@@ -56,35 +60,41 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
 
 /// The panel sits under the editor only (VS Code's default "center" alignment).
 pub fn compute(window_w: f32, window_h: f32, s: &LayoutState, scale: f32) -> Parts {
-    let title_h = (TITLE_BAR_HEIGHT * scale).min(window_h.max(0.0));
-    let status_h = (STATUS_BAR_HEIGHT * scale).min((window_h - title_h).max(0.0));
+    let w = window_w.max(0.0);
+    let h = window_h.max(0.0);
+    let gap = CARD_GAP * scale;
+    let title_h = (TITLE_BAR_HEIGHT * scale).min(h);
+    let status_h = (STATUS_BAR_HEIGHT * scale).min((h - title_h).max(0.0));
     let body_y = title_h;
-    let body_h = (window_h - title_h - status_h).max(0.0);
-    let activity_w = (ACTIVITY_BAR_WIDTH * scale).min(window_w.max(0.0));
-    let side_w = if s.sidebar_visible { (s.sidebar_width * scale).min((window_w - activity_w).max(0.0)) } else { 0.0 };
-    let editor_x = activity_w + side_w;
-    let editor_w = (window_w - editor_x).max(0.0);
-    let panel_h = if s.panel_visible { (s.panel_height * scale).min(body_h) } else { 0.0 };
+    let body_h = (h - title_h - status_h).max(0.0);
+    let card_h = (body_h - gap).max(0.0);
+    let activity_x = gap.min(w);
+    let activity_w = (ACTIVITY_BAR_WIDTH * scale).min((w - activity_x).max(0.0));
+    let side_x = activity_x + activity_w;
+    let side_w = if s.sidebar_visible { (s.sidebar_width * scale).min((w - side_x).max(0.0)) } else { 0.0 };
+    let editor_x = (side_x + side_w + gap).min(w);
+    let editor_w = (w - editor_x - gap).max(0.0);
+    let panel_h = if s.panel_visible { (s.panel_height * scale).min(card_h) } else { 0.0 };
     Parts {
-        title_bar: rect(0.0, 0.0, window_w, title_h),
-        activity_bar: rect(0.0, body_y, activity_w, body_h),
-        side_bar: s.sidebar_visible.then(|| rect(activity_w, body_y, side_w, body_h)),
-        editor: rect(editor_x, body_y, editor_w, body_h - panel_h),
-        panel: s.panel_visible.then(|| rect(editor_x, body_y + body_h - panel_h, editor_w, panel_h)),
-        status_bar: rect(0.0, body_y + body_h, window_w, status_h),
+        title_bar: rect(0.0, 0.0, w, title_h),
+        activity_bar: rect(activity_x, body_y, activity_w, card_h),
+        side_bar: s.sidebar_visible.then(|| rect(side_x, body_y, side_w, card_h)),
+        editor: rect(editor_x, body_y, editor_w, card_h - panel_h),
+        panel: s.panel_visible.then(|| rect(editor_x, body_y + card_h - panel_h, editor_w, panel_h)),
+        status_bar: rect(0.0, body_y + body_h, w, status_h),
     }
 }
 
-/// Clamped to [SIDEBAR_MIN, window_w - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH]; a window too small for both
-/// minimums keeps SIDEBAR_MIN.
+/// Clamped to [SIDEBAR_MIN, window_w - 3*CARD_GAP - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH]; a window too small
+/// for both minimums keeps SIDEBAR_MIN.
 pub fn resize_sidebar(window_w: f32, s: &mut LayoutState, new_width: f32, scale: f32) {
-    let max = (window_w / scale - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH).max(SIDEBAR_MIN);
+    let max = (window_w / scale - 3.0 * CARD_GAP - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH).max(SIDEBAR_MIN);
     s.sidebar_width = (new_width / scale).clamp(SIDEBAR_MIN, max);
 }
 
-/// Clamped to [PANEL_MIN, editor area height - TAB_HEIGHT].
+/// Clamped to [PANEL_MIN, editor card height - TAB_HEIGHT].
 pub fn resize_panel(window_h: f32, s: &mut LayoutState, new_height: f32, scale: f32) {
-    let area = window_h / scale - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT;
+    let area = window_h / scale - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT - CARD_GAP;
     let max = (area - TAB_HEIGHT).max(PANEL_MIN);
     s.panel_height = (new_height / scale).clamp(PANEL_MIN, max);
 }
@@ -97,20 +107,42 @@ mod tests {
     fn default_1440x900() {
         let p = compute(1440.0, 900.0, &LayoutState::default(), 1.0);
         assert_eq!(p.title_bar, Rect { x: 0.0, y: 0.0, w: 1440.0, h: 35.0 });
-        assert_eq!(p.activity_bar, Rect { x: 0.0, y: 35.0, w: 48.0, h: 843.0 });
-        assert_eq!(p.side_bar, Some(Rect { x: 48.0, y: 35.0, w: 300.0, h: 843.0 }));
-        assert_eq!(p.editor, Rect { x: 348.0, y: 35.0, w: 1092.0, h: 843.0 });
+        assert_eq!(p.activity_bar, Rect { x: 4.0, y: 35.0, w: 44.0, h: 839.0 });
+        assert_eq!(p.side_bar, Some(Rect { x: 48.0, y: 35.0, w: 300.0, h: 839.0 }));
+        assert_eq!(p.editor, Rect { x: 352.0, y: 35.0, w: 1084.0, h: 839.0 });
         assert_eq!(p.status_bar, Rect { x: 0.0, y: 878.0, w: 1440.0, h: 22.0 });
         assert_eq!(p.panel, None);
+    }
+
+    #[test]
+    fn modern_ui_cards_at_scale_1_and_1_5() {
+        for s in [1.0_f32, 1.5_f32] {
+            let (win_w, win_h) = (1440.0, 900.0);
+            let p = compute(win_w, win_h, &LayoutState::default(), s);
+            let bottom = p.status_bar.y - 4.0 * s;
+            assert_eq!(p.activity_bar.x, 4.0 * s);
+            assert_eq!(p.activity_bar.w, 44.0 * s);
+            assert_eq!(p.activity_bar.y, TITLE_BAR_HEIGHT * s);
+            assert_eq!(p.activity_bar.y + p.activity_bar.h, bottom);
+            let sb = p.side_bar.unwrap();
+            assert_eq!(sb.x, 48.0 * s);
+            assert_eq!(sb.w, 300.0 * s);
+            assert_eq!(sb.y, TITLE_BAR_HEIGHT * s);
+            assert_eq!(sb.y + sb.h, bottom);
+            assert_eq!(p.editor.x, 352.0 * s);
+            assert_eq!(p.editor.x + p.editor.w, win_w - 4.0 * s);
+            assert_eq!(p.editor.y, TITLE_BAR_HEIGHT * s);
+            assert_eq!(p.editor.y + p.editor.h, bottom);
+        }
     }
 
     #[test]
     fn panel_under_editor_only() {
         let s = LayoutState { panel_visible: true, ..Default::default() };
         let p = compute(1440.0, 900.0, &s, 1.0);
-        assert_eq!(p.editor.h, 543.0);
-        assert_eq!(p.panel, Some(Rect { x: 348.0, y: 578.0, w: 1092.0, h: 300.0 }));
-        assert_eq!(p.side_bar.unwrap().h, 843.0);
+        assert_eq!(p.editor.h, 539.0);
+        assert_eq!(p.panel, Some(Rect { x: 352.0, y: 574.0, w: 1084.0, h: 300.0 }));
+        assert_eq!(p.side_bar.unwrap().h, 839.0);
     }
 
     #[test]
@@ -118,7 +150,7 @@ mod tests {
         let s = LayoutState { sidebar_visible: false, ..Default::default() };
         let p = compute(1440.0, 900.0, &s, 1.0);
         assert_eq!(p.side_bar, None);
-        assert_eq!((p.editor.x, p.editor.w), (48.0, 1392.0));
+        assert_eq!((p.editor.x, p.editor.w), (52.0, 1384.0));
     }
 
     #[test]
@@ -127,7 +159,7 @@ mod tests {
         resize_sidebar(1440.0, &mut s, 50.0, 1.0);
         assert_eq!(s.sidebar_width, SIDEBAR_MIN);
         resize_sidebar(1440.0, &mut s, 5000.0, 1.0);
-        assert_eq!(s.sidebar_width, 1440.0 - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH);
+        assert_eq!(s.sidebar_width, 1440.0 - 4.0 - 44.0 - 4.0 - EDITOR_MIN_WIDTH - 4.0);
         resize_sidebar(300.0, &mut s, 5000.0, 1.0);
         assert_eq!(s.sidebar_width, SIDEBAR_MIN);
     }
@@ -138,7 +170,7 @@ mod tests {
         resize_panel(900.0, &mut s, 10.0, 1.0);
         assert_eq!(s.panel_height, PANEL_MIN);
         resize_panel(900.0, &mut s, 5000.0, 1.0);
-        assert_eq!(s.panel_height, 900.0 - 35.0 - 22.0 - TAB_HEIGHT);
+        assert_eq!(s.panel_height, 900.0 - 35.0 - 22.0 - 4.0 - TAB_HEIGHT);
     }
 
     #[test]
@@ -161,10 +193,12 @@ mod tests {
         let p = compute(1440.0, 900.0, &state, s);
         assert_eq!(p.title_bar.h, TITLE_BAR_HEIGHT * s);
         assert_eq!(p.status_bar.h, STATUS_BAR_HEIGHT * s);
-        assert_eq!(p.activity_bar.w, ACTIVITY_BAR_WIDTH * s);
+        assert_eq!(p.activity_bar.x, 4.0 * s);
+        assert_eq!(p.activity_bar.w, 44.0 * s);
+        assert_eq!(p.side_bar.unwrap().x, 48.0 * s);
         assert_eq!(p.side_bar.unwrap().w, SIDEBAR_DEFAULT * s);
         assert_eq!(p.panel.unwrap().h, PANEL_DEFAULT * s);
-        assert_eq!(p.editor.x, (ACTIVITY_BAR_WIDTH + SIDEBAR_DEFAULT) * s);
+        assert_eq!(p.editor.x, (48.0 + SIDEBAR_DEFAULT + 4.0) * s);
         assert_eq!(p.editor.y, TITLE_BAR_HEIGHT * s);
     }
 

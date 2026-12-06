@@ -67,23 +67,28 @@ impl Workbench {
 
     fn explorer_tree(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
-        let name = self.folder_name().unwrap_or_default().to_uppercase();
+        let name = self.folder_name().unwrap_or_default();
+        let selector = format!("explorer-header:{name}");
+        let hover_bg = color(cx, "list.hoverBackground");
         let (open, count, scroll, focus) = {
             let ex = self.explorer.as_ref().expect("explorer_tree is only called with an explorer");
             (ex.section_open, ex.tree.rows().len(), ex.scroll.clone(), ex.focus.clone())
         };
         let header = div()
             .id("explorer-header")
-            .h(px(LIST_ROW_HEIGHT * s))
+            .debug_selector(move || selector.clone())
+            .h(px(EXPLORER_HEADER_HEIGHT * s))
             .flex_none()
+            .mx(px(4. * s))
+            .pl(px(4. * s))
+            .rounded(px(4. * s))
             .flex()
             .items_center()
-            .text_size(px(11. * s))
-            .font_weight(gpui::FontWeight::BOLD)
-            .bg(color(cx, "sideBarSectionHeader.background"))
+            .text_size(px(12. * s))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .bg(color(cx, "sideBar.background"))
             .text_color(color(cx, "sideBarSectionHeader.foreground"))
-            .border_t_1()
-            .border_color(color(cx, "sideBarSectionHeader.border"))
+            .hover(move |s| s.bg(hover_bg))
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "sideBarSectionHeader.foreground")))
             .child(name)
             .on_click(cx.listener(|this, _, _, cx| {
@@ -141,24 +146,30 @@ impl Workbench {
             div().absolute().top_0().h_full().left(px((d as f32 * INDENT + TWISTIE / 2.0) * s)).w(px(1.)).bg(guide)
         });
         div()
-            .id(("explorer-row", i))
-            .relative()
-            .h(px(LIST_ROW_HEIGHT * s))
             .w_full()
-            .flex()
-            .items_center()
-            .pl(px(row.depth as f32 * INDENT * s))
-            .when(selected, |d| d.bg(sel_bg).text_color(sel_fg))
-            .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
-            .children(guides)
-            .child(div().w(px(TWISTIE * s)).h(px(TWISTIE * s)).flex_none().when(is_dir && arrows, |d| {
-                d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "foreground")))
-            }))
-            .children(file_icon)
-            .child(div().pl(px(6. * s)).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
-            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                this.explorer_activate(i, path.clone(), is_dir, ev.click_count() >= 2, window, cx);
-            }))
+            .h(px(LIST_ROW_HEIGHT * s))
+            .px(px(4. * s))
+            .child(
+                div()
+                    .id(("explorer-row", i))
+                    .relative()
+                    .size_full()
+                    .rounded(px(4. * s))
+                    .flex()
+                    .items_center()
+                    .pl(px(row.depth as f32 * INDENT * s))
+                    .when(selected, |d| d.bg(sel_bg).text_color(sel_fg))
+                    .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
+                    .children(guides)
+                    .child(div().w(px(TWISTIE * s)).h(px(TWISTIE * s)).flex_none().when(is_dir && arrows, |d| {
+                        d.child(icon(if row.expanded { "chevron-down" } else { "chevron-right" }, 16. * s, color(cx, "foreground")))
+                    }))
+                    .children(file_icon)
+                    .child(div().pl(px(6. * s)).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.explorer_activate(i, path.clone(), is_dir, ev.click_count() >= 2, window, cx);
+                    })),
+            )
             .into_any_element()
     }
 

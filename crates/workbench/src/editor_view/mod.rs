@@ -6,7 +6,6 @@ mod syntax;
 pub mod text;
 
 use crate::app::{StatusInfo, keystroke_name};
-use crate::colors::color;
 use crate::keymap::{command_for, editor_command};
 use edoctsur_editor::{Command, EditorState, Effect, Selection, col_len, visible_col};
 use edoctsur_text::{Eol, Position, Range};
@@ -280,7 +279,6 @@ impl Render for EditorView {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(color(cx, "editor.background"))
             .on_key_down(cx.listener(Self::on_key_down))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
     }

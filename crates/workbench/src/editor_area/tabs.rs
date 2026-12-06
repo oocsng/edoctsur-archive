@@ -26,9 +26,10 @@ impl Workbench {
                 .into_any_element(),
             None => div().into_any_element(),
         };
+        let inner_r = (CARD_RADIUS * s - 1.0).max(0.0);
         let mut tab_els = vec![];
-        for t in &tabs {
-            tab_els.push(self.render_tab(t, cx));
+        for (i, t) in tabs.iter().enumerate() {
+            tab_els.push(self.render_tab(t, i == 0, inner_r, cx));
         }
         let strip = (!tabs.is_empty()).then(|| {
             div()
@@ -36,15 +37,26 @@ impl Workbench {
                 .h(px(TAB_HEIGHT * s))
                 .flex_none()
                 .flex()
+                .overflow_hidden()
+                .rounded_t(px(inner_r))
                 .bg(color(cx, "editorGroupHeader.tabsBackground"))
                 .border_b_1()
                 .border_color(color(cx, "editorGroupHeader.tabsBorder"))
                 .children(tab_els)
         });
-        at(r).flex().flex_col().bg(color(cx, "editor.background")).children(strip).child(div().flex_1().min_h_0().child(body))
+        at(r)
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(CARD_RADIUS * s))
+            .border_1()
+            .border_color(color(cx, "editor.border"))
+            .bg(color(cx, "editor.background"))
+            .children(strip)
+            .child(div().flex_1().min_h_0().child(body))
     }
 
-    fn render_tab(&self, t: &TabInfo, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tab(&self, t: &TabInfo, is_first: bool, inner_r: f32, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
         let id = t.id;
         let active = self.area.model.active() == Some(id);
@@ -69,6 +81,7 @@ impl Workbench {
             .pl(px(10. * s))
             .pr(px(4. * s))
             .gap(px(6. * s))
+            .when(is_first, |d| d.rounded_tl(px(inner_r)))
             .bg(color(cx, bg))
             .text_color(fg)
             .text_size(px(13. * s))
@@ -89,7 +102,7 @@ impl Workbench {
                     .on_click(cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx))),
             )
             .child(div().absolute().top_0().right_0().w(px(1.)).h_full().bg(color(cx, "tab.border")))
-            .when(active, |d| d.child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(color(cx, "tab.activeBorderTop"))))
+            .when(active, |d| d.child(div().absolute().top_0().left(px(if is_first { inner_r } else { 0. })).right_0().h(px(1.)).bg(color(cx, "tab.activeBorderTop"))))
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                 if *over {
                     this.area.hover_tab = Some(id);
