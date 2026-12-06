@@ -1,0 +1,3188 @@
+[
+ {
+  "pattern": "Dżemz_łódź",
+  "word": "Dżem_łódź",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "ORT",
+  "word": "orbit",
+  "weak": false,
+  "score": 0,
+  "matches": [
+   0,
+   1,
+   4
+  ]
+ },
+ {
+  "pattern": "Blc",
+  "word": "Block",
+  "weak": true,
+  "score": 5,
+  "matches": [
+   0,
+   1,
+   3
+  ]
+ },
+ {
+  "pattern": "worter",
+  "word": "woerter",
+  "weak": true,
+  "score": 11,
+  "matches": [
+   0,
+   1,
+   3,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "ISNUER",
+  "word": "isnumber",
+  "weak": true,
+  "score": 14,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   6,
+   7
+  ]
+ },
+ {
+  "pattern": "vmImage",
+  "word": "vmImage",
+  "weak": true,
+  "score": 51,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "Pattern",
+  "word": "Pattern",
+  "weak": true,
+  "score": 52,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "PEFI",
+  "word": "prefix",
+  "weak": true,
+  "score": -1,
+  "matches": [
+   0,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "O",
+  "word": "Object",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "sdtkest",
+  "word": "sdktest",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "xonDid",
+  "word": "onDid",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "xa",
+  "word": "primary",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "SED",
+  "word": "monster",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "Sprnf",
+  "word": "Sprintf",
+  "weak": true,
+  "score": 8,
+  "matches": [
+   0,
+   1,
+   2,
+   4,
+   6
+  ]
+ },
+ {
+  "pattern": "bottom",
+  "word": "bottom",
+  "weak": true,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "wor",
+  "word": "works",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "rng",
+  "word": "Integer",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "l",
+  "word": "let",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "rver",
+  "word": "rvert",
+  "weak": true,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "ctm",
+  "word": "currentTimeMillis",
+  "weak": true,
+  "score": -3,
+  "matches": [
+   0,
+   7,
+   11
+  ]
+ },
+ {
+  "pattern": "o",
+  "word": "onclick",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "numbers",
+  "word": "a_3",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "F",
+  "word": "F5E",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "dev",
+  "word": "since",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "l",
+  "word": "last",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "all",
+  "word": "alloc",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "tok",
+  "word": "took",
+  "weak": false,
+  "score": 5,
+  "matches": [
+   0,
+   1,
+   3
+  ]
+ },
+ {
+  "pattern": "Ari",
+  "word": "Arial",
+  "weak": true,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "Collctions",
+  "word": "Collections",
+  "weak": true,
+  "score": 31,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ]
+ },
+ {
+  "pattern": "Truth",
+  "word": "Truthy",
+  "weak": true,
+  "score": 34,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "BKEN",
+  "word": "broken",
+  "weak": true,
+  "score": -2,
+  "matches": [
+   0,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "ap",
+  "word": "AzurePSRoot",
+  "weak": true,
+  "score": -2,
+  "matches": [
+   0,
+   5
+  ]
+ },
+ {
+  "pattern": "x7",
+  "word": "xa7",
+  "weak": true,
+  "score": -3,
+  "matches": [
+   0,
+   2
+  ]
+ },
+ {
+  "pattern": "Cl",
+  "word": "Cell",
+  "weak": true,
+  "score": -3,
+  "matches": [
+   0,
+   2
+  ]
+ },
+ {
+  "pattern": "P",
+  "word": "Perez",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "smallmatrix",
+  "word": "smallmatrix",
+  "weak": false,
+  "score": 84,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ]
+ },
+ {
+  "pattern": "stale",
+  "word": "stale",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "reloadwindow",
+  "word": "reloadWindow",
+  "weak": false,
+  "score": 89,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ]
+ },
+ {
+  "pattern": "ESTCTREDEXT",
+  "word": "restructuredtext",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "ec",
+  "word": "executeCommand",
+  "weak": false,
+  "score": -2,
+  "matches": [
+   0,
+   7
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "stdlib",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "atype",
+  "word": "aType",
+  "weak": false,
+  "score": 33,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "set",
+  "word": "Set",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "check_line",
+  "word": "age",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "zstop",
+  "word": "stop",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "a",
+  "word": "age",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "w",
+  "word": "IsPost",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "c",
+  "word": "chosen",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "S",
+  "word": "SubShader",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "i",
+  "word": "ifndef",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "ServiceClientCredetnials",
+  "word": "shuffle",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "r",
+  "word": "Request",
+  "weak": true,
+  "score": 0,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "resolveNextGeneration",
+  "word": "resolveNextGeneration",
+  "weak": true,
+  "score": 162,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ]
+ },
+ {
+  "pattern": "GENEATOR",
+  "word": "Generator",
+  "weak": false,
+  "score": 21,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   5,
+   6,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "som",
+  "word": "totalMessage",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "SOURCES",
+  "word": "TaskSet_",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "allow",
+  "word": "allow",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "person",
+  "word": "Person",
+  "weak": false,
+  "score": 42,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "ddphactvity",
+  "word": "num_candidate_ret",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "d",
+  "word": "documentation",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "C",
+  "word": "Changing",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "stderr",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "the",
+  "word": "the",
+  "weak": true,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "startswith",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "Eva",
+  "word": "Evaluate",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "Bot",
+  "word": "Bottled",
+  "weak": true,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "i",
+  "word": "include",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "v",
+  "word": "visited",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "f5e",
+  "word": "F5E",
+  "weak": true,
+  "score": 17,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "p",
+  "word": "Possible",
+  "weak": true,
+  "score": 0,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "elo",
+  "word": "Reload",
+  "weak": true,
+  "score": -6,
+  "matches": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "v",
+  "word": "Vector",
+  "weak": true,
+  "score": 0,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "stable",
+  "word": "stable",
+  "weak": true,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "wi",
+  "word": "WindowsIdentity",
+  "weak": true,
+  "score": 8,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "fuer",
+  "word": "fuer",
+  "weak": true,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "repies",
+  "word": "replies",
+  "weak": true,
+  "score": 17,
+  "matches": [
+   0,
+   1,
+   2,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "pulseEnergy",
+  "word": "pulseEnergy",
+  "weak": true,
+  "score": 83,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ]
+ },
+ {
+  "pattern": "recognizer",
+  "word": "recognizer",
+  "weak": true,
+  "score": 76,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ]
+ },
+ {
+  "pattern": "matche",
+  "word": "matches",
+  "weak": false,
+  "score": 42,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "p",
+  "word": "Creates",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "EXENDED",
+  "word": "sidebar",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "foo",
+  "word": "footer",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "C",
+  "word": "Changes",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "im",
+  "word": "implementation",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "OID",
+  "word": "onDid",
+  "weak": false,
+  "score": -4,
+  "matches": [
+   0,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "item",
+  "word": "item",
+  "weak": false,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "atom",
+  "word": "atom",
+  "weak": false,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "g",
+  "word": "without",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "Invert",
+  "word": "Invert",
+  "weak": true,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "dObject",
+  "word": "addObject",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "red",
+  "word": "red",
+  "weak": false,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "Maxy",
+  "word": "age",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "equains",
+  "word": "paths",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "visualstudio",
+  "word": "visualstudio",
+  "weak": false,
+  "score": 92,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ]
+ },
+ {
+  "pattern": "t",
+  "word": "itemsep",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "_U",
+  "word": "private",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "start",
+  "word": "Start",
+  "weak": true,
+  "score": 34,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "y",
+  "word": "ysquare",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "onw",
+  "word": "Conway",
+  "weak": true,
+  "score": -6,
+  "matches": [
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "x64",
+  "word": "x64",
+  "weak": false,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "li",
+  "word": "like",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "d",
+  "word": "der",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "NSSt",
+  "word": "NSString",
+  "weak": true,
+  "score": 24,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "myinteger",
+  "word": "myInteger",
+  "weak": true,
+  "score": 65,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "x0e",
+  "word": "x0e",
+  "weak": true,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "org",
+  "word": "organization",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "baic",
+  "word": "basic",
+  "weak": true,
+  "score": 7,
+  "matches": [
+   0,
+   1,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "component",
+  "word": "component",
+  "weak": true,
+  "score": 68,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "EUNME",
+  "word": "EnumName",
+  "weak": true,
+  "score": -3,
+  "matches": [
+   0,
+   2,
+   4,
+   6,
+   7
+  ]
+ },
+ {
+  "pattern": "enumsentence",
+  "word": "enumsentence",
+  "weak": true,
+  "score": 92,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ]
+ },
+ {
+  "pattern": "wa",
+  "word": "watcher",
+  "weak": false,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "l",
+  "word": "length",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "a_utim",
+  "word": "cuda_runtime",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "HW",
+  "word": "HelloWorld",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0,
+   5
+  ]
+ },
+ {
+  "pattern": "geteliet_rquet_i",
+  "word": "Value",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "dfsg1",
+  "word": "dfsg1",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "UN",
+  "word": "under",
+  "weak": true,
+  "score": 6,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "sprintf",
+  "word": "sprintf",
+  "weak": true,
+  "score": 52,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "p",
+  "word": "props",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "p",
+  "word": "properties",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "B",
+  "word": "Build",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "quee",
+  "word": "queena",
+  "weak": true,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "c",
+  "word": "conflicts",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "parsed_line",
+  "word": "parsed_lines",
+  "weak": false,
+  "score": 81,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ]
+ },
+ {
+  "pattern": "ru",
+  "word": "run",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "Pleaes",
+  "word": "Please",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "str",
+  "word": "strings",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "cudaFree",
+  "word": "projection",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "f",
+  "word": "family",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "easer",
+  "word": "easier",
+  "weak": false,
+  "score": 15,
+  "matches": [
+   0,
+   1,
+   2,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "ET",
+  "word": "text",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "xF",
+  "word": "rowData",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "LS",
+  "word": "spec",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "c",
+  "word": "corners",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "buva",
+  "word": "butval",
+  "weak": false,
+  "score": 7,
+  "matches": [
+   0,
+   1,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "w",
+  "word": "width",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "agName",
+  "word": "stops",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "WSPACS",
+  "word": "whitespaces",
+  "weak": false,
+  "score": -7,
+  "matches": [
+   0,
+   5,
+   6,
+   7,
+   8,
+   10
+  ]
+ },
+ {
+  "pattern": "vmutil",
+  "word": "blocks",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "i",
+  "word": "isScheduled",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "Boo",
+  "word": "pipe",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "UDO",
+  "word": "clear",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "white",
+  "word": "white",
+  "weak": true,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "src",
+  "word": "src",
+  "weak": false,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "sup",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "h",
+  "word": "And",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "af",
+  "word": "ADXSDKProgramFiles",
+  "weak": true,
+  "score": -10,
+  "matches": [
+   0,
+   13
+  ]
+ },
+ {
+  "pattern": "utorials",
+  "word": "tutorials",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "ma",
+  "word": "myArray",
+  "weak": false,
+  "score": 3,
+  "matches": [
+   0,
+   2
+  ]
+ },
+ {
+  "pattern": "a",
+  "word": "TOP_DIR",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "l",
+  "word": "lang",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "SURFACOUPUT",
+  "word": "SurfaceOutput",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   7,
+   8,
+   10,
+   11,
+   12
+  ]
+ },
+ {
+  "pattern": "home",
+  "word": "Doctest",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "p",
+  "word": "page",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "iz_t",
+  "word": "size_t",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "Canno",
+  "word": "shell",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "v",
+  "word": "variables",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "l",
+  "word": "orientation",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "t",
+  "word": "tutorials",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "ativ",
+  "word": "active",
+  "weak": true,
+  "score": 1,
+  "matches": [
+   0,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "oltoi",
+  "word": "oltoir",
+  "weak": false,
+  "score": 34,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "wel",
+  "word": "well",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "elemets",
+  "word": "elements",
+  "weak": false,
+  "score": 31,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   6,
+   7
+  ]
+ },
+ {
+  "pattern": "tg",
+  "word": "hue",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "i",
+  "word": "inline",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "imp",
+  "word": "impl",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "ORLD",
+  "word": "size_t",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "shuf",
+  "word": "shuffle",
+  "weak": true,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "None",
+  "word": "None",
+  "weak": true,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "variable",
+  "word": "variable",
+  "weak": true,
+  "score": 60,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ]
+ },
+ {
+  "pattern": "jar",
+  "word": "jar",
+  "weak": false,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "Pixel",
+  "word": "Second",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "common",
+  "word": "common",
+  "weak": true,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "dvicaMnag",
+  "word": "deviceStateManager",
+  "weak": true,
+  "score": -5,
+  "matches": [
+   0,
+   2,
+   3,
+   4,
+   8,
+   11,
+   13,
+   14,
+   15
+  ]
+ },
+ {
+  "pattern": "p",
+  "word": "parent",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "j",
+  "word": "jar",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "comp",
+  "word": "component",
+  "weak": false,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "most",
+  "word": "most",
+  "weak": false,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "u",
+  "word": "utf",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "w",
+  "word": "hitshorz",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "g",
+  "word": "guess",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "optMet",
+  "word": "optMeth",
+  "weak": true,
+  "score": 41,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "CGP",
+  "word": "CGPROGRAM",
+  "weak": false,
+  "score": 16,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "do",
+  "word": "does",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "O.B",
+  "word": "foo.bar",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "f",
+  "word": "func",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "Some",
+  "weak": false,
+  "score": 0,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "RAIN_I",
+  "word": "RAIN_I",
+  "weak": false,
+  "score": 42,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "f",
+  "word": "functions",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "WindowsIden",
+  "word": "strokeStyle",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "l",
+  "word": "can",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "n",
+  "word": "net",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "ching",
+  "word": "ching",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "basizc",
+  "word": "basic",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "a",
+  "word": "articles",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "e",
+  "word": "extra",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "beginning",
+  "word": "beginning",
+  "weak": true,
+  "score": 68,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "app",
+  "word": "app",
+  "weak": false,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "DSRC",
+  "word": "destruct",
+  "weak": false,
+  "score": -15,
+  "matches": [
+   0,
+   2,
+   4,
+   6
+  ]
+ },
+ {
+  "pattern": "Person",
+  "word": "Person",
+  "weak": false,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "a",
+  "word": "tagnotwork",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "stuff",
+  "word": "Hashes",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "s",
+  "word": "to_remember",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "game",
+  "word": "game",
+  "weak": true,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "r",
+  "word": "raw",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "green",
+  "word": "green",
+  "weak": true,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "p",
+  "word": "poems",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "i",
+  "word": "Insert",
+  "weak": true,
+  "score": 0,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "S_VUE",
+  "word": "set_values",
+  "weak": true,
+  "score": -1,
+  "matches": [
+   0,
+   3,
+   4,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "dened",
+  "word": "defined",
+  "weak": false,
+  "score": 8,
+  "matches": [
+   0,
+   1,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "assoc",
+  "word": "assoc",
+  "weak": true,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "sInDomains",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "export",
+  "word": "export",
+  "weak": false,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "f",
+  "word": "Red",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "k",
+  "word": "koka",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "guer",
+  "word": "gutter",
+  "weak": true,
+  "score": 6,
+  "matches": [
+   0,
+   1,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "let",
+  "word": "let",
+  "weak": true,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "schwarz",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "h",
+  "word": "home",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "C",
+  "word": "large",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "bor",
+  "word": "border",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "m",
+  "word": "most",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "versi",
+  "word": "version",
+  "weak": true,
+  "score": 34,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "M",
+  "word": "MSFT",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "sfwre",
+  "word": "software",
+  "weak": false,
+  "score": -11,
+  "matches": [
+   0,
+   2,
+   4,
+   6,
+   7
+  ]
+ },
+ {
+  "pattern": "__in",
+  "word": "__init__",
+  "weak": true,
+  "score": 24,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "LIKEL",
+  "word": "likely",
+  "weak": true,
+  "score": 24,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "setStringValue",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "Som",
+  "word": "ONLY",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "cu",
+  "word": "cuda_runtime",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "MUMBE",
+  "word": "myNumber",
+  "weak": true,
+  "score": 0,
+  "matches": [
+   0,
+   3,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "HOUSE",
+  "word": "house",
+  "weak": false,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "BOS",
+  "word": "BasedOnStyle",
+  "weak": false,
+  "score": 5,
+  "matches": [
+   0,
+   5,
+   7
+  ]
+ },
+ {
+  "pattern": "b",
+  "word": "param",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "NSSDOMAINMS",
+  "word": "NSUserDomainMask",
+  "weak": true,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   3,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   14
+  ]
+ },
+ {
+  "pattern": "WRTE",
+  "word": "write",
+  "weak": false,
+  "score": 3,
+  "matches": [
+   0,
+   1,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "ad",
+  "word": "added",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "l",
+  "word": "last",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "container",
+  "word": "container",
+  "weak": false,
+  "score": 68,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "KEPIN",
+  "word": "Keeping",
+  "weak": true,
+  "score": 7,
+  "matches": [
+   0,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "lln",
+  "word": "looks_like_number",
+  "weak": true,
+  "score": -3,
+  "matches": [
+   0,
+   6,
+   11
+  ]
+ },
+ {
+  "pattern": "DOCTEST_REGISTER_FUNCTIO",
+  "word": "DOCTEST_REGISTER_FUNCTION",
+  "weak": false,
+  "score": 165,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23
+  ]
+ },
+ {
+  "pattern": "w",
+  "word": "without",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "RIGHT",
+  "word": "are",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "ocntinue",
+  "word": "water",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "World",
+  "word": "World",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "a",
+  "word": "argument",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "w",
+  "word": "supports",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "f",
+  "word": "filter",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "edTim",
+  "word": "version",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "auto",
+  "word": "auto",
+  "weak": false,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "min",
+  "word": "console",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "r",
+  "word": "a_3",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "c",
+  "word": "css3",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "a",
+  "word": "aer",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "JUSTFY",
+  "word": "justify",
+  "weak": true,
+  "score": 15,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "DateA",
+  "word": "DateAndTime",
+  "weak": false,
+  "score": 33,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "he",
+  "word": "hue",
+  "weak": true,
+  "score": -3,
+  "matches": [
+   0,
+   2
+  ]
+ },
+ {
+  "pattern": "e",
+  "word": "encoding",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "basde",
+  "word": "based",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "Tas",
+  "word": "Task",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "d",
+  "word": "quadratic",
+  "weak": true,
+  "score": -12,
+  "matches": [
+   3
+  ]
+ },
+ {
+  "pattern": "sloppy",
+  "word": "sloppy",
+  "weak": true,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "CDFP",
+  "word": "ConfigureDeploymentFromPl",
+  "weak": true,
+  "score": -6,
+  "matches": [
+   0,
+   9,
+   19,
+   23
+  ]
+ },
+ {
+  "pattern": "my_dictionary",
+  "word": "my_dictionary",
+  "weak": true,
+  "score": 99,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12
+  ]
+ },
+ {
+  "pattern": "D",
+  "word": "Document",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "e",
+  "word": "err",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "ch",
+  "word": "chomp",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "Griffo",
+  "word": "Griffon",
+  "weak": false,
+  "score": 42,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "rel",
+  "word": "rel",
+  "weak": false,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "HelolWorld",
+  "word": "HelloWorld",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "women",
+  "word": "women",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "assign",
+  "word": "assign",
+  "weak": false,
+  "score": 44,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "setl",
+  "word": "setlocal",
+  "weak": true,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "eload",
+  "word": "Reload",
+  "weak": true,
+  "score": -2,
+  "matches": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ]
+ },
+ {
+  "pattern": "typ",
+  "word": "typ",
+  "weak": true,
+  "score": 20,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "ran",
+  "word": "random",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "Notes",
+  "word": "Notes",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "_o",
+  "word": "_onDid",
+  "weak": true,
+  "score": 9,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "UNAM",
+  "word": "EnumName",
+  "weak": true,
+  "score": -4,
+  "matches": [
+   2,
+   4,
+   5,
+   6
+  ]
+ },
+ {
+  "pattern": "ba1r",
+  "word": "bar1",
+  "weak": true,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "cotrl",
+  "word": "control",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0,
+   1,
+   3,
+   4,
+   6
+  ]
+ },
+ {
+  "pattern": "stops",
+  "word": "stops",
+  "weak": false,
+  "score": 36,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ {
+  "pattern": "wa",
+  "word": "watch",
+  "weak": true,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "c",
+  "word": "check",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "a3",
+  "word": "xa3",
+  "weak": true,
+  "score": -8,
+  "matches": [
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "rel",
+  "word": "relative",
+  "weak": false,
+  "score": 18,
+  "matches": [
+   0,
+   1,
+   2
+  ]
+ },
+ {
+  "pattern": "elem",
+  "word": "inc",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "init",
+  "word": "initWithParams",
+  "weak": true,
+  "score": 26,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "also",
+  "word": "also",
+  "weak": true,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "ERGIA",
+  "word": "georgia",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "xq02",
+  "word": "where",
+  "weak": false,
+  "score": null,
+  "matches": []
+ },
+ {
+  "pattern": "info",
+  "word": "info",
+  "weak": false,
+  "score": 28,
+  "matches": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ {
+  "pattern": "ne",
+  "word": "need",
+  "weak": false,
+  "score": 10,
+  "matches": [
+   0,
+   1
+  ]
+ },
+ {
+  "pattern": "s",
+  "word": "ssdsd",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "R",
+  "word": "Reload",
+  "weak": false,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ },
+ {
+  "pattern": "M",
+  "word": "embedded",
+  "weak": true,
+  "score": -10,
+  "matches": [
+   1
+  ]
+ },
+ {
+  "pattern": "timestamp",
+  "word": "timestamp",
+  "weak": true,
+  "score": 68,
+  "matches": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ]
+ },
+ {
+  "pattern": "tv",
+  "word": "tiếng_việt",
+  "weak": true,
+  "score": -1,
+  "matches": [
+   0,
+   6
+  ]
+ },
+ {
+  "pattern": "r",
+  "word": "replace",
+  "weak": true,
+  "score": 2,
+  "matches": [
+   0
+  ]
+ }
+]

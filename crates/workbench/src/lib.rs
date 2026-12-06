@@ -20,6 +20,7 @@ pub mod scale;
 pub mod settings;
 pub mod side_bar;
 pub mod status_bar;
+pub mod suggest;
 pub mod title_bar;
 
 pub use app::run;

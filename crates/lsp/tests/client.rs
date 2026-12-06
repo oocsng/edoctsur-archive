@@ -250,3 +250,11 @@ fn stderr_lines_arrive_and_exit_gives_exited_and_fails_pending_requests() {
     assert_eq!(stderr, vec!["line one", "line two"]);
     assert_eq!(exit_code, Some(Some(42)));
 }
+
+#[test]
+fn completion_is_plain_text_with_documentation_resolved_later() {
+    let item = capabilities().text_document.unwrap().completion.unwrap().completion_item.unwrap();
+    assert_eq!(item.snippet_support, Some(false));
+    assert_eq!(item.documentation_format, Some(vec![lsp_types::MarkupKind::Markdown, lsp_types::MarkupKind::PlainText]));
+    assert_eq!(item.resolve_support.unwrap().properties, ["documentation", "detail"]);
+}

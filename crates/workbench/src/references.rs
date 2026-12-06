@@ -89,9 +89,9 @@ type Reply = Pin<Box<dyn Future<Output = Result<Option<GotoDefinitionResponse>, 
 /// The document versions a request was made against; an answer for older ones is stale.
 #[derive(Clone, Copy)]
 pub(crate) struct Stamp {
-    doc: DocId,
-    lsp_version: i32,
-    buf_version: u64,
+    pub(crate) doc: DocId,
+    pub(crate) lsp_version: i32,
+    pub(crate) buf_version: u64,
 }
 
 pub(crate) struct Request {

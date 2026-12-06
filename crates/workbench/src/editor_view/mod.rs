@@ -10,8 +10,9 @@ use crate::hover::HoverState;
 use crate::keymap::{command_for, editor_command};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::references::GotoKind;
-use edoctsur_editor::{Command, EditorState, Effect, Selection, col_len, visible_col};
-use edoctsur_text::{Eol, Position, Range};
+use crate::suggest::{SuggestState, Trigger};
+use edoctsur_editor::{Command, EditorState, Effect, Selection, TokenKinds, col_len, col_to_byte, visible_col};
+use edoctsur_text::{Eol, Position, Range, StandardTokenType};
 use gpui::{
     App, Bounds, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, Styled, Window,
     canvas, div, point, px, size,
@@ -109,6 +110,7 @@ pub struct EditorView {
     lsp_doc: Option<DocId>,
     lsp_buffer_version: u64,
     hover: HoverState,
+    pub(crate) suggest: SuggestState,
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
@@ -185,6 +187,7 @@ impl EditorView {
             lsp_doc,
             lsp_buffer_version,
             hover: HoverState::default(),
+            suggest: SuggestState::default(),
             link: None,
             input_at: None,
         }
@@ -192,6 +195,22 @@ impl EditorView {
 
     pub fn lsp_doc(&self) -> Option<DocId> {
         self.lsp_doc
+    }
+
+    /// The token kind (string, comment, ...) at a position; its line is tokenized first when painting has not got to it yet.
+    pub(crate) fn token_kind_at(&mut self, p: Position) -> StandardTokenType {
+        self.lang.sync_edits(&mut self.state.buffer);
+        self.lang.tokenize(&self.state.buffer, p.line);
+        self.lang.kinds().kind_at(p)
+    }
+
+    /// Where a text position is, in pixels from the top left of the editor.
+    pub(crate) fn point_at(&self, window: &Window, p: Position) -> (f32, f32) {
+        let text = self.state.buffer.line(p.line);
+        let d = Display::new(&text, self.state.options.tab_size);
+        let shaped = element::shape(window, &self.font, &d.text, gpui::transparent_black());
+        let x = f32::from(shaped.x_for_index(d.to_display(col_to_byte(&text, p.column))));
+        (self.gutter + x - self.scroll_x, p.line as f32 * self.font.line_height - self.scroll_y)
     }
 
     #[cfg(test)]
@@ -307,6 +326,7 @@ impl EditorView {
             }
         }
         self.hover.hide(cx);
+        self.suggest_sync(cx);
         self.marked = None;
         self.reveal = true;
         self.last_input = Instant::now();
@@ -329,6 +349,10 @@ impl EditorView {
             cx.stop_propagation();
             return;
         }
+        if self.suggest_key(&keystroke_name(&ev.keystroke), cx) {
+            cx.stop_propagation();
+            return;
+        }
         self.hover.hide(cx);
         let Some(id) = command_for(&keystroke_name(&ev.keystroke)) else { return };
         let started = trace_latency().then(Instant::now);
@@ -336,6 +360,8 @@ impl EditorView {
             self.paste(cx);
         } else if id == "editor.action.formatDocument" {
             crate::lsp::apply::format_document(cx.entity(), cx).detach();
+        } else if id == "editor.action.triggerSuggest" {
+            self.suggest_request(Trigger::Invoked, None, cx);
         } else if let Some(kind) = GotoKind::from_command(id) {
             let at = self.state.primary().head;
             self.go_to(kind, at, cx);
@@ -437,6 +463,8 @@ impl Render for EditorView {
         self.focused = self.focus.is_focused(window);
         let me = cx.entity();
         let hover = self.hover.render(self.bounds, &self.font, cx);
+        let word_start = self.suggest.word_start().map(|(line, column)| self.point_at(window, Position { line, column }));
+        let suggest = self.suggest.render(word_start, self.bounds, &self.font, cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -451,6 +479,7 @@ impl Render for EditorView {
             }))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
             .children(hover)
+            .children(suggest)
     }
 }
 

@@ -94,6 +94,60 @@ pub fn hover_settings_from_json(json: &Value) -> HoverSettings {
     s
 }
 
+/// Suggest keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SuggestSettings {
+    /// `editor.quickSuggestions`: whether typing a word character opens the list in code, in comments and in strings.
+    pub quick_other: bool,
+    pub quick_comments: bool,
+    pub quick_strings: bool,
+    /// `editor.quickSuggestionsDelay` in milliseconds (default: 10).
+    pub quick_delay_ms: u64,
+    /// `editor.acceptSuggestionOnEnter`: false only for "off" ("smart" counts as on).
+    pub accept_on_enter: bool,
+}
+
+impl gpui::Global for SuggestSettings {}
+
+impl Default for SuggestSettings {
+    fn default() -> Self {
+        Self { quick_other: true, quick_comments: false, quick_strings: false, quick_delay_ms: 10, accept_on_enter: true }
+    }
+}
+
+/// Reads suggest keys from an already-parsed settings JSON value. A key with the wrong type keeps its default.
+pub fn suggest_settings_from_json(json: &Value) -> SuggestSettings {
+    let mut s = SuggestSettings::default();
+    // "on", "inline" and true turn it on; "off" and false turn it off
+    let on = |v: &Value| match v {
+        Value::Bool(b) => Some(*b),
+        Value::String(t) => Some(t != "off"),
+        _ => None,
+    };
+    match json.get("editor.quickSuggestions") {
+        Some(Value::Object(o)) => {
+            for (key, slot) in [("other", &mut s.quick_other), ("comments", &mut s.quick_comments), ("strings", &mut s.quick_strings)] {
+                if let Some(b) = o.get(key).and_then(on) {
+                    *slot = b;
+                }
+            }
+        }
+        Some(v) => {
+            if let Some(b) = on(v) {
+                (s.quick_other, s.quick_comments, s.quick_strings) = (b, b, b);
+            }
+        }
+        None => {}
+    }
+    if let Some(ms) = json.get("editor.quickSuggestionsDelay").and_then(Value::as_u64) {
+        s.quick_delay_ms = ms;
+    }
+    if let Some(v) = json.get("editor.acceptSuggestionOnEnter").and_then(Value::as_str) {
+        s.accept_on_enter = v != "off";
+    }
+    s
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
@@ -385,6 +439,22 @@ mod tests {
  "rust-analyzer.server.path": "ra.exe", }"#);
         assert_eq!(v["rust-analyzer.server.path"], "ra.exe");
         assert_eq!(parse_settings_json("{ broken"), Value::Null);
+    }
+
+    #[test]
+    fn suggest_settings_default_and_parse() {
+        let def = SuggestSettings::default();
+        assert_eq!(suggest_settings_from_json(&serde_json::json!({})), def);
+        assert_eq!((def.quick_other, def.quick_comments, def.quick_strings, def.quick_delay_ms, def.accept_on_enter), (true, false, false, 10, true));
+
+        let custom = suggest_settings_from_json(&serde_json::json!({
+            "editor.quickSuggestions": {"strings": "inline", "other": "off"},
+            "editor.quickSuggestionsDelay": 0,
+            "editor.acceptSuggestionOnEnter": "off",
+        }));
+        assert_eq!(custom, SuggestSettings { quick_other: false, quick_comments: false, quick_strings: true, quick_delay_ms: 0, accept_on_enter: false });
+        assert!(!suggest_settings_from_json(&serde_json::json!({"editor.quickSuggestions": false})).quick_other);
+        assert_eq!(suggest_settings_from_json(&serde_json::json!({"editor.quickSuggestionsDelay": "slow"})), def);
     }
 
     #[test]

@@ -12,8 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use lsp_types::{
-    ApplyWorkspaceEditParams, ClientCapabilities, DiagnosticTag,
-    DynamicRegistrationClientCapabilities, GotoCapability, HoverClientCapabilities, MarkupKind,
+    ApplyWorkspaceEditParams, ClientCapabilities, CompletionClientCapabilities, CompletionItemCapability,
+    CompletionItemCapabilityResolveSupport, DiagnosticTag, DynamicRegistrationClientCapabilities, GotoCapability, HoverClientCapabilities, MarkupKind,
     PublishDiagnosticsClientCapabilities, TagSupport, TextDocumentClientCapabilities,
     WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
 };
@@ -324,6 +324,18 @@ pub fn capabilities() -> ClientCapabilities {
             }),
             formatting: Some(DynamicRegistrationClientCapabilities {
                 dynamic_registration: Some(false),
+            }),
+            completion: Some(CompletionClientCapabilities {
+                dynamic_registration: Some(false),
+                completion_item: Some(CompletionItemCapability {
+                    snippet_support: Some(false),
+                    documentation_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
+                    resolve_support: Some(CompletionItemCapabilityResolveSupport {
+                        properties: vec!["documentation".into(), "detail".into()],
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
             }),
             definition: Some(goto),
             implementation: Some(goto),
