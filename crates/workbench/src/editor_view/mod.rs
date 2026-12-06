@@ -199,7 +199,7 @@ impl EditorView {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = command_for(&keystroke_name(&ev.keystroke)) else { return };
-        self.mark_input();
+        let started = trace_latency().then(Instant::now);
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);
         } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
@@ -208,6 +208,10 @@ impl EditorView {
             self.run(cmd, cx);
         } else {
             return;
+        }
+        // Stamped only for keys that edit or move, so a key that paints nothing can't pair with a later blink paint.
+        if let Some(t) = started {
+            self.input_at.get_or_insert(t);
         }
         cx.stop_propagation();
     }
