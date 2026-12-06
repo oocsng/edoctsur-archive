@@ -8,16 +8,25 @@ use lsp_types::{Diagnostic, DiagnosticSeverity, Uri};
 #[derive(Default)]
 pub struct Diagnostics {
     by_uri: HashMap<Uri, Vec<Diagnostic>>,
+    rev: u64,
+    rev_by_uri: HashMap<Uri, u64>,
 }
 
 impl Diagnostics {
     pub fn set(&mut self, uri: Uri, _version: Option<i32>, items: Vec<Diagnostic>) {
         let key = normalize(&uri);
+        self.rev += 1;
+        self.rev_by_uri.insert(key.clone(), self.rev);
         if items.is_empty() {
             self.by_uri.remove(&key);
         } else {
             self.by_uri.insert(key, items);
         }
+    }
+
+    pub fn rev_for(&self, path: &Path) -> u64 {
+        let key = normalize(&path_to_uri(path));
+        self.rev_by_uri.get(&key).copied().unwrap_or(0)
     }
 
     pub fn for_path(&self, path: &Path) -> &[Diagnostic] {

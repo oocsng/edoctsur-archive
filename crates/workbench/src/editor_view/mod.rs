@@ -6,6 +6,7 @@ mod syntax;
 pub mod text;
 
 use crate::app::{StatusInfo, keystroke_name};
+use crate::code_actions::CodeActionsState;
 use crate::hover::HoverState;
 use crate::keymap::{command_for, editor_command};
 use crate::lsp::{DocId, LanguageServersGlobal};
@@ -115,6 +116,7 @@ pub struct EditorView {
     pub(crate) suggest: SuggestState,
     pub(crate) hints: HintsState,
     pub(crate) rename: Option<crate::rename::Rename>,
+    pub(crate) code_actions: CodeActionsState,
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
@@ -170,7 +172,17 @@ impl EditorView {
         .detach();
         if let Some(lsp) = cx.try_global::<LanguageServersGlobal>() {
             let lsp = lsp.0.clone();
-            cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
+            cx.observe(&lsp, |v, lsp, cx| {
+                if let Some(path) = v.path.as_deref() {
+                    let rev = lsp.read(cx).diagnostics().rev_for(path);
+                    if rev != v.code_actions.diag_rev {
+                        v.code_actions.diag_rev = rev;
+                        v.code_actions_schedule(cx);
+                    }
+                }
+                cx.notify();
+            })
+            .detach();
         }
         EditorView {
             state,
@@ -194,6 +206,7 @@ impl EditorView {
             suggest: SuggestState::default(),
             hints: HintsState::default(),
             rename: None,
+            code_actions: CodeActionsState::default(),
             link: None,
             input_at: None,
         }
@@ -334,6 +347,7 @@ impl EditorView {
         self.hover.hide(cx);
         self.suggest_sync(cx);
         self.hints_sync(cx);
+        self.code_actions_on_cursor_or_edit(cx);
         self.marked = None;
         self.reveal = true;
         self.last_input = Instant::now();
@@ -355,6 +369,10 @@ impl EditorView {
             cx.stop_propagation();
             return;
         }
+        if self.code_actions_key(&keystroke_name(&ev.keystroke), cx) {
+            cx.stop_propagation();
+            return;
+        }
         if ev.keystroke.key == "escape" && self.hover.is_visible() {
             self.hover.hide(cx);
             cx.stop_propagation();
@@ -373,6 +391,8 @@ impl EditorView {
             crate::lsp::apply::format_document(cx.entity(), cx).detach();
         } else if id == "editor.action.triggerSuggest" {
             self.suggest_request(Trigger::Invoked, None, cx);
+        } else if id == "editor.action.quickFix" {
+            self.code_actions_open(cx);
         } else if id == "editor.action.rename" {
             self.rename_start(cx);
         } else if id == "editor.action.triggerParameterHints" {
@@ -446,6 +466,7 @@ impl EditorView {
 
     pub(crate) fn select_to(&mut self, anchor: Position, head: Position, cx: &mut Context<Self>) {
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
+        self.code_actions_on_cursor_or_edit(cx);
         self.last_input = Instant::now();
         cx.notify();
     }
@@ -453,6 +474,7 @@ impl EditorView {
     pub fn select_range(&mut self, range: Range, cx: &mut Context<Self>) {
         let (anchor, head) = (self.state.buffer.clamp(range.start), self.state.buffer.clamp(range.end));
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
+        self.code_actions_on_cursor_or_edit(cx);
         self.reveal = true;
         self.last_input = Instant::now();
         cx.notify();
@@ -461,6 +483,7 @@ impl EditorView {
     pub fn reveal_position(&mut self, pos: Position, cx: &mut Context<Self>) {
         let pos = self.state.buffer.clamp(pos);
         self.state.exec(Command::SetCursors(vec![Selection::caret(pos)]));
+        self.code_actions_on_cursor_or_edit(cx);
         self.reveal = true;
         self.last_input = Instant::now();
         cx.notify();
@@ -484,6 +507,8 @@ impl Render for EditorView {
         let hints = self.hints.render(hints_at, self.bounds, &self.font, cx);
         let measure = |t: &str| f32::from(element::shape(window, &self.font, t, gpui::transparent_black()).width);
         let rename = self.rename.as_ref().and_then(|r| r.render(self.point_at(window, r.at), &self.font, &measure, cx));
+        let code_actions_at = self.code_actions.is_menu_open().then(|| self.point_at(window, self.state.primary().head));
+        let code_actions = self.code_actions.render(code_actions_at, self.bounds, &self.font, me.clone(), cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -501,6 +526,7 @@ impl Render for EditorView {
             .children(suggest)
             .children(hints)
             .children(rename)
+            .children(code_actions)
     }
 }
 

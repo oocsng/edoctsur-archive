@@ -12,7 +12,9 @@ use std::thread;
 use std::time::Duration;
 
 use lsp_types::{
-    ApplyWorkspaceEditParams, ClientCapabilities, CompletionClientCapabilities, CompletionItemCapability,
+    ApplyWorkspaceEditParams, ClientCapabilities, CodeActionCapabilityResolveSupport,
+    CodeActionClientCapabilities, CodeActionKind, CodeActionKindLiteralSupport,
+    CodeActionLiteralSupport, CompletionClientCapabilities, CompletionItemCapability,
     CompletionItemCapabilityResolveSupport, DiagnosticTag, DynamicRegistrationClientCapabilities, GotoCapability, HoverClientCapabilities, MarkupKind,
     ParameterInformationSettings, PublishDiagnosticsClientCapabilities, RenameClientCapabilities, SignatureHelpClientCapabilities, SignatureInformationSettings, TagSupport, TextDocumentClientCapabilities,
     WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
@@ -304,6 +306,9 @@ pub fn capabilities() -> ClientCapabilities {
                 resource_operations: Some(Vec::new()),
                 ..Default::default()
             }),
+            execute_command: Some(DynamicRegistrationClientCapabilities {
+                dynamic_registration: Some(false),
+            }),
             ..Default::default()
         }),
         window: Some(WindowClientCapabilities {
@@ -347,6 +352,30 @@ pub fn capabilities() -> ClientCapabilities {
                 context_support: Some(true),
             }),
             rename: Some(RenameClientCapabilities { dynamic_registration: Some(false), prepare_support: Some(true), ..Default::default() }),
+            code_action: Some(CodeActionClientCapabilities {
+                dynamic_registration: Some(false),
+                code_action_literal_support: Some(CodeActionLiteralSupport {
+                    code_action_kind: CodeActionKindLiteralSupport {
+                        value_set: vec![
+                            CodeActionKind::EMPTY.as_str().into(),
+                            CodeActionKind::QUICKFIX.as_str().into(),
+                            CodeActionKind::REFACTOR.as_str().into(),
+                            CodeActionKind::REFACTOR_EXTRACT.as_str().into(),
+                            CodeActionKind::REFACTOR_INLINE.as_str().into(),
+                            CodeActionKind::REFACTOR_REWRITE.as_str().into(),
+                            CodeActionKind::SOURCE.as_str().into(),
+                            CodeActionKind::SOURCE_ORGANIZE_IMPORTS.as_str().into(),
+                            CodeActionKind::SOURCE_FIX_ALL.as_str().into(),
+                        ],
+                    },
+                }),
+                is_preferred_support: Some(true),
+                data_support: Some(true),
+                resolve_support: Some(CodeActionCapabilityResolveSupport {
+                    properties: vec!["edit".into()],
+                }),
+                ..Default::default()
+            }),
             definition: Some(goto),
             implementation: Some(goto),
             type_definition: Some(goto),

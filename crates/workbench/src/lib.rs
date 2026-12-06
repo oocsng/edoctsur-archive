@@ -1,5 +1,6 @@
 pub mod activity_bar;
 pub mod app;
+pub mod code_actions;
 pub mod colors;
 pub mod editor_area;
 pub mod editor_view;

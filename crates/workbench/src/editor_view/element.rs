@@ -3,7 +3,8 @@ use super::gutter::{gutter_width, line_numbers_width};
 use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, scrollbar_slider_radius, scrollbar_width};
-use crate::colors::{ThemeGlobal, color, hsla};
+use crate::code_actions::BulbKind;
+use crate::colors::{ThemeGlobal, color, color_or, hsla};
 use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::references::{GotoKind, Request, found};
@@ -383,6 +384,53 @@ impl EditorView {
             let _ = num.paint(point(numbers_right - num.width, y_of(l.line)), lh, TextAlign::Left, None, window, cx);
         }
 
+        // Gutter light bulb in the glyph margin on the cursor's line when quick fixes exist.
+        if let Some(bulb) = self.code_actions.bulb
+            && (first..end).contains(&bulb.line)
+        {
+            let rect = Bounds::new(point(origin.x, y_of(bulb.line)), size(px(line_h), lh));
+            self.code_actions.bulb_bounds = Some(rect);
+            let (name, fg) = match bulb.kind {
+                BulbKind::QuickFix => ("lightbulb", color(cx, "editorLightBulb.foreground")),
+                BulbKind::AutoFix => (
+                    "lightbulb-autofix",
+                    color_or(cx, &["editorLightBulbAutoFix.foreground", "editorLightBulb.foreground"]),
+                ),
+            };
+            if let Some(ch) = crate::icons::codepoint(name) {
+                const LEAD: &str = "\u{200b}";
+                let icon_size = (16.0 * scale).min(line_h);
+                let glyph = ch.to_string();
+                let run = |len: usize, family: gpui::SharedString| TextRun {
+                    len,
+                    font: gpui::Font {
+                        family,
+                        features: Default::default(),
+                        weight: FontWeight::NORMAL,
+                        style: gpui::FontStyle::Normal,
+                        fallbacks: None,
+                    },
+                    color: fg,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let runs = [run(LEAD.len(), "Segoe UI".into()), run(glyph.len(), "codicon".into())];
+                let shaped = window.text_system().shape_line(format!("{LEAD}{glyph}").into(), px(icon_size), &runs, None);
+                let offset = (line_h - icon_size) * 0.5;
+                let _ = shaped.paint(
+                    point(rect.origin.x + px(offset), rect.origin.y + px(offset)),
+                    px(icon_size),
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+        } else {
+            self.code_actions.bulb_bounds = None;
+        }
+
         if let Some(slider) = self.slider_bounds(scale) {
             let key = match (&self.drag, self.slider_hover) {
                 (Some(Drag::Slider(_)), _) => "scrollbarSlider.activeBackground",
@@ -463,6 +511,11 @@ impl EditorView {
         self.hints_close(cx);
         self.rename_close(cx);
         window.focus(&self.focus, cx);
+        if self.code_actions.bulb_bounds.is_some_and(|r| r.contains(&ev.position)) {
+            self.code_actions_open(cx);
+            return;
+        }
+        self.code_actions_close_menu(cx);
         let b = self.bounds;
         if f32::from(ev.position.x - b.origin.x) >= f32::from(b.size.width) - scrollbar_width(ui_scale(cx)) {
             self.scrollbar_down(f32::from(ev.position.y - b.origin.y), cx);
