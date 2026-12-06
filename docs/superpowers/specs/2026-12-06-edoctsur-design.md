@@ -120,7 +120,7 @@ Code-OSS's built-in extensions that run code (JSON, Markdown, …) use a standal
 
 ### Look fidelity
 
-- Workbench colours come from the theme's colour keys (`editor.background`, `sideBar.background`, …). The default theme is Code-OSS's "Dark Modern".
+- Workbench colours come from the theme's colour keys (`editor.background`, `sideBar.background`, …). The default theme is the reference install's default, Code-OSS's "2026 Dark" (`2026-dark.json`, which includes `dark_modern.json` → `dark_plus.json` → `dark_vs.json`).
 - Metrics come from Code-OSS's CSS (35px tabs, 22px list rows, 48px activity bar, 22px status bar, and so on). Measure each from the pinned tag; don't guess.
 - Icons: the codicons font, plus icon themes from layer 2 (Material Icon Theme).
 - Syntax colours: a **TextMate tokenizer written for this project** on Oniguruma regexes (`onig` crate), plus LSP semantic tokens. Tree-sitter is not used for colouring, because VS Code's colours come from TextMate scopes.
@@ -137,7 +137,7 @@ No version cuts. Work goes in this order, and each step leaves a runnable editor
 - **Spike: extension host (throwaway).** A Rust stub launches the pinned Code-OSS extension host on Node, completes the init handshake, and activates indent-rainbow far enough to receive its decoration calls.
   - Pass: go on with B. Fail or too costly: stop and decide with the owner (fallback: approach A).
 - **Spike: gpui on Windows (throwaway).** A text input with IME (Vietnamese Telex), DirectWrite text with JetBrains Mono Nerd Font and ligatures, and a 60fps scroll over 100k lines. Any blocker goes to the owner before the shell is built. *(My call.)*
-- **Shell.** Window, workbench layout, file explorer, open, edit and save, undo, multi-cursor, Dark Modern theme, codicons.
+- **Shell.** Window, workbench layout, file explorer, open, edit and save, undo, multi-cursor, 2026 Dark theme, codicons.
 - **Look.** TextMate tokenizer, theme scopes, declarative extensions, screenshot comparison.
 - **Languages.** The LSP client and the built-in language servers.
 - **Workbench.** Command palette, quick open, find/replace, search, settings and keybindings (files and UIs), terminal, the VS Code-family and Zed importers.
