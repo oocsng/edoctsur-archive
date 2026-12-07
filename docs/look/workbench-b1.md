@@ -4,7 +4,7 @@ Date: 2026-12-07 · Plan: `docs/superpowers/plans/2026-12-07-workbench-b1.md` ·
 
 ## Gates
 
-- `cargo test --workspace --offline`: 555 passed, 0 failed, 7 ignored.
+- `cargo test --workspace --offline`: 556 passed, 0 failed, 7 ignored.
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: clean.
 - Golden tests against Code-OSS 1.143.1: JSON edits (`setProperty` plus formatting, 54 cases) and Settings search matching and ranking.
 
@@ -29,8 +29,9 @@ Fixed after the comparison:
 - **TOC at narrow width:** on first open at a narrow width, the table of contents stayed visible. It now hides below 700 px, as in Code-OSS's `layoutSplitView`. The cause was that the first frame measured the window, not the editor.
 - **User tab:** it now has the Modern UI pill style (on by default in VS Code), and the rule under the header is gone. The gap between a setting's title and its description matches VS Code's measured 23 px.
 - **Setting links:** a link to a setting outside our schema now reads "Files: Auto Save", not `files.autoSave`.
-- **Validation message:** it floats under its input box at the input's width (200 px for numbers, 420 px for text) and covers the rows below. It used to push them down at full width.
+- **Validation message:** it floats under its input box at the input's width (200 px for numbers, 420 px for text) and covers the rows below, clipped to the list. It used to push them down at full width.
 - **Gear menu:** Reset Setting is always enabled, followed by a separator, as in Code-OSS.
+- **No-op edits:** an edit that changes nothing writes nothing. Resetting a setting that is not set no longer saves an open `settings.json` that has unsaved changes, and no longer creates a missing file.
 - **Dropdown:**
   - color themes are sorted by label (ICU collation, as `localeCompare` does);
   - every option shows its value as dim detail text, and the default value has a "default" tag on the right;
@@ -43,6 +44,7 @@ Fixed after the comparison:
   - "Remove Keybinding" shows Del.
 
 Differences left:
+- **Opening style:** VS Code 1.143 opens Settings and Keyboard Shortcuts as a centered modal by default (`workbench.editor.useModal` is `"some"`). edoctsur opens them as editor tabs.
 - **Settings:**
   - only the 24 supported settings are listed, so search counts are lower ("theme": 3 against 22);
   - no Workspace tab and no "Backup and Sync Settings" button;

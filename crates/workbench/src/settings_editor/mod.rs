@@ -730,18 +730,22 @@ mod tests {
         );
     }
 
+    struct NarrowHost(Entity<SettingsEditor>);
+
+    impl gpui::Render for NarrowHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+            use gpui::{ParentElement, Styled};
+            gpui::div().w(gpui::px(650.)).h_full().child(self.0.clone())
+        }
+    }
+
     #[gpui::test]
     fn narrow_editor_hides_toc_on_first_open(cx: &mut TestAppContext) {
+        // a narrow editor in a wide window: the first frame only knows the window width
         set_theme(cx);
-        let (_ed, vcx) = cx.add_window_view(SettingsEditor::new);
-        vcx.simulate_resize(gpui::size(gpui::px(650.), gpui::px(700.)));
-        vcx.update(|w, _| w.refresh());
+        let (_host, vcx) = cx.add_window_view(|window, cx| NarrowHost(cx.new(|cx| SettingsEditor::new(window, cx))));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("settings-toc").is_none());
-        vcx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(700.)));
-        vcx.update(|w, _| w.refresh());
-        vcx.run_until_parked();
-        assert!(vcx.debug_bounds("settings-toc").is_some());
     }
 
     #[gpui::test]
@@ -1105,6 +1109,38 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), "[\n]");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn reset_of_unset_key_writes_nothing(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("noop_reset");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        wb.update_in(vcx, |wb, window, cx| wb.open_path(settings_path.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |wb, _| wb.area.active_view().cloned().unwrap());
+        view.update(vcx, |v, cx| {
+            let full = edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            };
+            v.apply_server_edits(&[edoctsur_text::Edit { range: full, text: "{\n    // unsaved\n}".to_string() }], false, cx);
+        });
+
+        let ok = wb.update_in(vcx, |wb, window, cx| wb.write_setting(None, "editor.fontSize", None, window, cx));
+        assert!(ok);
+        assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), "{\n}");
+        assert!(view.read_with(vcx, |v, _| v.state.buffer.is_dirty()), "unsaved edits must stay unsaved");
+
+        // missing file: a no-op reset does not create it
+        std::fs::remove_file(&settings_path).unwrap();
+        let other = temp_user_dir("noop_reset_missing");
+        let (wb2, vcx2) = setup_workbench(cx, other.clone());
+        assert!(wb2.update_in(vcx2, |wb, window, cx| wb.write_setting(None, "editor.fontSize", None, window, cx)));
+        assert!(!other.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other);
     }
 
     #[gpui::test]

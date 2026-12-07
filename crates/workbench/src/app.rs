@@ -383,21 +383,23 @@ impl Workbench {
                 format!("Error '{e}' while editing the keybinding. Please open 'keybindings.json' file and check for errors.")
             }
         })?;
+        // no edit, no save (Code-OSS saves only when there is an edit): keeps a dirty buffer unsaved
+        if updated == current_text {
+            return Ok(());
+        }
 
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
 
         if let Some((tab_id, view)) = open_tab {
-            if updated != current_text {
-                let full = edoctsur_text::Range {
-                    start: edoctsur_text::Position { line: 0, column: 0 },
-                    end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
-                };
-                view.update(cx, |v, cx| {
-                    v.apply_server_edits(&[edoctsur_text::Edit { range: full, text: updated }], false, cx);
-                });
-            }
+            let full = edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            };
+            view.update(cx, |v, cx| {
+                v.apply_server_edits(&[edoctsur_text::Edit { range: full, text: updated }], false, cx);
+            });
             let bytes = view.read(cx).state.buffer.to_bytes();
             edoctsur_text::save_atomic(&target, &bytes).map_err(|e| e.to_string())?;
             view.update(cx, |v, cx| {

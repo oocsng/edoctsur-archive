@@ -13,7 +13,7 @@ use crate::settings_schema::{Control, SettingDef, def};
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, MouseButton,
     MouseMoveEvent, ParentElement, Render, StatefulInteractiveElement, Styled, StyledText, TextRun, Window, canvas,
-    deferred, div, font, prelude::*, px, relative, transparent_black,
+    div, font, prelude::*, px, relative, transparent_black,
 };
 
 // Code-OSS layout metrics (logical px, from settingsEditor2.css / settingsEditor2.js).
@@ -435,24 +435,37 @@ impl SettingsEditor {
         let err_bg = color(cx, "inputValidation.errorBackground");
         let err_border = color(cx, "inputValidation.errorBorder");
         let err_fg = color_or(cx, &["inputValidation.errorForeground", "foreground"]);
-        // absolute under the control at its width, over the rows below (z-index 1 in Code-OSS)
+        // under the control at its width, over the rows below but clipped to the list
+        // (Code-OSS: absolute, z-index 1 inside the tree's scroll container)
         let render_error = |msg: String| {
-            deferred(
-                div()
-                    .debug_selector(move || format!("setting-error-{key}"))
-                    .absolute()
-                    .top(relative(1.0))
-                    .left_0()
-                    .w_full()
-                    .mt(px(-s))
-                    .p(px(5.0 * s))
-                    .bg(err_bg)
-                .border_1()
-                .border_color(err_border)
-                    .text_color(err_fg)
-                    .child(msg),
+            canvas(
+                move |bounds, window, cx| {
+                    let mut el = div()
+                        .debug_selector(move || format!("setting-error-{key}"))
+                        .w(bounds.size.width)
+                        .p(px(5.0 * s))
+                        .bg(err_bg)
+                        .border_1()
+                        .border_color(err_border)
+                        .text_color(err_fg)
+                        .child(msg)
+                        .into_any_element();
+                    el.layout_as_root(
+                        gpui::size(gpui::AvailableSpace::Definite(bounds.size.width), gpui::AvailableSpace::MinContent),
+                        window,
+                        cx,
+                    );
+                    let origin = bounds.origin - gpui::point(px(0.0), px(s));
+                    let mask = window.content_mask();
+                    window.defer_draw(el, origin, 1, Some(mask));
+                },
+                |_, _, _, _| {},
             )
-            .with_priority(1)
+            .absolute()
+            .top(relative(1.0))
+            .left_0()
+            .w_full()
+            .h(px(0.0))
         };
 
         let body: AnyElement = match &sdef.control {
