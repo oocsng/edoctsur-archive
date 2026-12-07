@@ -18,7 +18,6 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 use std::collections::{HashMap, HashSet};
-use std::ops::Range as ByteRange;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
@@ -43,11 +42,14 @@ const BORDER: f32 = 1.0;
 // source: .cache/code-oss/src/vs/workbench/contrib/search/browser/searchView.ts
 const NO_RESULTS_MSG: &str = "No results found. Review your configured exclusions and check your gitignore files";
 const LIMIT_MSG: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
+// source: .cache/code-oss/src/vs/workbench/contrib/search/browser/searchTreeModel/match.ts
+const MAX_PREVIEW_CHARS: usize = 250;
+const BEFORE_PREVIEW_CHARS: usize = 26;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SearchRow {
     File { path: PathBuf, count: usize, expanded: bool },
-    Match { path: PathBuf, range: Range, text: String, hls: Vec<ByteRange<usize>> },
+    Match { path: PathBuf, range: Range, before: String, inside: String, after: String },
 }
 
 pub struct SearchViewState {
@@ -122,6 +124,66 @@ fn after_replace_all_message(occurrences: usize, files: usize, replace_value: &s
     }
 }
 
+// source: .cache/code-oss/src/vs/base/common/strings.ts (lcut)
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn lcut(text: &str, n: usize, prefix: &str) -> String {
+    let trimmed = text.trim_start();
+    let total = col_len(trimmed) as usize;
+    if total < n {
+        return trimmed.to_string();
+    }
+
+    let mut cut_byte = 0usize;
+    let mut col = 0usize;
+    let mut prev_word = false;
+    for (byte_idx, c) in trimmed.char_indices() {
+        let curr_word = is_word_char(c);
+        if prev_word != curr_word {
+            if total - col < n {
+                break;
+            }
+            cut_byte = byte_idx;
+        }
+        col += c.len_utf16();
+        prev_word = curr_word;
+    }
+    if col == total && prev_word && n == 0 {
+        cut_byte = trimmed.len();
+    }
+
+    if cut_byte == 0 {
+        return trimmed.to_string();
+    }
+    format!("{prefix}{}", trimmed[cut_byte..].trim_start())
+}
+
+fn take_utf16(s: &str, max_units: usize) -> &str {
+    let mut units = 0;
+    for (i, c) in s.char_indices() {
+        let next = units + c.len_utf16();
+        if next > max_units {
+            return &s[..i];
+        }
+        units = next;
+    }
+    s
+}
+
+// source: .cache/code-oss/src/vs/workbench/contrib/search/browser/searchTreeModel/match.ts (MatchImpl.preview)
+fn match_preview(line: &str, cols: &std::ops::Range<u32>) -> (String, String, String) {
+    let start_byte = col_to_byte(line, cols.start).min(line.len());
+    let end_byte = col_to_byte(line, cols.end).clamp(start_byte, line.len());
+    let before = lcut(&line[..start_byte], BEFORE_PREVIEW_CHARS, "…");
+    let mut remaining = MAX_PREVIEW_CHARS.saturating_sub(col_len(&before) as usize);
+    let inside = take_utf16(&line[start_byte..end_byte], remaining).to_string();
+    remaining = remaining.saturating_sub(col_len(&inside) as usize);
+    let after = take_utf16(&line[end_byte..], remaining).to_string();
+    (before, inside, after)
+}
+
 fn build_rows(results: &[FileMatch], collapsed: &HashSet<PathBuf>) -> Vec<SearchRow> {
     let mut rows = Vec::new();
     for file in results {
@@ -133,23 +195,14 @@ fn build_rows(results: &[FileMatch], collapsed: &HashSet<PathBuf>) -> Vec<Search
         }
         for lm in &file.matches {
             let line = lm.preview.as_str();
-            let indent = line.len() - line.trim_start().len();
-            let text = line[indent..].to_string();
-            let hls: Vec<ByteRange<usize>> = lm
-                .ranges
-                .iter()
-                .map(|r| {
-                    let s = col_to_byte(line, r.start).saturating_sub(indent).min(text.len());
-                    let e = col_to_byte(line, r.end).saturating_sub(indent).min(text.len());
-                    s..e.max(s)
-                })
-                .collect();
-            let first = lm.ranges.first().cloned().unwrap_or(0..0);
-            let range = Range {
-                start: Position { line: lm.line, column: first.start },
-                end: Position { line: lm.line, column: first.end },
-            };
-            rows.push(SearchRow::Match { path: file.path.clone(), range, text, hls });
+            for cols in &lm.ranges {
+                let (before, inside, after) = match_preview(line, cols);
+                let range = Range {
+                    start: Position { line: lm.line, column: cols.start },
+                    end: Position { line: lm.line, column: cols.end },
+                };
+                rows.push(SearchRow::Match { path: file.path.clone(), range, before, inside, after });
+            }
         }
     }
     rows
@@ -1057,32 +1110,22 @@ impl Workbench {
                     )
                     .into_any_element()
             }
-            SearchRow::Match { path, range, text, hls } => {
+            SearchRow::Match { path, range, before, inside, after } => {
                 let rel = path.clone();
                 let line = range.start.line;
                 let cols = range.start.column..range.end.column;
-                let mut text_row = div()
+                let text_row = div()
                     .flex()
                     .items_center()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .whitespace_nowrap();
-                let mut cursor = 0usize;
-                for hl in hls {
-                    let start = hl.start.max(cursor).min(text.len());
-                    let end = hl.end.max(start).min(text.len());
-                    if start > cursor {
-                        text_row = text_row.child(text[cursor..start].to_string());
-                    }
-                    if end > start {
-                        text_row = text_row.child(div().bg(match_bg).rounded(px(2.0 * s)).child(text[start..end].to_string()));
-                    }
-                    cursor = end;
-                }
-                if cursor < text.len() {
-                    text_row = text_row.child(text[cursor..].to_string());
-                }
+                    .whitespace_nowrap()
+                    .when(!before.is_empty(), |d| d.child(before.clone()))
+                    .when(!inside.is_empty(), |d| {
+                        d.child(div().bg(match_bg).rounded(px(2.0 * s)).child(inside.clone()))
+                    })
+                    .when(!after.is_empty(), |d| d.child(after.clone()));
                 div()
                     .flex()
                     .items_center()
@@ -1513,5 +1556,59 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&a_path).unwrap(), "alice atexample.com\n");
         assert_eq!(std::fs::read_to_string(&b_path).unwrap(), "bob atexample.com\n");
+    }
+
+    #[test]
+    fn lcut_trims_and_cuts_at_word_boundary() {
+        assert_eq!(lcut("    let x = foo", 26, "…"), "let x = foo");
+        assert_eq!(
+            lcut("aaaa bbbb cccc dddd eeee ffff gggg hhhh foo", 26, "…"),
+            "…dddd eeee ffff gggg hhhh foo"
+        );
+        assert_eq!(lcut("foo bar", 4, "…"), "…bar");
+        assert_eq!(lcut("foo bar", 5, "…"), "foo bar");
+        assert_eq!(lcut("foo bar", 0, "…"), "…");
+    }
+
+    #[gpui::test]
+    fn two_matches_on_one_line_yield_two_rows_with_lcut_before(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("long.txt");
+        std::fs::write(&path, "foo aaaa bbbb cccc dddd eeee ffff gggg hhhh foo\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(false, window, cx);
+            wb.search.query.pattern = "foo".into();
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        let rows = wb.read_with(vcx, |wb, _| wb.search.rows.clone());
+        assert_eq!(rows.len(), 3, "1 file row + 2 match rows");
+        assert_eq!(
+            rows[0],
+            SearchRow::File { path: PathBuf::from("long.txt"), count: 2, expanded: true }
+        );
+        assert_eq!(
+            rows[1],
+            SearchRow::Match {
+                path: PathBuf::from("long.txt"),
+                range: Range { start: Position { line: 0, column: 0 }, end: Position { line: 0, column: 3 } },
+                before: String::new(),
+                inside: "foo".into(),
+                after: " aaaa bbbb cccc dddd eeee ffff gggg hhhh foo".into(),
+            }
+        );
+        assert_eq!(
+            rows[2],
+            SearchRow::Match {
+                path: PathBuf::from("long.txt"),
+                range: Range { start: Position { line: 0, column: 44 }, end: Position { line: 0, column: 47 } },
+                before: "…dddd eeee ffff gggg hhhh ".into(),
+                inside: "foo".into(),
+                after: String::new(),
+            }
+        );
     }
 }
