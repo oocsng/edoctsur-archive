@@ -224,6 +224,15 @@ fn paint_right_shoulder(bounds: Bounds<Pixels>, geom: TabGeometry, palette: TabP
     }
 }
 
+fn tab_codicon(content: &TabContent) -> Option<&'static str> {
+    match content {
+        // codicons.json lacks `settings-editor-label-icon`, so fall back to `settings`.
+        TabContent::Settings(_) => Some("settings"),
+        TabContent::Keybindings(_) => Some("keyboard"),
+        TabContent::Text(_) | TabContent::Notice { .. } => None,
+    }
+}
+
 impl Workbench {
     pub(crate) fn render_editor_area(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
@@ -356,7 +365,13 @@ impl Workbench {
             _ if active || hovered => Some("close"),
             _ => None,
         };
-        let file_icon = t.path.is_some().then(|| file_icons::file_icon(cx, &t.title, fg)).flatten();
+        let tab_icon = self
+            .area
+            .content
+            .get(&id)
+            .and_then(tab_codicon)
+            .map(|name| icon(name, file_icons::ICON_SLOT * s, fg).flex_none().into_any_element())
+            .or_else(|| t.path.is_some().then(|| file_icons::file_icon(cx, &t.title, fg)).flatten());
         let show_divider = !is_first && !active && !prev_active;
         let action_hover_bg = palette.action_hover_bg;
 
@@ -410,7 +425,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(px(geom.icon_label_gap))
-                    .children(file_icon)
+                    .children(tab_icon)
                     .child(div().when(t.preview, |d| d.italic()).child(t.title.clone())),
             )
             .child(
@@ -544,5 +559,27 @@ mod tests {
             vcx.run_until_parked();
             assert_eq!(wb.read_with(vcx, |wb, _| wb.area.model.tabs().len()), 1);
         }
+    }
+
+    #[gpui::test]
+    fn settings_and_keybindings_tab_icons(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ThemeGlobal(load_dark_2026())));
+        let (wb, vcx) = cx.add_window_view(|window, cx| {
+            let mut wb = Workbench::new(None, window, cx);
+            wb.run_command("workbench.action.openSettings", window, cx);
+            wb.run_command("workbench.action.openGlobalKeybindings", window, cx);
+            wb
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let tabs = wb.area.model.tabs();
+            assert_eq!(tabs.len(), 2);
+            let settings_icon = tab_codicon(&wb.area.content[&tabs[0].id]);
+            let kb_icon = tab_codicon(&wb.area.content[&tabs[1].id]);
+            assert_eq!(settings_icon, Some("settings"));
+            assert_eq!(kb_icon, Some("keyboard"));
+            assert!(crate::icons::codepoint(settings_icon.unwrap()).is_some());
+            assert!(crate::icons::codepoint(kb_icon.unwrap()).is_some());
+        });
     }
 }

@@ -31,6 +31,11 @@ const MENUS: &[(&str, &[Item])] = &[
             Sep,
             Cmd("Close Editor", "workbench.action.closeActiveEditor"),
             Sep,
+            // shortcut: Preferences is a flat heading with its two entries below, not a fly-out submenu.
+            Heading("Preferences"),
+            Cmd("Settings", "workbench.action.openSettings"),
+            Cmd("Keyboard Shortcuts", "workbench.action.openGlobalKeybindings"),
+            Sep,
             Cmd("Exit", "workbench.action.quit"),
         ],
     ),
@@ -185,6 +190,7 @@ impl Workbench {
             Heading(text) => div().h(px(26. * s)).px(px(26. * s)).flex().items_center().justify_between().child(*text).child(icon("chevron-right", 16. * s, fg)).into_any_element(),
             Cmd(label, command) => div()
                 .id(("menu-item", i))
+                .debug_selector(move || (*command).into())
                 .h(px(26. * s))
                 .px(px(26. * s))
                 .flex()
@@ -219,5 +225,72 @@ impl Workbench {
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colors::ThemeGlobal;
+    use crate::editor_area::TabContent;
+    use edoctsur_theme::Theme;
+    use gpui::{Modifiers, TestAppContext};
+
+    fn load_dark_2026() -> Theme {
+        Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap()
+    }
+
+    #[gpui::test]
+    fn file_menu_has_preferences(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ThemeGlobal(load_dark_2026())));
+        let (_, file_items) = MENUS.iter().find(|(name, _)| *name == "File").expect("File menu");
+
+        let pref_pos = file_items
+            .iter()
+            .position(|item| matches!(item, Heading("Preferences")))
+            .expect("Preferences heading in File menu");
+        let exit_pos = file_items
+            .iter()
+            .position(|item| matches!(item, Cmd("Exit", "workbench.action.quit")))
+            .expect("Exit item in File menu");
+        assert!(pref_pos > 0 && matches!(file_items[pref_pos - 1], Sep), "separator before Preferences");
+        assert!(matches!(file_items.get(pref_pos + 1), Some(Cmd("Settings", "workbench.action.openSettings"))));
+        assert!(matches!(file_items.get(pref_pos + 2), Some(Cmd("Keyboard Shortcuts", "workbench.action.openGlobalKeybindings"))));
+        assert!(matches!(file_items.get(pref_pos + 3), Some(Sep)), "separator after Preferences group");
+        assert!(pref_pos + 3 < exit_pos, "Preferences group comes before Exit");
+
+        let (settings_keys, kb_keys) = cx.update(|cx| {
+            (shortcut_text("workbench.action.openSettings", cx), shortcut_text("workbench.action.openGlobalKeybindings", cx))
+        });
+        assert_eq!(settings_keys, "Ctrl+,");
+        assert_eq!(kb_keys, "Ctrl+K Ctrl+S");
+
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+        wb.update(vcx, |wb, cx| {
+            wb.open_menu = Some(0);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        let settings_bounds = vcx.debug_bounds("workbench.action.openSettings").expect("Settings menu item");
+        vcx.simulate_click(settings_bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let active = wb.area.model.active().and_then(|id| wb.area.content.get(&id));
+            assert!(matches!(active, Some(TabContent::Settings(_))), "Settings menu item opens Settings editor");
+        });
+
+        wb.update(vcx, |wb, cx| {
+            wb.open_menu = Some(0);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let kb_bounds = vcx.debug_bounds("workbench.action.openGlobalKeybindings").expect("Keyboard Shortcuts menu item");
+        vcx.simulate_click(kb_bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            let active = wb.area.model.active().and_then(|id| wb.area.content.get(&id));
+            assert!(matches!(active, Some(TabContent::Keybindings(_))), "Keyboard Shortcuts menu item opens Keybindings editor");
+        });
     }
 }
