@@ -14,6 +14,7 @@ pub mod folder_dialog;
 pub mod hover;
 pub mod icons;
 pub mod json_edit;
+pub mod keybinding_rows;
 pub mod keybindings;
 pub mod keymap;
 pub mod layout;

@@ -5,7 +5,8 @@ use crate::commands::{COMMANDS, palette_label};
 use crate::editor_view::EditorView;
 use crate::file_icons;
 use crate::icons::icon;
-use crate::keymap::{KEYMAP, key_label};
+use crate::keybinding_rows::effective_keys;
+use crate::keymap::{Keymap, key_label};
 use crate::layout::LIST_ROW_HEIGHT;
 use crate::scale::ui_scale;
 use crate::settings::SearchSettings;
@@ -102,8 +103,10 @@ struct CommandsProvider {
 }
 
 impl QuickProvider for CommandsProvider {
-    fn items(&mut self, filter: &str, _cx: &mut App) -> Vec<QuickItem> {
+    fn items(&mut self, filter: &str, cx: &mut App) -> Vec<QuickItem> {
         let query = filter.trim_start();
+        let default_km = Keymap::default();
+        let keymap = cx.try_global::<Keymap>().unwrap_or(&default_km);
         let mut recent_items: Vec<(usize, QuickItem)> = Vec::new();
         let mut other_items: Vec<QuickItem> = Vec::new();
 
@@ -115,7 +118,7 @@ impl QuickProvider for CommandsProvider {
                 let Some(hits) = matches_words_or_substring(query, &label) else { continue };
                 hits
             };
-            let keybinding = KEYMAP.iter().find(|(_, id)| *id == cmd.id).map(|(k, _)| key_label(k));
+            let keybinding = effective_keys(keymap, cmd.id).map(|k| key_label(&k));
             let item = QuickItem {
                 label,
                 label_hits,

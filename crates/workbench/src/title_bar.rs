@@ -1,7 +1,8 @@
 use crate::app::{Workbench, at};
 use crate::colors::color;
 use crate::icons::icon;
-use crate::keymap::{KEYMAP, key_label};
+use crate::keybinding_rows::effective_keys;
+use crate::keymap::{Keymap, key_label};
 use crate::layout::*;
 use crate::scale::ui_scale;
 use gpui::{
@@ -76,8 +77,10 @@ pub(crate) fn menu_command_ids() -> Vec<&'static str> {
         .collect()
 }
 
-fn shortcut_text(command: &str) -> String {
-    KEYMAP.iter().find(|(_, c)| *c == command).map(|(keys, _)| key_label(keys)).unwrap_or_default()
+pub(crate) fn shortcut_text(command: &str, cx: &gpui::App) -> String {
+    let default = Keymap::default();
+    let km = cx.try_global::<Keymap>().unwrap_or(&default);
+    effective_keys(km, command).map(|keys| key_label(&keys)).unwrap_or_default()
 }
 
 fn control(id: &'static str, area: WindowControlArea, glyph: &'static str, fg: gpui::Hsla, hover: gpui::Hsla, s: f32) -> impl IntoElement {
@@ -190,7 +193,7 @@ impl Workbench {
                 .gap(px(32. * s))
                 .hover(move |s| s.bg(sel_bg).text_color(sel_fg))
                 .child(*label)
-                .child(div().opacity(0.8).child(shortcut_text(command)))
+                .child(div().opacity(0.8).child(shortcut_text(command, cx)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_menu = None;
                     this.run_command(command, window, cx);

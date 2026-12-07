@@ -18,6 +18,10 @@ impl Keymap {
         Self { user }
     }
 
+    pub fn user_bindings(&self) -> &[UserBinding] {
+        &self.user
+    }
+
     /// Returns the last matching user binding (excluding removals) for `keystroke` under `ctx`.
     pub fn user_command_for(&self, keystroke: &str, ctx: &ContextKeys) -> Option<&str> {
         self.user

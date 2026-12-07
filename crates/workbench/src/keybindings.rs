@@ -20,6 +20,7 @@ pub struct UserBinding {
     pub command: String,
     pub remove: bool,
     pub when: Option<Expr>,
+    pub when_text: Option<String>,
 }
 
 fn is_known_command(id: &str) -> bool {
@@ -154,11 +155,11 @@ fn parse_checked(text: &str) -> Result<(Vec<UserBinding>, Vec<String>), String> 
                 continue;
             }
         };
-        let when = match obj.get("when") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) if s.trim().is_empty() => None,
+        let (when, when_text) = match obj.get("when") {
+            None | Some(Value::Null) => (None, None),
+            Some(Value::String(s)) if s.trim().is_empty() => (None, None),
             Some(Value::String(s)) => match Expr::parse(s) {
-                Ok(expr) => Some(expr),
+                Ok(expr) => (Some(expr), Some(s.clone())),
                 Err(e) => {
                     warnings.push(format!("keybindings.json[{idx}]: invalid \"when\" {s:?}: {e}"));
                     continue;
@@ -172,7 +173,7 @@ fn parse_checked(text: &str) -> Result<(Vec<UserBinding>, Vec<String>), String> 
         if obj.get("args").is_some_and(|v| !v.is_null()) {
             warnings.push(format!("keybindings.json[{idx}]: ignoring unsupported \"args\" for {cmd_id:?}"));
         }
-        bindings.push(UserBinding { keys, command: cmd_id.to_string(), remove, when });
+        bindings.push(UserBinding { keys, command: cmd_id.to_string(), remove, when, when_text });
     }
     Ok((bindings, warnings))
 }

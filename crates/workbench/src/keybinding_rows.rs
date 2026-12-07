@@ -1,0 +1,304 @@
+//! Effective keybinding rows for the Keyboard Shortcuts editor, command palette, and menus.
+
+use crate::commands::{COMMANDS, palette_label};
+use crate::keymap::{KEYMAP, Keymap};
+use icu_collator::options::CollatorOptions;
+use icu_collator::{CollatorBorrowed, CollatorPreferences};
+use std::cmp::Ordering;
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    System,
+    User,
+}
+
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::System => "System",
+            Source::User => "User",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeybindingRow {
+    pub command: String,
+    pub label: Option<String>,
+    pub keys: Option<String>,
+    pub when: Option<String>,
+    pub source: Source,
+}
+
+fn command_label(id: &str) -> Option<String> {
+    COMMANDS.iter().find(|c| c.id == id).map(palette_label)
+}
+
+fn is_default_removed(keymap: &Keymap, keys: &str, command: &str) -> bool {
+    keymap.user_bindings().iter().any(|b| {
+        b.remove && b.command == command && (b.keys.is_empty() || b.keys == keys) && b.when.is_none()
+    })
+}
+
+fn locale_compare(a: &str, b: &str) -> Ordering {
+    thread_local! {
+        static COLLATOR: CollatorBorrowed<'static> =
+            icu_collator::Collator::try_new(CollatorPreferences::default(), CollatorOptions::default())
+                .expect("root collation data is compiled in");
+    }
+    COLLATOR.with(|c| c.compare(a, b))
+}
+
+/// Effective keybinding rows ordered by precedence (highest first):
+/// user entries in reverse file order, surviving defaults in reverse `KEYMAP` order,
+/// then unbound `COMMANDS` entries.
+pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
+    let mut rows = Vec::new();
+    let mut bound_commands = HashSet::new();
+
+    for b in keymap.user_bindings().iter().rev() {
+        if b.remove {
+            continue;
+        }
+        let keys = (!b.keys.is_empty()).then(|| b.keys.clone());
+        if keys.is_some() {
+            bound_commands.insert(b.command.clone());
+        }
+        rows.push(KeybindingRow {
+            label: command_label(&b.command),
+            command: b.command.clone(),
+            keys,
+            when: b.when_text.clone(),
+            source: Source::User,
+        });
+    }
+
+    for &(keys, command) in KEYMAP.iter().rev() {
+        if is_default_removed(keymap, keys, command) {
+            continue;
+        }
+        bound_commands.insert(command.to_string());
+        rows.push(KeybindingRow {
+            command: command.to_string(),
+            label: command_label(command),
+            keys: Some(keys.to_string()),
+            when: None,
+            source: Source::System,
+        });
+    }
+
+    for cmd in COMMANDS {
+        if !bound_commands.contains(cmd.id) {
+            rows.push(KeybindingRow {
+                command: cmd.id.to_string(),
+                label: Some(palette_label(cmd)),
+                keys: None,
+                when: None,
+                source: Source::System,
+            });
+        }
+    }
+
+    rows
+}
+
+/// Effective keybinding rows sorted like Code-OSS `compareKeybindingData`.
+pub fn rows_sorted(keymap: &Keymap) -> Vec<KeybindingRow> {
+    let mut rows = rows_by_precedence(keymap);
+    rows.sort_by(|a, b| {
+        b.keys
+            .is_some()
+            .cmp(&a.keys.is_some())
+            .then_with(|| b.label.is_some().cmp(&a.label.is_some()))
+            .then_with(|| match (&a.label, &b.label) {
+                (Some(la), Some(lb)) => locale_compare(la, lb),
+                _ => Ordering::Equal,
+            })
+            .then_with(|| a.command.cmp(&b.command))
+            .then_with(|| {
+                let rank = |s: Source| match s {
+                    Source::User => 0u8,
+                    Source::System => 1u8,
+                };
+                rank(a.source).cmp(&rank(b.source))
+            })
+    });
+    rows
+}
+
+/// Highest-precedence bound keystroke for `command`, if any.
+pub fn effective_keys(keymap: &Keymap, command: &str) -> Option<String> {
+    if let Some(b) = keymap.user_bindings().iter().rev().find(|b| !b.remove && b.command == command) {
+        return (!b.keys.is_empty()).then(|| b.keys.clone());
+    }
+    // The first default is the primary key VS Code shows (Ctrl+Shift+P before F1, Ctrl+F4 before Ctrl+W).
+    KEYMAP
+        .iter()
+        .find(|(k, c)| *c == command && !is_default_removed(keymap, k, c))
+        .map(|(k, _)| (*k).to_string())
+}
+
+/// Formats edoctsur's keystroke form (`"ctrl-shift-p"`, `"ctrl-k ctrl-s"`) into VS Code's
+/// `keybindings.json` form (`"ctrl+shift+p"`, `"ctrl+k ctrl+s"`).
+pub fn user_settings_label(keys: &str) -> String {
+    let part = |mut p: &str| {
+        let mut tokens = Vec::new();
+        loop {
+            if let Some(rest) = p.strip_prefix("ctrl-").filter(|r| !r.is_empty()) {
+                tokens.push("ctrl");
+                p = rest;
+            } else if let Some(rest) = p.strip_prefix("alt-").filter(|r| !r.is_empty()) {
+                tokens.push("alt");
+                p = rest;
+            } else if let Some(rest) = p.strip_prefix("shift-").filter(|r| !r.is_empty()) {
+                tokens.push("shift");
+                p = rest;
+            } else {
+                break;
+            }
+        }
+        tokens.push(p);
+        tokens.join("+")
+    };
+    keys.split(' ').map(part).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keybindings::parse;
+
+    #[test]
+    fn rows_include_unbound_commands() {
+        let km = Keymap::default();
+        let rows = rows_by_precedence(&km);
+        let row_cmds: HashSet<&str> = rows.iter().map(|r| r.command.as_str()).collect();
+        for cmd in COMMANDS {
+            assert!(row_cmds.contains(cmd.id), "missing command {}", cmd.id);
+        }
+        let quit = rows.iter().find(|r| r.command == "workbench.action.quit").expect("quit row");
+        assert_eq!(quit.keys, None);
+        assert_eq!(quit.label.as_deref(), Some("Quit"));
+        assert_eq!(quit.source, Source::System);
+
+        let open_kb_json = rows
+            .iter()
+            .find(|r| r.command == "workbench.action.openGlobalKeybindingsFile")
+            .expect("openGlobalKeybindingsFile row");
+        assert_eq!(open_kb_json.keys, None);
+        assert_eq!(open_kb_json.label.as_deref(), Some("Preferences: Open Keyboard Shortcuts (JSON)"));
+    }
+
+    #[test]
+    fn user_binding_first_and_removal_hides_default() {
+        let (bindings, warnings) = parse(
+            r#"[
+                { "key": "ctrl+b", "command": "workbench.action.togglePanel", "when": "editorTextFocus" },
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ]"#,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let km = Keymap::new(bindings);
+
+        assert_eq!(effective_keys(&km, "workbench.action.togglePanel").as_deref(), Some("ctrl-b"));
+
+        let rows = rows_by_precedence(&km);
+        let panel_rows: Vec<&KeybindingRow> = rows.iter().filter(|r| r.command == "workbench.action.togglePanel").collect();
+        assert_eq!(panel_rows.len(), 1, "default ctrl-j row must be gone, got {panel_rows:?}");
+        assert_eq!(panel_rows[0].keys.as_deref(), Some("ctrl-b"));
+        assert_eq!(panel_rows[0].when.as_deref(), Some("editorTextFocus"));
+        assert_eq!(panel_rows[0].source, Source::User);
+        assert_eq!(panel_rows[0].source.label(), "User");
+        assert_eq!(Source::System.label(), "System");
+        assert_eq!(rows[0].command, "workbench.action.togglePanel", "user binding has highest precedence");
+    }
+
+    #[test]
+    fn sorted_like_code_oss() {
+        let (bindings, warnings) = parse(
+            r#"[
+                { "key": "ctrl+alt+p", "command": "workbench.action.togglePanel" }
+            ]"#,
+        );
+        assert!(warnings.is_empty());
+        let km = Keymap::new(bindings);
+        let rows = rows_sorted(&km);
+
+        // 1. Bound rows come strictly before unbound rows.
+        let first_unbound = rows.iter().position(|r| r.keys.is_none()).expect("has unbound rows");
+        assert!(rows[..first_unbound].iter().all(|r| r.keys.is_some()));
+        assert!(rows[first_unbound..].iter().all(|r| r.keys.is_none()));
+
+        // 2. Within bound rows, rows with a label come strictly before rows without a label.
+        let bound = &rows[..first_unbound];
+        let first_unlabelled = bound.iter().position(|r| r.label.is_none()).expect("has unlabelled bound rows");
+        assert!(bound[..first_unlabelled].iter().all(|r| r.label.is_some()));
+        assert!(bound[first_unlabelled..].iter().all(|r| r.label.is_none()));
+
+        // 3. Within labelled bound rows, labels are in root localeCompare order.
+        let labelled = &bound[..first_unlabelled];
+        for pair in labelled.windows(2) {
+            let ord = locale_compare(pair[0].label.as_deref().unwrap(), pair[1].label.as_deref().unwrap());
+            assert!(ord != Ordering::Greater, "out of order: {:?} vs {:?}", pair[0].label, pair[1].label);
+        }
+
+        // 4. For the same command, User comes before System.
+        let panel_rows: Vec<&KeybindingRow> = rows.iter().filter(|r| r.command == "workbench.action.togglePanel").collect();
+        assert_eq!(panel_rows.len(), 2);
+        assert_eq!(panel_rows[0].source, Source::User);
+        assert_eq!(panel_rows[1].source, Source::System);
+
+        // 5. Within unlabelled bound rows, command ids are sorted ascending.
+        let unlabelled = &bound[first_unlabelled..];
+        for pair in unlabelled.windows(2) {
+            assert!(pair[0].command <= pair[1].command, "unlabelled out of order: {} vs {}", pair[0].command, pair[1].command);
+        }
+    }
+
+    #[test]
+    fn user_settings_label_formats_keys_and_chords() {
+        assert_eq!(user_settings_label("ctrl-shift-p"), "ctrl+shift+p");
+        assert_eq!(user_settings_label("ctrl-k ctrl-s"), "ctrl+k ctrl+s");
+        assert_eq!(user_settings_label("ctrl--"), "ctrl+-");
+        assert_eq!(user_settings_label("-"), "-");
+        assert_eq!(user_settings_label("ctrl-+"), "ctrl++");
+        assert_eq!(user_settings_label("f1"), "f1");
+    }
+
+    #[gpui::test]
+    fn palette_chip_uses_user_key(cx: &mut gpui::TestAppContext) {
+        use crate::app::Workbench;
+        use crate::colors::ThemeGlobal;
+        use crate::title_bar::shortcut_text;
+        use edoctsur_theme::Theme;
+
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        let (bindings, warnings) = parse(
+            r#"[
+                { "key": "ctrl+b", "command": "workbench.action.togglePanel" },
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ]"#,
+        );
+        assert!(warnings.is_empty());
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(Keymap::new(bindings));
+        });
+        let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
+        win.update(cx, |wb, window, cx| wb.open_quick(">", window, cx)).unwrap();
+
+        let chip = win
+            .read_with(cx, |wb, _| {
+                wb.quick_items()
+                    .iter()
+                    .find(|item| item.label == "View: Toggle Panel Visibility")
+                    .and_then(|item| item.keybinding.clone())
+            })
+            .unwrap();
+        assert_eq!(chip.as_deref(), Some("Ctrl+B"));
+
+        let menu_shortcut = cx.update(|cx| shortcut_text("workbench.action.togglePanel", cx));
+        assert_eq!(menu_shortcut, "Ctrl+B");
+    }
+}
