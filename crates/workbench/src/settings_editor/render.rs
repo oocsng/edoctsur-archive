@@ -1,0 +1,735 @@
+//! Rendering for the Settings editor, following Code-OSS `settingsEditor2.css` layout data.
+use super::{
+    ListRow, NARROW_TOTAL_WIDTH, SettingsEditor, SettingsEditorEvent, TOC_MIN_WIDTH, effective_value,
+};
+use crate::colors::{color, hsla, rgba_or};
+use crate::controls::checkbox;
+use crate::editor_view::EditorFont;
+use crate::icons::icon;
+use crate::markdown::{self, Block, Inline};
+use crate::scale::ui_scale;
+use crate::settings_editor::search::count_text;
+use crate::settings_schema::{Control, SettingDef, def};
+use gpui::{
+    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseMoveEvent,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, canvas, div, prelude::*, px,
+    transparent_black,
+};
+
+// Code-OSS layout metrics (logical px, from settingsEditor2.css / settingsEditor2.js).
+const EDITOR_MAX_WIDTH: f32 = 1400.0;
+const HEADER_MARGIN_TOP: f32 = 11.0;
+const HEADER_PAD_TOP: f32 = 3.0;
+const HEADER_PAD_X: f32 = 24.0;
+const COUNT_MARGIN_RIGHT: f32 = 3.0;
+const COUNT_PAD_Y: f32 = 2.0;
+const COUNT_PAD_X: f32 = 3.0;
+const COUNT_RADIUS: f32 = 2.0;
+const COUNT_FONT: f32 = 11.0;
+const HEADER_CONTROLS_MARGIN_TOP: f32 = 10.0;
+const TAB_FONT: f32 = 13.0;
+const TAB_PAD_TOP: f32 = 7.0;
+const TAB_PAD_BOTTOM: f32 = 6.5;
+const TAB_PAD_X: f32 = 8.0;
+
+const BODY_MARGIN_TOP: f32 = 14.0;
+const TOC_PAD_LEFT: f32 = 24.0;
+const TOC_ROW_HEIGHT: f32 = 22.0;
+const TOC_INDENT: f32 = 12.0;
+
+const LIST_PAD_X: f32 = 24.0;
+const LIST_NARROW_PAD_LEFT: f32 = 33.0;
+const LIST_LINE_HEIGHT_EM: f32 = 1.4;
+const BODY_FONT: f32 = 13.0;
+
+const GROUP_PAD: f32 = 10.0;
+const GROUP_PAD_LEFT: f32 = 15.0;
+const GROUP_FONT_L1: f32 = 26.0;
+const GROUP_FONT_L2: f32 = 22.0;
+const GROUP_FONT_L3: f32 = 18.0;
+
+const ITEM_PAD_TOP: f32 = 12.0;
+const ITEM_PAD_X: f32 = 14.0;
+const ITEM_PAD_BOTTOM: f32 = 18.0;
+const ITEM_BOOL_PAD_BOTTOM: f32 = 26.0;
+const TITLE_PAD_BOTTOM: f32 = 2.0;
+const DESC_MARGIN_TOP: f32 = -1.0;
+const VALUE_MARGIN_TOP: f32 = 9.0;
+
+const NUMBER_MIN_WIDTH: f32 = 200.0;
+const TEXT_WIDTH: f32 = 420.0;
+
+const CODE_FONT: f32 = 11.0;
+const CODE_PAD_Y: f32 = 1.0;
+const CODE_PAD_X: f32 = 3.0;
+const CODE_RADIUS: f32 = 4.0;
+
+const MOD_BAR_LEFT: f32 = 5.0;
+const MOD_BAR_TOP: f32 = 15.0;
+const MOD_BAR_BOTTOM: f32 = 18.0;
+const MOD_BAR_BOOL_BOTTOM: f32 = 23.0;
+const MOD_BAR_WIDTH: f32 = 2.0;
+
+const GEAR_SIZE: f32 = 22.0;
+const GEAR_LEFT: f32 = -22.0;
+const GEAR_TOP: f32 = 8.0;
+const GEAR_ICON_SIZE: f32 = 16.0;
+
+const NO_RESULTS_MARGIN_TOP: f32 = 20.0;
+const NO_RESULTS_PAD_X: f32 = 24.0;
+
+fn opt_color(cx: &App, key: &str) -> Hsla {
+    rgba_or(cx, &[key]).map_or_else(transparent_black, hsla)
+}
+
+fn render_inline_nodes(
+    inlines: &[Inline],
+    base_bold: bool,
+    row_idx: usize,
+    cx: &mut Context<SettingsEditor>,
+) -> AnyElement {
+    let s = ui_scale(cx);
+    let fg = color(cx, "foreground");
+    let link_fg = color(cx, "textLink.foreground");
+    let link_active = color(cx, "textLink.activeForeground");
+    let pre_fg = color(cx, "textPreformat.foreground");
+    let pre_bg = opt_color(cx, "textPreformat.background");
+    let pre_border = opt_color(cx, "textPreformat.border");
+    let code_family = cx
+        .try_global::<EditorFont>()
+        .map(|f| f.font.family.clone())
+        .unwrap_or_else(|| "Consolas".into());
+
+    let mut children: Vec<AnyElement> = Vec::new();
+    for (si, span) in inlines.iter().enumerate() {
+        if span.text.is_empty() {
+            continue;
+        }
+        // `#setting.key#` links inside backticks or text
+        if span.code
+            && span.text.starts_with('#')
+            && span.text.ends_with('#')
+            && span.text.len() > 2
+        {
+            let target_key = &span.text[1..span.text.len() - 1];
+            if let Some(target_def) = def(target_key) {
+                let label = format!("{}: {}", target_def.category, target_def.label);
+                let target = target_def.key.as_str();
+                children.push(
+                    div()
+                        .id(("setting-ref", row_idx * 100 + si))
+                        .flex()
+                        .text_color(link_fg)
+                        .cursor_pointer()
+                        .hover(move |st| st.text_color(link_active).underline())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.reveal_setting(target, cx);
+                        }))
+                        .child(label)
+                        .into_any_element(),
+                );
+            } else {
+                children.push(
+                    div()
+                        .flex()
+                        .text_color(link_fg)
+                        .child(target_key.to_string())
+                        .into_any_element(),
+                );
+            }
+            continue;
+        }
+
+        if span.code {
+            let mut pill = div()
+                .flex()
+                .items_center()
+                .font_family(code_family.clone())
+                .text_size(px(CODE_FONT * s))
+                .py(px(CODE_PAD_Y * s))
+                .px(px(CODE_PAD_X * s))
+                .rounded(px(CODE_RADIUS * s))
+                .text_color(pre_fg)
+                .bg(pre_bg)
+                .child(span.text.clone());
+            if pre_border.a > 0.0 {
+                pill = pill.border_1().border_color(pre_border);
+            }
+            children.push(pill.into_any_element());
+            continue;
+        }
+
+        if span.link {
+            children.push(
+                div()
+                    .id(("setting-link", row_idx * 100 + si))
+                    .flex()
+                    .text_color(link_fg)
+                    .hover(move |st| st.text_color(link_active).underline())
+                    .child(span.text.clone())
+                    .into_any_element(),
+            );
+            continue;
+        }
+
+        let mut el = div().text_color(fg).child(span.text.clone());
+        if base_bold || span.bold {
+            el = el.font_weight(FontWeight::BOLD);
+        }
+        if span.italic {
+            el = el.italic();
+        }
+        children.push(el.into_any_element());
+    }
+
+    div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .gap_x(px(0.0))
+        .children(children)
+        .into_any_element()
+}
+
+fn render_markdown_blocks(blocks: &[Block], row_idx: usize, cx: &mut Context<SettingsEditor>) -> AnyElement {
+    let s = ui_scale(cx);
+    let children: Vec<AnyElement> = blocks
+        .iter()
+        .enumerate()
+        .map(|(bi, block)| match block {
+            Block::Paragraph(inlines) => render_inline_nodes(inlines, false, row_idx * 16 + bi, cx),
+            Block::Heading(_, inlines) => render_inline_nodes(inlines, true, row_idx * 16 + bi, cx),
+            Block::List { ordered, start, items } => {
+                let rows: Vec<AnyElement> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(ii, item)| {
+                        let marker = if *ordered {
+                            format!("{}. ", start + ii as u64)
+                        } else {
+                            "\u{2022} ".to_string()
+                        };
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .child(div().flex_shrink_0().child(marker))
+                            .child(div().flex_1().min_w_0().child(render_markdown_blocks(item, row_idx * 16 + ii, cx)))
+                            .into_any_element()
+                    })
+                    .collect();
+                div().w_full().flex().flex_col().pl(px(16.0 * s)).gap(px(2.0 * s)).children(rows).into_any_element()
+            }
+            Block::Quote(inner) => div()
+                .w_full()
+                .pl(px(8.0 * s))
+                .border_l_2()
+                .border_color(color(cx, "settings.headerBorder"))
+                .child(render_markdown_blocks(inner, row_idx * 16 + bi, cx))
+                .into_any_element(),
+            Block::Code { code, .. } => div()
+                .w_full()
+                .text_size(px(CODE_FONT * s))
+                .py(px(CODE_PAD_Y * s))
+                .px(px(CODE_PAD_X * s))
+                .rounded(px(CODE_RADIUS * s))
+                .bg(opt_color(cx, "textPreformat.background"))
+                .text_color(color(cx, "textPreformat.foreground"))
+                .child(code.clone())
+                .into_any_element(),
+            Block::Rule => div().w_full().h(px(1.0)).bg(color(cx, "settings.headerBorder")).into_any_element(),
+        })
+        .collect();
+
+    div().w_full().flex().flex_col().gap(px(4.0 * s)).children(children).into_any_element()
+}
+
+impl SettingsEditor {
+    fn render_description(&self, sdef: &SettingDef, row_idx: usize, cx: &mut Context<Self>) -> AnyElement {
+        if sdef.markdown {
+            let blocks = markdown::parse(&sdef.description);
+            render_markdown_blocks(&blocks, row_idx, cx)
+        } else {
+            div().w_full().child(sdef.description.clone()).into_any_element()
+        }
+    }
+
+    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
+        let desc_fg = color(cx, "descriptionForeground");
+        let header_border = color(cx, "settings.headerBorder");
+        let header_fg = color(cx, "settings.headerForeground");
+
+        let count_badge = self.is_searching().then(|| {
+            let label = count_text(self.search_results.len());
+            div()
+                .debug_selector(|| "settings-search-count".into())
+                .absolute()
+                .right(px(COUNT_MARGIN_RIGHT * s))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .py(px(COUNT_PAD_Y * s))
+                        .px(px(COUNT_PAD_X * s))
+                        .rounded(px(COUNT_RADIUS * s))
+                        .text_size(px(COUNT_FONT * s))
+                        .text_color(desc_fg)
+                        .child(label),
+                )
+        });
+
+        let search_row = div()
+            .relative()
+            .w_full()
+            .child(self.query.clone())
+            .children(count_badge);
+
+        // Single "User" tab (workspace settings are not supported yet).
+        let user_tab = div()
+            .id("settings-tab-user")
+            .debug_selector(|| "settings-tab-user".into())
+            .text_size(px(TAB_FONT * s))
+            .pt(px(TAB_PAD_TOP * s))
+            .pb(px(TAB_PAD_BOTTOM * s))
+            .px(px(TAB_PAD_X * s))
+            .text_color(header_fg)
+            .opacity(1.0)
+            .border_b_1()
+            .border_color(header_fg)
+            .cursor_pointer()
+            .child("User");
+
+        let controls_row = div()
+            .w_full()
+            .mt(px(HEADER_CONTROLS_MARGIN_TOP * s))
+            .border_b_1()
+            .border_color(header_border)
+            .flex()
+            .items_center()
+            .child(user_tab);
+
+        div()
+            .w_full()
+            .flex_none()
+            .mt(px(HEADER_MARGIN_TOP * s))
+            .pt(px(HEADER_PAD_TOP * s))
+            .px(px(HEADER_PAD_X * s))
+            .flex()
+            .flex_col()
+            .child(search_row)
+            .child(controls_row)
+    }
+
+    fn render_toc(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
+        let fg = color(cx, "foreground");
+        let hover_bg = opt_color(cx, "list.hoverBackground");
+        let active_fg = color(cx, "settings.headerForeground");
+
+        let items: Vec<AnyElement> = self
+            .toc_entries
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| {
+                let selected = self.selected_toc == entry.id;
+                let indent = f32::from(entry.level.saturating_sub(1)) * TOC_INDENT * s;
+                let id_str = entry.id.clone();
+                let sel_tag = format!("settings-toc-{}", entry.id);
+                div()
+                    .id(("settings-toc", i))
+                    .debug_selector(move || sel_tag.clone())
+                    .w_full()
+                    .h(px(TOC_ROW_HEIGHT * s))
+                    .pl(px(indent))
+                    .pr(px(8.0 * s))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(move |st| st.bg(hover_bg))
+                    .when(selected, |d| d.font_weight(FontWeight::BOLD).text_color(active_fg).opacity(1.0))
+                    .when(!selected, |d| d.text_color(fg).opacity(0.9))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_toc(&id_str, cx);
+                    }))
+                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(entry.label.clone()))
+                    .into_any_element()
+            })
+            .collect();
+
+        div()
+            .id("settings-toc")
+            .debug_selector(|| "settings-toc".into())
+            .w(px(self.toc_width * s))
+            .flex_none()
+            .h_full()
+            .pl(px(TOC_PAD_LEFT * s))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .children(items)
+    }
+
+    fn render_group_title(&self, label: &str, level: u8, cx: &App) -> AnyElement {
+        let s = ui_scale(cx);
+        let font_size = match level {
+            1 => GROUP_FONT_L1,
+            2 => GROUP_FONT_L2,
+            _ => GROUP_FONT_L3,
+        };
+        div()
+            .w_full()
+            .py(px(GROUP_PAD * s))
+            .pl(px(GROUP_PAD_LEFT * s))
+            .pr(px(GROUP_PAD * s))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(font_size * s))
+            .text_color(color(cx, "settings.headerForeground"))
+            .child(label.to_string())
+            .into_any_element()
+    }
+
+    fn render_setting_item(&self, row_idx: usize, key: &'static str, commonly_used: bool, cx: &mut Context<Self>) -> AnyElement {
+        let Some(sdef) = def(key) else {
+            return div().into_any_element();
+        };
+        let s = ui_scale(cx);
+        let is_bool = matches!(sdef.control, Control::Bool);
+        let is_modified = self.user.contains_key(key);
+        let is_hovered = self.hovered_row == Some(row_idx);
+        let is_focused = self.focused_row == Some(row_idx);
+        let show_gear = is_hovered || is_focused;
+
+        let fg = color(cx, "foreground");
+        let header_fg = color(cx, "settings.headerForeground");
+        let hover_bg = opt_color(cx, "settings.rowHoverBackground");
+        let focused_bg = opt_color(cx, "settings.focusedRowBackground");
+        let focused_border = opt_color(cx, "settings.focusedRowBorder");
+        let mod_color = color(cx, "settings.modifiedItemIndicator");
+        let link_fg = color(cx, "textLink.foreground");
+        let link_active = color(cx, "textLink.activeForeground");
+        let toolbar_hover = opt_color(cx, "toolbar.hoverBackground");
+
+        let title_row = div()
+            .w_full()
+            .pb(px(TITLE_PAD_BOTTOM * s))
+            .flex()
+            .items_baseline()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(div().text_color(fg).opacity(0.9).child(format!("{}: ", sdef.category)))
+            .child(div().text_color(header_fg).child(sdef.label.clone()));
+
+        let desc = self.render_description(sdef, row_idx, cx);
+
+        let body: AnyElement = match &sdef.control {
+            Control::Bool => {
+                let checked = effective_value(sdef, &self.user).as_bool().unwrap_or(false);
+                div()
+                    .w_full()
+                    .mt(px(DESC_MARGIN_TOP * s))
+                    .flex()
+                    .items_start()
+                    .child(checkbox(("setting-bool", row_idx), checked, cx))
+                    .child(div().flex_1().min_w_0().text_color(fg).opacity(0.9).child(desc))
+                    .into_any_element()
+            }
+            Control::Number { .. } => {
+                let control = self.text_inputs.get(&(commonly_used, key)).cloned();
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                    .child(
+                        div()
+                            .mt(px(VALUE_MARGIN_TOP * s))
+                            .w(px(NUMBER_MIN_WIDTH * s))
+                            .min_w(px(NUMBER_MIN_WIDTH * s))
+                            .children(control),
+                    )
+                    .into_any_element()
+            }
+            Control::Text => {
+                let control = self.text_inputs.get(&(commonly_used, key)).cloned();
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                    .child(div().mt(px(VALUE_MARGIN_TOP * s)).w(px(TEXT_WIDTH * s)).children(control))
+                    .into_any_element()
+            }
+            Control::Enum { .. } | Control::ColorTheme | Control::IconTheme => {
+                let control = self.select_boxes.get(&(commonly_used, key)).cloned();
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                    .child(div().mt(px(VALUE_MARGIN_TOP * s)).children(control))
+                    .into_any_element()
+            }
+            Control::Complex => div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                .child(
+                    div()
+                        .id(("setting-edit-json", row_idx))
+                        .debug_selector(move || format!("setting-edit-json-{key}"))
+                        .mt(px(VALUE_MARGIN_TOP * s))
+                        .text_color(link_fg)
+                        .opacity(0.9)
+                        .cursor_pointer()
+                        .hover(move |st| st.text_color(link_active).underline())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(SettingsEditorEvent::OpenSettingsJson);
+                        }))
+                        .child("Edit in settings.json"),
+                )
+                .into_any_element(),
+        };
+
+        let mod_bar = is_modified.then(|| {
+            let bottom = if is_bool { MOD_BAR_BOOL_BOTTOM } else { MOD_BAR_BOTTOM };
+            div()
+                .debug_selector(move || format!("setting-modified-{key}"))
+                .absolute()
+                .left(px(MOD_BAR_LEFT * s))
+                .top(px(MOD_BAR_TOP * s))
+                .bottom(px(bottom * s))
+                .w(px(MOD_BAR_WIDTH * s))
+                .bg(mod_color)
+        });
+
+        let gear = div()
+            .id(("setting-gear", row_idx))
+            .debug_selector(move || format!("setting-gear-{key}"))
+            .absolute()
+            .left(px(GEAR_LEFT * s))
+            .top(px(GEAR_TOP * s))
+            .w(px(GEAR_SIZE * s))
+            .h(px(GEAR_SIZE * s))
+            .rounded(px(3.0 * s))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .opacity(if show_gear { 1.0 } else { 0.0 })
+            .hover(move |st| st.bg(toolbar_hover))
+            .child(icon("gear", GEAR_ICON_SIZE * s, fg));
+
+        let pad_bottom = if is_bool { ITEM_BOOL_PAD_BOTTOM } else { ITEM_PAD_BOTTOM };
+        let row_bg = if is_focused {
+            focused_bg
+        } else if is_hovered {
+            hover_bg
+        } else {
+            transparent_black()
+        };
+
+        div()
+            .id(("setting-row", row_idx))
+            .debug_selector(move || format!("setting-row-{key}"))
+            .relative()
+            .w_full()
+            .pt(px(ITEM_PAD_TOP * s))
+            .px(px(ITEM_PAD_X * s))
+            .pb(px(pad_bottom * s))
+            .bg(row_bg)
+            .border_1()
+            .border_color(if is_focused { focused_border } else { transparent_black() })
+            .flex()
+            .flex_col()
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                let next = if *over {
+                    Some(row_idx)
+                } else if this.hovered_row == Some(row_idx) {
+                    None
+                } else {
+                    this.hovered_row
+                };
+                if this.hovered_row != next {
+                    this.hovered_row = next;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    if this.focused_row != Some(row_idx) {
+                        this.focused_row = Some(row_idx);
+                        cx.notify();
+                    }
+                }),
+            )
+            .children(mod_bar)
+            .child(gear)
+            .child(title_row)
+            .child(body)
+            .into_any_element()
+    }
+
+    fn render_list(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
+        let pad_left = if narrow { LIST_NARROW_PAD_LEFT } else { LIST_PAD_X };
+        let body_size = BODY_FONT * s;
+        let line_h = body_size * LIST_LINE_HEIGHT_EM;
+
+        let children: Vec<AnyElement> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| match row {
+                ListRow::GroupTitle { label, level, .. } => self.render_group_title(label, *level, cx),
+                ListRow::Setting { key, commonly_used } => self.render_setting_item(i, key, *commonly_used, cx),
+            })
+            .collect();
+
+        div()
+            .id("settings-list")
+            .debug_selector(|| "settings-list".into())
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .pl(px(pad_left * s))
+            .pr(px(LIST_PAD_X * s))
+            .text_size(px(body_size))
+            .line_height(px(line_h))
+            .flex()
+            .flex_col()
+            .children(children)
+    }
+}
+
+impl Render for SettingsEditor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
+        let fg = color(cx, "foreground");
+        let sash_border = color(cx, "settings.sashBorder");
+        let sash_hover = color(cx, "sash.hoverBorder");
+
+        let bounds = self.editor_bounds.get();
+        let raw_w = f32::from(bounds.size.width);
+        let eff_w = if raw_w > 0.0 { raw_w } else { f32::from(window.viewport_size().width) };
+        let logical_w = eff_w / s.max(0.01);
+        let narrow = logical_w > 0.0 && logical_w < NARROW_TOTAL_WIDTH;
+        let no_results = self.is_searching() && self.search_results.is_empty();
+
+        let bounds_cell = self.editor_bounds.clone();
+
+        let body: AnyElement = if no_results {
+            div()
+                .debug_selector(|| "settings-no-results".into())
+                .w_full()
+                .mt(px(NO_RESULTS_MARGIN_TOP * s))
+                .px(px(NO_RESULTS_PAD_X * s))
+                .text_color(fg)
+                .child("No Settings Found")
+                .into_any_element()
+        } else {
+            let show_toc = !narrow;
+            let sash = show_toc.then(|| {
+                div()
+                    .id("settings-toc-sash")
+                    .w(px(4.0 * s))
+                    .flex_none()
+                    .h_full()
+                    .cursor_col_resize()
+                    .flex()
+                    .justify_center()
+                    .hover(move |st| st.bg(sash_hover))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.resizing_toc = true;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .child(div().w(px(1.0)).h_full().bg(sash_border))
+            });
+
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .mt(px(BODY_MARGIN_TOP * s))
+                .flex()
+                .flex_row()
+                .children(show_toc.then(|| self.render_toc(cx)))
+                .children(sash)
+                .child(self.render_list(narrow, cx))
+                .into_any_element()
+        };
+
+        div()
+            .id("settings-editor")
+            .debug_selector(|| "settings-editor".into())
+            .track_focus(&self.focus)
+            .relative()
+            .size_full()
+            .bg(color(cx, "editor.background"))
+            .text_color(fg)
+            .flex()
+            .justify_center()
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if !this.resizing_toc {
+                    return;
+                }
+                if ev.pressed_button != Some(MouseButton::Left) {
+                    this.resizing_toc = false;
+                    return;
+                }
+                let s = ui_scale(cx).max(0.01);
+                let b = this.editor_bounds.get();
+                let max_w = ((f32::from(b.size.width) / s) - 300.0).max(TOC_MIN_WIDTH);
+                let next = ((f32::from(ev.position.x - b.origin.x)) / s).clamp(TOC_MIN_WIDTH, max_w);
+                if (this.toc_width - next).abs() > 0.5 {
+                    this.toc_width = next;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.resizing_toc {
+                        this.resizing_toc = false;
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .max_w(px(EDITOR_MAX_WIDTH * s))
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(self.render_header(cx))
+                    .child(body)
+                    .child(
+                        canvas(
+                            move |bounds, _, _| {
+                                bounds_cell.set(bounds);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0()
+                        .size_full(),
+                    ),
+            )
+    }
+}

@@ -231,8 +231,10 @@ impl Workbench {
         let palette = TabPalette::resolve(cx);
         let tabs: Vec<TabInfo> = self.area.model.tabs().to_vec();
         let active_id = self.area.model.active();
+        let is_settings_active = matches!(active_id.and_then(|id| self.area.content.get(&id)), Some(TabContent::Settings(_)));
         let body = match active_id.and_then(|id| self.area.content.get(&id)) {
             Some(TabContent::Text(v)) => div().size_full().child(v.clone()).into_any_element(),
+            Some(TabContent::Settings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Notice { message, .. }) => div()
                 .size_full()
                 .flex()
@@ -266,6 +268,30 @@ impl Workbench {
                 .absolute()
                 .inset_0()
             };
+            let open_json_action = is_settings_active.then(|| {
+                let hover_bg = palette.action_hover_bg;
+                let fg = palette.active_fg;
+                div()
+                    .id("editor-action-open-settings-json")
+                    .debug_selector(|| "editor-action-open-settings-json".into())
+                    .ml_auto()
+                    .mr(px(6.0 * s))
+                    .my_auto()
+                    .w(px(22.0 * s))
+                    .h(px(22.0 * s))
+                    .rounded(px(geom.action_radius))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |st| st.bg(hover_bg))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run_command("workbench.action.openSettingsJson", window, cx);
+                    }))
+                    .child(icon("go-to-file", 16.0 * s, fg))
+            });
             div()
                 .id("tabs")
                 .debug_selector(|| "tab-strip".into())
@@ -280,6 +306,7 @@ impl Workbench {
                 .child(div().absolute().left_0().right_0().bottom_0().h(px(geom.stroke)).bg(palette.border))
                 .children(tab_els)
                 .child(shoulder_overlay)
+                .children(open_json_action)
         });
         at(r)
             .flex()

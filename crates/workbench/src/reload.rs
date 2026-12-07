@@ -42,12 +42,27 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                 continue;
             }
             let mut reloaded = None;
+            let mut reloaded_user_json: Option<serde_json::Map<String, serde_json::Value>> = None;
             if file_changed {
                 last = now;
                 if let Some(p) = &path {
                     match std::fs::read_to_string(p) {
-                        Ok(t) => reloaded = Some(reload(Some(&t), &current)),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => reloaded = Some(reload(None, &current)),
+                        Ok(t) => {
+                            let r = reload(Some(&t), &current);
+                            if r.warning.is_none() {
+                                reloaded_user_json = Some(
+                                    crate::settings::parse_settings_json(&t)
+                                        .as_object()
+                                        .cloned()
+                                        .unwrap_or_default(),
+                                );
+                            }
+                            reloaded = Some(r);
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            reloaded = Some(reload(None, &current));
+                            reloaded_user_json = Some(serde_json::Map::new());
+                        }
                         Err(e) => eprintln!("edoctsur: can't read {}: {e}", p.display()),
                     }
                 }
@@ -88,6 +103,9 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                 }
                 if let Some(r) = &reloaded {
                     apply(cx, &contribs, r);
+                }
+                if let Some(user_json) = reloaded_user_json {
+                    cx.set_global(crate::app::UserSettingsJson(user_json));
                 }
                 if let Some(km) = reloaded_keymap {
                     cx.set_global(km);

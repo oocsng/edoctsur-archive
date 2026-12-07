@@ -107,6 +107,16 @@ impl EditorGroupModel {
         tab.id
     }
 
+    /// Opens a non-file tab (such as Settings) with a fixed title; never preview and does not number untitled tabs.
+    pub fn open_custom(&mut self, title: String) -> u64 {
+        self.next_id += 1;
+        let tab = TabInfo { id: self.next_id, path: None, title, preview: false, dirty: false };
+        let at = self.active.and_then(|a| self.tabs.iter().position(|t| t.id == a)).map_or(self.tabs.len(), |i| i + 1);
+        self.tabs.insert(at, tab.clone());
+        self.activate(tab.id);
+        tab.id
+    }
+
     pub fn activate(&mut self, id: u64) {
         if self.get(id).is_some() {
             self.recent.retain(|&r| r != id);

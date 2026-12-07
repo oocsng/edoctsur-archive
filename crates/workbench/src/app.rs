@@ -24,6 +24,12 @@ impl gpui::Global for ChordPending {}
 pub(crate) struct CommandPaletteHistoryLimit(pub usize);
 impl gpui::Global for CommandPaletteHistoryLimit {}
 
+pub struct ContributionsGlobal(pub edoctsur_extensions::Contributions);
+impl gpui::Global for ContributionsGlobal {}
+
+pub struct UserSettingsJson(pub serde_json::Map<String, serde_json::Value>);
+impl gpui::Global for UserSettingsJson {}
+
 /// What the status bar shows about the active editor (filled in by the editor view).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatusInfo {
@@ -192,6 +198,9 @@ impl Workbench {
                     window,
                     cx,
                 );
+            }
+            "workbench.action.openSettings" | "workbench.action.openSettings2" => {
+                self.open_settings(window, cx);
             }
             "workbench.action.quit" => {
                 self.request_quit(window, cx);
@@ -569,6 +578,7 @@ pub fn run(folder: Option<PathBuf>) {
             eprintln!("edoctsur: {w}");
         }
         let contribs = edoctsur_extensions::contributions(&exts);
+        cx.set_global(ContributionsGlobal(contribs.clone()));
         let wb_settings = crate::settings::load_workbench_settings();
         cx.set_global(CommandPaletteHistoryLimit(wb_settings.command_palette_history));
         let theme = load_theme(&contribs.themes, &wb_settings.color_theme);
@@ -583,6 +593,7 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(keymap.clone());
         crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings }, keymap);
         let lsp_settings = crate::settings::load_user_settings_json();
+        cx.set_global(UserSettingsJson(lsp_settings.as_object().cloned().unwrap_or_default()));
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::suggest_settings_from_json(&lsp_settings));

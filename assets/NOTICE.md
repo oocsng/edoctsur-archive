@@ -35,3 +35,4 @@ Values and strings below were read from Code-OSS 1.143.1 and are used as data, n
 - Search view layout metrics, placeholders, and result/limit/replace messages in `crates/workbench/src/search_view.rs` (from `searchview.css`, `searchWidget.ts`, `searchView.ts`).
 - Initial `keybindings.json` header comment in `crates/workbench/src/keybindings.rs`.
 - Settings schema strings, labels and table of contents (`assets/settings/schema.json`) generated from Code-OSS.
+- Settings editor layout metrics and strings ("Search settings", "{0} Settings Found", "1 Setting Found", "No Settings Found", "Edit in settings.json", "User", "Commonly Used") in `crates/workbench/src/settings_editor/` (from `settingsEditor2.css`, `settingsEditor2.js`).

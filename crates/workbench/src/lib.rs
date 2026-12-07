@@ -30,6 +30,7 @@ pub mod resources;
 pub mod scale;
 pub mod search_view;
 pub mod settings;
+pub mod settings_editor;
 pub mod settings_schema;
 pub mod side_bar;
 pub mod status_bar;

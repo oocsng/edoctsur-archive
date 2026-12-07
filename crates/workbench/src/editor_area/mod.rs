@@ -5,6 +5,7 @@ mod tabs;
 use crate::app::Workbench;
 use crate::editor_view::EditorView;
 use crate::references::Navigate;
+use crate::settings_editor::{SettingsEditor, SettingsEditorEvent};
 use edoctsur_editor::EditorState;
 use edoctsur_text::{Buffer, LoadError, Range, save_atomic};
 use gpui::{AppContext, AsyncWindowContext, Context, Entity, Focusable, PathPromptOptions, PromptButton, PromptLevel, WeakEntity, Window};
@@ -14,6 +15,7 @@ use std::path::PathBuf;
 
 pub enum TabContent {
     Text(Entity<EditorView>),
+    Settings(Entity<SettingsEditor>),
     /// A file we do not show: binary, another encoding, or too large.
     Notice { path: PathBuf, message: String },
 }
@@ -94,6 +96,24 @@ impl Workbench {
         self.tabs_changed(true, window, cx);
     }
 
+    /// Opens the Settings editor tab, or activates and focuses it if already open.
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((&id, _)) = self.area.content.iter().find(|(_, c)| matches!(c, TabContent::Settings(_))) {
+            self.area.model.activate(id);
+            return self.tabs_changed(true, window, cx);
+        }
+        let editor = cx.new(|cx| SettingsEditor::new(window, cx));
+        cx.subscribe_in(&editor, window, |wb, _, ev: &SettingsEditorEvent, window, cx| match ev {
+            SettingsEditorEvent::OpenSettingsJson => {
+                wb.run_command("workbench.action.openSettingsJson", window, cx);
+            }
+        })
+        .detach();
+        let id = self.area.model.open_custom("Settings".to_string());
+        self.area.content.insert(id, TabContent::Settings(editor));
+        self.tabs_changed(true, window, cx);
+    }
+
     fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
@@ -114,7 +134,7 @@ impl Workbench {
             .filter(|(id, _)| model.get(**id).is_none())
             .filter_map(|(_, c)| match c {
                 TabContent::Text(v) => Some(v.clone()),
-                TabContent::Notice { .. } => None,
+                TabContent::Settings(_) | TabContent::Notice { .. } => None,
             })
             .collect();
         self.area.content.retain(|id, _| model.get(*id).is_some());
@@ -125,9 +145,10 @@ impl Workbench {
             self.area.record_history(path);
         }
         if focus {
-            match self.area.active_view() {
-                Some(v) => window.focus(&v.focus_handle(cx), cx),
-                None => window.focus(&self.focus, cx),
+            match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
+                Some(TabContent::Text(v)) => window.focus(&v.focus_handle(cx), cx),
+                Some(TabContent::Settings(ed)) => window.focus(&ed.focus_handle(cx), cx),
+                _ => window.focus(&self.focus, cx),
             }
         }
         cx.notify();

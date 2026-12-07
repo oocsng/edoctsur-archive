@@ -65,6 +65,7 @@ struct WordMatcher<'a> {
     wl: &'a [u16],
     tl: &'a [u16],
     t_raw: &'a [u16],
+    contiguous: bool,
     out: Vec<(u32, u32)>,
     dead: Vec<bool>,
 }
@@ -91,6 +92,8 @@ impl WordMatcher<'_> {
             self.out.truncate(saved);
         }
         // Option 2: advance to the next word start.
+        // When `contiguous` is true and we have already started matching, we may only advance
+        // to the immediately following word start (never skip an intervening word).
         // If the pattern character is whitespace and doesn't match the very next boundary,
         // skip the pattern whitespace before jumping further.
         let mut next = next_word_start(self.t_raw, ti);
@@ -110,6 +113,9 @@ impl WordMatcher<'_> {
                     return true;
                 }
             }
+            if self.contiguous && matched_any {
+                break;
+            }
             next = next_word_start(self.t_raw, nj);
         }
         if !skipped_ws && is_ws(self.wl[wi]) && self.match_from(wi + 1, ti, matched_any) {
@@ -118,6 +124,33 @@ impl WordMatcher<'_> {
         self.dead[key] = true;
         false
     }
+}
+
+/// Matches `word` against word starts in `target`, returning UTF-16 `(start, end)` ranges.
+/// When `contiguous` is true, matched words in `target` must be adjacent (no skipped words).
+pub fn matches_words(word: &str, target: &str, contiguous: bool) -> Option<Vec<(u32, u32)>> {
+    let w: Vec<u16> = word.encode_utf16().collect();
+    let t: Vec<u16> = target.encode_utf16().collect();
+    if w.is_empty() {
+        return Some(vec![(0, 0)]);
+    }
+    if w.len() > t.len() {
+        return None;
+    }
+    let wl: Vec<u16> = w.iter().map(|&u| lower_u16(u)).collect();
+    let tl: Vec<u16> = t.iter().map(|&u| lower_u16(u)).collect();
+    let mut matcher = WordMatcher {
+        wl: &wl,
+        tl: &tl,
+        t_raw: &t,
+        contiguous,
+        out: Vec::with_capacity(wl.len()),
+        dead: vec![false; wl.len() * tl.len() * 2],
+    };
+    if matcher.match_from(0, 0, false) {
+        return Some(merge_ranges(matcher.out));
+    }
+    None
 }
 
 /// Matches `word` against `target` as either a case-insensitive contiguous substring or across
@@ -144,6 +177,7 @@ pub fn matches_words_or_substring(word: &str, target: &str) -> Option<Vec<(u32, 
         wl: &wl,
         tl: &tl,
         t_raw: &t,
+        contiguous: false,
         out: Vec::with_capacity(wl.len()),
         dead: vec![false; wl.len() * tl.len() * 2],
     };
