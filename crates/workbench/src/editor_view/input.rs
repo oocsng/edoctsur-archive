@@ -42,6 +42,10 @@ impl EditorView {
 }
 
 impl EntityInputHandler for EditorView {
+    fn accepts_text_input(&self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+        !cx.try_global::<crate::app::ChordPending>().is_some_and(|c| c.0)
+    }
+
     fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
         if let Some(input) = self.rename_input() {
             return Some(input.text_for_range(range, adjusted));

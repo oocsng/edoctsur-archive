@@ -13,6 +13,12 @@ use gpui::{
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+/// True while a chord waits for its second key. The editor then takes no text, so gpui switches the input method off for
+/// the window, as VS Code makes its text area read-only (IME.disable) until the chord ends.
+#[derive(Clone, Copy, Default)]
+pub struct ChordPending(pub bool);
+impl gpui::Global for ChordPending {}
+
 /// What the status bar shows about the active editor (filled in by the editor view).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatusInfo {
@@ -82,7 +88,7 @@ impl Workbench {
         // Like VS Code, a chord ends when the window loses focus.
         cx.observe_window_activation(window, |wb, window, cx| {
             if !window.is_window_active() && wb.chord.is_some() {
-                wb.leave_chord();
+                wb.leave_chord(cx);
                 cx.notify();
             }
         })
@@ -192,7 +198,7 @@ impl Workbench {
         let key = keystroke_name(&ev.keystroke);
         if let Some(first) = self.chord.take() {
             cx.stop_propagation();
-            self.leave_chord();
+            self.leave_chord(cx);
             match command_for(&format!("{first} {key}")) {
                 Some(id) => {
                     self.run_command(id, window, cx);
@@ -215,11 +221,12 @@ impl Workbench {
             self.chord_message = Some(format!("({}) was pressed. Waiting for second key of chord...", key_label(&key)));
             self.chord_message_hide = None;
             self.chord = Some(key);
+            cx.set_global(ChordPending(true));
             // VS Code gives up on the chord after 5 s without a second key.
             self.chord_timeout = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
                 this.update(cx, |wb, cx| {
-                    wb.leave_chord();
+                    wb.leave_chord(cx);
                     cx.notify();
                 })
                 .ok();
@@ -229,7 +236,8 @@ impl Workbench {
     }
 
     /// Drops a pending chord and its message (VS Code's _leaveChordMode).
-    fn leave_chord(&mut self) {
+    fn leave_chord(&mut self, cx: &mut App) {
+        cx.set_global(ChordPending(false));
         self.chord = None;
         self.chord_message = None;
         self.chord_message_hide = None;
@@ -570,6 +578,36 @@ mod tests {
             })
             .unwrap();
         assert_eq!(language, "Rust");
+    }
+
+    #[gpui::test]
+    fn a_chord_takes_the_next_key_and_no_text(cx: &mut TestAppContext) {
+        use gpui::EntityInputHandler;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "").unwrap();
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
+        let view = win
+            .update(cx, |wb, window, cx| {
+                wb.open_path(dir.path().join("a.txt"), false, window, cx);
+                let view = wb.area.active_view().unwrap().clone();
+                window.focus(&view.focus_handle(cx), cx);
+                view
+            })
+            .unwrap();
+        let text = |cx: &mut TestAppContext| view.read_with(cx, |v, _| String::from_utf8(v.state.buffer.to_bytes()).unwrap());
+        let accepts = |cx: &mut TestAppContext| win.update(cx, |_, window, cx| view.update(cx, |v, cx| v.accepts_text_input(window, cx))).unwrap();
+
+        cx.simulate_keystrokes(win.into(), "ctrl-k");
+        assert!(!accepts(cx), "no text input while the chord waits");
+        assert_eq!(win.read_with(cx, |wb, _| wb.chord_message.clone()).unwrap().as_deref(), Some("(Ctrl+K) was pressed. Waiting for second key of chord..."));
+        cx.simulate_keystrokes(win.into(), "o");
+        assert_eq!(text(cx), "", "the second key of a chord is not typed");
+        assert!(accepts(cx));
+        assert_eq!(win.read_with(cx, |wb, _| wb.chord_message.clone()).unwrap().as_deref(), Some("The key combination (Ctrl+K, O) is not a command."));
+        cx.simulate_keystrokes(win.into(), "o");
+        assert_eq!(text(cx), "o", "after the chord, keys type again");
     }
 
     #[gpui::test]
