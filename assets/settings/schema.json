@@ -1,0 +1,469 @@
+{
+ "settings": [
+  {
+   "key": "editor.fontFamily",
+   "category": "Editor",
+   "label": "Font Family",
+   "description": "Controls the font family.",
+   "markdown": false,
+   "default": "Consolas, 'Courier New', monospace",
+   "control": {
+    "kind": "text"
+   },
+   "order": 6
+  },
+  {
+   "key": "editor.fontSize",
+   "category": "Editor",
+   "label": "Font Size",
+   "description": "Controls the font size in pixels.",
+   "markdown": false,
+   "default": 14,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": 6,
+    "max": 100
+   },
+   "order": 8
+  },
+  {
+   "key": "editor.lineHeight",
+   "category": "Editor",
+   "label": "Line Height",
+   "description": "Controls the line height. \n - Use 0 to automatically compute the line height from the font size.\n - Values between 0 and 8 will be used as a multiplier with the font size.\n - Values greater than or equal to 8 will be used as effective values.",
+   "markdown": true,
+   "default": 0,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": 0,
+    "max": 150
+   },
+   "order": 1
+  },
+  {
+   "key": "editor.fontLigatures",
+   "category": "Editor",
+   "label": "Font Ligatures",
+   "description": "Configures font ligatures or font features. Can be either a boolean to enable/disable ligatures or a string for the value of the CSS 'font-feature-settings' property.",
+   "markdown": false,
+   "default": false,
+   "control": {
+    "kind": "complex"
+   },
+   "order": 7
+  },
+  {
+   "key": "editor.wordSeparators",
+   "category": "Editor",
+   "label": "Word Separators",
+   "description": "Characters that will be used as word separators when doing word related navigations or operations.",
+   "markdown": false,
+   "default": "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?",
+   "control": {
+    "kind": "text"
+   },
+   "order": 3
+  },
+  {
+   "key": "editor.quickSuggestions",
+   "category": "Editor",
+   "label": "Quick Suggestions",
+   "description": "Controls whether suggestions should automatically show up while typing. This can be controlled for typing in comments, strings, and other code. Quick suggestion can be configured to show as ghost text or with the suggest widget. Also be aware of the `#editor.suggestOnTriggerCharacters#`-setting which controls if suggestions are triggered by special characters.",
+   "markdown": true,
+   "default": {
+    "other": "offWhenInlineCompletions",
+    "comments": "off",
+    "strings": "off"
+   },
+   "control": {
+    "kind": "complex"
+   },
+   "order": 11
+  },
+  {
+   "key": "editor.quickSuggestionsDelay",
+   "category": "Editor",
+   "label": "Quick Suggestions Delay",
+   "description": "Controls the delay in milliseconds after which quick suggestions will show up.",
+   "markdown": false,
+   "default": 10,
+   "control": {
+    "kind": "number",
+    "integer": true,
+    "min": 0,
+    "max": 1073741824
+   },
+   "order": 12
+  },
+  {
+   "key": "editor.acceptSuggestionOnEnter",
+   "category": "Editor",
+   "label": "Accept Suggestion On Enter",
+   "description": "Controls whether suggestions should be accepted on `Enter`, in addition to `Tab`. Helps to avoid ambiguity between inserting new lines or accepting suggestions.",
+   "markdown": true,
+   "default": "on",
+   "control": {
+    "kind": "enum",
+    "values": [
+     "on",
+     "smart",
+     "off"
+    ],
+    "descriptions": [
+     "",
+     "Only accept a suggestion with `Enter` when it makes a textual change.",
+     ""
+    ],
+    "markdown": true
+   },
+   "order": 10
+  },
+  {
+   "key": "editor.hover.delay",
+   "category": "Editor › Hover",
+   "label": "Delay",
+   "description": "Controls the delay in milliseconds after which the hover is shown.",
+   "markdown": false,
+   "default": 300,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": 0,
+    "max": 10000
+   },
+   "order": 0
+  },
+  {
+   "key": "editor.find.loop",
+   "category": "Editor › Find",
+   "label": "Loop",
+   "description": "Controls whether the search automatically restarts from the beginning (or the end) when no further matches can be found.",
+   "markdown": false,
+   "default": true,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 4
+  },
+  {
+   "key": "editor.find.seedSearchStringFromSelection",
+   "category": "Editor › Find",
+   "label": "Seed Search String From Selection",
+   "description": "Controls whether the search string in the Find Widget is seeded from the editor selection.",
+   "markdown": false,
+   "default": "always",
+   "control": {
+    "kind": "enum",
+    "values": [
+     "never",
+     "always",
+     "selection"
+    ],
+    "descriptions": [
+     "Never seed search string from the editor selection.",
+     "Always seed search string from the editor selection, including word at cursor position.",
+     "Only seed search string from the editor selection."
+    ],
+    "markdown": false
+   },
+   "order": 5
+  },
+  {
+   "key": "editor.semanticHighlighting.enabled",
+   "category": "Editor › Semantic Highlighting",
+   "label": "Enabled",
+   "description": "Controls whether the semanticHighlighting is shown for the languages that support it.",
+   "markdown": false,
+   "default": "configuredByTheme",
+   "control": {
+    "kind": "enum",
+    "values": [
+     true,
+     false,
+     "configuredByTheme"
+    ],
+    "descriptions": [
+     "Semantic highlighting enabled for all color themes.",
+     "Semantic highlighting disabled for all color themes.",
+     "Semantic highlighting is configured by the current color theme's `semanticHighlighting` setting."
+    ],
+    "markdown": false
+   },
+   "order": 2
+  },
+  {
+   "key": "editor.formatOnSave",
+   "category": "Editor",
+   "label": "Format On Save",
+   "description": "Format a file on save. A formatter must be available and the editor must not be shutting down. When `#files.autoSave#` is set to `afterDelay`, the file will only be formatted when saved explicitly.",
+   "markdown": true,
+   "default": false,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 9
+  },
+  {
+   "key": "files.participants.timeout",
+   "category": "Files › Participants",
+   "label": "Timeout",
+   "description": "Timeout in milliseconds after which file participants for create, rename, and delete are cancelled. Use `0` to disable participants.",
+   "markdown": true,
+   "default": 60000,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": null,
+    "max": null
+   },
+   "order": 14
+  },
+  {
+   "key": "files.exclude",
+   "category": "Files",
+   "label": "Exclude",
+   "description": "Configure [glob patterns](https://aka.ms/vscode-glob-patterns) for excluding files and folders. For example, the File Explorer decides which files and folders to show or hide based on this setting. Refer to the `#search.exclude#` setting to define search-specific excludes. Refer to the `#explorer.excludeGitIgnore#` setting for ignoring files based on your `.gitignore`.",
+   "markdown": true,
+   "default": {
+    "**/.git": true,
+    "**/.svn": true,
+    "**/.hg": true,
+    "**/.jj": true,
+    "**/.DS_Store": true,
+    "**/Thumbs.db": true
+   },
+   "control": {
+    "kind": "complex"
+   },
+   "order": 13
+  },
+  {
+   "key": "workbench.colorTheme",
+   "category": "Workbench",
+   "label": "Color Theme",
+   "description": "Specifies the color theme used in the workbench when `#window.autoDetectColorScheme#` is not enabled.",
+   "markdown": true,
+   "default": "Dark 2026",
+   "control": {
+    "kind": "colorTheme"
+   },
+   "order": 16
+  },
+  {
+   "key": "workbench.iconTheme",
+   "category": "Workbench",
+   "label": "Icon Theme",
+   "description": "Specifies the file icon theme used in the workbench or 'null' to not show any file icons.",
+   "markdown": false,
+   "default": "vs-seti",
+   "control": {
+    "kind": "iconTheme"
+   },
+   "order": 17
+  },
+  {
+   "key": "workbench.commandPalette.history",
+   "category": "Workbench › Command Palette",
+   "label": "History",
+   "description": "Controls the number of recently used commands to keep in history for the command palette. Set to 0 to disable command history.",
+   "markdown": false,
+   "default": 50,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": 0,
+    "max": null
+   },
+   "order": 15
+  },
+  {
+   "key": "search.exclude",
+   "category": "Search",
+   "label": "Exclude",
+   "description": "Configure [glob patterns](https://code.visualstudio.com/docs/editor/codebasics#_advanced-search-options) for excluding files and folders in fulltext searches and file search in quick open. To exclude files from the recently opened list in quick open, patterns must be absolute (for example `**/node_modules/**`). Inherits all glob patterns from the `#files.exclude#` setting.",
+   "markdown": true,
+   "default": {
+    "**/node_modules": true,
+    "**/bower_components": true,
+    "**/*.code-search": true
+   },
+   "control": {
+    "kind": "complex"
+   },
+   "order": 18
+  },
+  {
+   "key": "search.useIgnoreFiles",
+   "category": "Search",
+   "label": "Use Ignore Files",
+   "description": "Controls whether to use `.gitignore` and `.ignore` files when searching for files.",
+   "markdown": true,
+   "default": true,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 23
+  },
+  {
+   "key": "search.smartCase",
+   "category": "Search",
+   "label": "Smart Case",
+   "description": "Search case-insensitively if the pattern is all lowercase, otherwise, search case-sensitively.",
+   "markdown": false,
+   "default": false,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 22
+  },
+  {
+   "key": "search.searchOnType",
+   "category": "Search",
+   "label": "Search On Type",
+   "description": "Search all files as you type.",
+   "markdown": false,
+   "default": true,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 20
+  },
+  {
+   "key": "search.searchOnTypeDebouncePeriod",
+   "category": "Search",
+   "label": "Search On Type Debounce Period",
+   "description": "When `#search.searchOnType#` is enabled, controls the timeout in milliseconds between a character being typed and the search starting. Has no effect when `#search.searchOnType#` is disabled.",
+   "markdown": true,
+   "default": 300,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": null,
+    "max": null
+   },
+   "order": 21
+  },
+  {
+   "key": "search.maxResults",
+   "category": "Search",
+   "label": "Max Results",
+   "description": "Controls the maximum number of search results, this can be set to `null` (empty) to return unlimited results.",
+   "markdown": true,
+   "default": 20000,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": null,
+    "max": null
+   },
+   "order": 19
+  }
+ ],
+ "toc": [
+  {
+   "id": "editor",
+   "label": "Text Editor",
+   "children": [
+    {
+     "id": "editor/find",
+     "label": "Find",
+     "children": [],
+     "settings": [
+      "editor.find.loop",
+      "editor.find.seedSearchStringFromSelection"
+     ]
+    },
+    {
+     "id": "editor/font",
+     "label": "Font",
+     "children": [],
+     "settings": [
+      "editor.fontFamily",
+      "editor.fontLigatures",
+      "editor.fontSize"
+     ]
+    },
+    {
+     "id": "editor/format",
+     "label": "Formatting",
+     "children": [],
+     "settings": [
+      "editor.formatOnSave"
+     ]
+    },
+    {
+     "id": "editor/suggestions",
+     "label": "Suggestions",
+     "children": [],
+     "settings": [
+      "editor.acceptSuggestionOnEnter",
+      "editor.quickSuggestions",
+      "editor.quickSuggestionsDelay"
+     ]
+    },
+    {
+     "id": "editor/files",
+     "label": "Files",
+     "children": [],
+     "settings": [
+      "files.exclude",
+      "files.participants.timeout"
+     ]
+    }
+   ],
+   "settings": [
+    "editor.hover.delay",
+    "editor.lineHeight",
+    "editor.semanticHighlighting.enabled",
+    "editor.wordSeparators"
+   ]
+  },
+  {
+   "id": "workbench",
+   "label": "Workbench",
+   "children": [
+    {
+     "id": "workbench/appearance",
+     "label": "Appearance",
+     "children": [],
+     "settings": [
+      "workbench.colorTheme",
+      "workbench.iconTheme"
+     ]
+    }
+   ],
+   "settings": [
+    "workbench.commandPalette.history"
+   ]
+  },
+  {
+   "id": "features",
+   "label": "Features",
+   "children": [
+    {
+     "id": "features/search",
+     "label": "Search",
+     "children": [],
+     "settings": [
+      "search.exclude",
+      "search.maxResults",
+      "search.searchOnType",
+      "search.searchOnTypeDebouncePeriod",
+      "search.smartCase",
+      "search.useIgnoreFiles"
+     ]
+    }
+   ],
+   "settings": []
+  }
+ ],
+ "commonlyUsed": [
+  "editor.fontSize",
+  "editor.formatOnSave",
+  "editor.fontFamily",
+  "files.exclude",
+  "workbench.colorTheme"
+ ]
+}

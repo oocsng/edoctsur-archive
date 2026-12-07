@@ -33,7 +33,10 @@ Project rules:
 
 ## Review Focus
 
-1. **Unsaved `settings.json` or `keybindings.json` open in a tab while the UI writes.** VS Code saves the dirty file first and then applies the edit (`handleDirtyFile: "save"`). The edit must go into the open buffer as one undoable change, and the buffer is then saved. Writing the disk file under a dirty buffer would lose the user's typing. *Test in Task 5.*
+1. **Unsaved `settings.json` or `keybindings.json` open in a tab while the UI writes.** The two files differ in Code-OSS:
+   - `settings.json`: the Settings editor writes with `handleDirtyFile: "save"`. The edit goes into the open buffer as one undoable change, and the buffer is then saved. *Test in Task 5.*
+   - `keybindings.json`: the write is refused with "Unable to write because the keybindings configuration file has unsaved changes. Please save it first and then try again." Nothing changes. *Test in Task 8.*
+   - Writing the disk file under a dirty buffer would lose the user's typing, so neither path may do that.
 2. **A `settings.json` that doesn't parse** (a missing comma, say). The UI must not write. It shows "Unable to write into user settings. Please open the user settings to correct errors/warnings in it and try again." and leaves the file byte-for-byte unchanged. Same for `keybindings.json`, with "Error '{0}' while editing the keybinding. Please open 'keybindings.json' file and check for errors." *Tests in Task 5 and Task 8.*
 3. **The file changes on disk while an editor is open.** It changed outside, or the other UI wrote it. The values shown follow the file. A text box that has focus keeps what the user is typing. *Test in Task 5.*
 4. **No `keybindings.json` and no `settings.json` yet** (first run). The first write creates the file from `INITIAL_KEYBINDINGS_JSON` or `INITIAL_SETTINGS_JSON` (`crates/workbench/src/keybindings.rs:10-13`) and then edits it. Golden case `kbAppendEmpty` fixes the expected text. *Tests in Task 5 and Task 8.*
@@ -65,7 +68,8 @@ Project rules:
 ### Task 1: JSON edit with Code-OSS output
 
 **Files:**
-- Create: `crates/workbench/src/json_edit.rs`, `tools/golden/json-edit.mjs`, `crates/workbench/tests/golden/json_edit.json`, `crates/workbench/tests/json_edit_golden.rs`
+- Create: `crates/workbench/src/json_edit.rs`, `crates/workbench/tests/json_edit_golden.rs`
+- Already committed (Claude ran them; agy can't run Code-OSS): `tools/golden/json-edit.mjs` and its output `crates/workbench/tests/golden/json_edit.json`, 35 cases
 - Modify: `crates/workbench/src/lib.rs` (`pub mod json_edit;`)
 
 **Interfaces:**
@@ -75,47 +79,12 @@ Project rules:
   - `pub fn detect_format(text: &str) -> JsonFormat`
   - `pub fn set_property(text: &str, path: &[Seg], value: Option<&serde_json::Value>, fmt: JsonFormat) -> Result<String, String>`. `None` removes the property or element. `Err` comes back when the text doesn't parse as JSONC, or when the path's parent has the wrong type.
 
-- [ ] **Step 1: Write the generator `tools/golden/json-edit.mjs`.**
-  - It imports `setProperty` and `applyEdits` from `.cache/code-oss/out/vs/base/common/jsonEdit.js`.
-  - Apply the returned edits one at a time, recomputing after each, exactly like this:
-    ```js
-    let s = text;
-    for (const e of setProperty(s, path, value, { tabSize, insertSpaces, eol })) s = applyEdits(s, [e]);
-    ```
-  - It writes `crates/workbench/tests/golden/json_edit.json` as an array of `{ name, text, path, value, remove, tabSize, insertSpaces, eol, expected }`.
-  - Cases (at least these, with 4 spaces and "\n" unless stated):
-    - **Settings object:**
-      - `setEmpty`: `{\n}` + `editor.fontSize`=16.
-      - `setEmptyFile`: `""`.
-      - `setBraces`: `{}`.
-      - `setSecond`.
-      - `replace`: a value with a comment line above and a trailing `// keep` comment.
-      - `replaceBool`.
-      - `remove` (first of two).
-      - `removeLast` (only property).
-      - `removeMiddle` (of three).
-      - `setObj`: `search.exclude` = `{"**/target": true}`.
-      - `setString`: a value with a quote and a backslash.
-      - `trailingComma`: `{\n    "a": 1,\n}` + `b`.
-      - `commentOnly`: `{\n    // note\n}` + `a`.
-      - `tabs`: tabSize 4, insertSpaces false, on `{\n\t"a": 1\n}`.
-      - `crlf`: eol "\r\n" on a CRLF file.
-      - `twoSpaces`: tabSize 2.
-    - **Keybindings array:**
-      - `kbAppendEmpty`: on `INITIAL_KEYBINDINGS_JSON`.
-      - `kbAppendSecond`.
-      - `kbAppendWhen` (with a `when`).
-      - `kbSetKey`: path `[0,"key"]`.
-      - `kbSetWhenAdd`: path `[0,"when"]` on an entry without `when`.
-      - `kbRemoveWhen`: `[0,"when"]`, remove.
-      - `kbRemoveFirst`.
-      - `kbRemoveLast`.
-      - `kbRemoveOnly`.
-      - `kbAppendAfterComment`: an array whose last line is a comment.
-  - Commit the generated JSON. Expected values I recorded from Code-OSS, so a mismatch in the generator means it's wired wrong:
-    - `setEmpty` → `{\n    "editor.fontSize": 16\n}`
-    - `removeLast` → `{\n}`
-    - `kbAppendEmpty` → `// Place your key bindings in this file to override the defaults\n[\n    {\n        "key": "ctrl+b",\n        "command": "workbench.action.togglePanel"\n    }\n]`
+- [ ] **Step 1: Read the fixtures.** `crates/workbench/tests/golden/json_edit.json` is an array of `{ name, text, path, value, remove, tabSize, insertSpaces, eol, expected }`. `path` items are strings (keys) or numbers (indexes; -1 appends). `remove: true` means remove. The quirks below come from Code-OSS, and the golden pins them:
+  - `commentOnly`: a new property goes before a comment-only body: `{\n    "a": 1\n    // note\n}`.
+  - `trailingComma`: an existing trailing comma stays.
+  - `kbRemoveOnly`: removing the only element gives `[]`.
+  - `kbAppendAfterComment`: the new element goes after the last element, before the trailing comment.
+  - `tabs`: with `insertSpaces: false` the new property is indented with a tab.
 
 - [ ] **Step 2: Write the failing test `json_edit_golden` in `crates/workbench/tests/json_edit_golden.rs`.**
   - For every case, assert `set_property(text, path, value, fmt) == Ok(expected)` byte for byte, with `fmt` taken from the case.
@@ -137,7 +106,7 @@ Project rules:
     - An inserted value is pretty-printed at the parent's depth, using `fmt`.
     - A new property goes after the last one, with a comma on the previous line.
     - Removing a property removes its line and the comma that separates it.
-    - Comments and the formatting of untouched lines stay as they were. One exception: the `tabs` case, where the expected output re-indents the edited range; follow the golden.
+    - Comments and the formatting of untouched lines stay as they were.
   - `detect_format` looks at the first line that starts with whitespace followed by a non-whitespace character:
     - a tab gives `insert_spaces: false, tab_size: 4`;
     - n spaces give `insert_spaces: true, tab_size: n`;
@@ -153,7 +122,8 @@ Project rules:
 ### Task 2: Settings schema from Code-OSS
 
 **Files:**
-- Create: `tools/golden/settings-schema.mjs`, `assets/settings/schema.json`, `crates/workbench/tests/golden/settings_search.json`, `crates/workbench/src/settings_schema.rs`
+- Create: `crates/workbench/src/settings_schema.rs`
+- Already committed (Claude ran it): `tools/golden/settings-schema.mjs`, and its outputs `assets/settings/schema.json` and `crates/workbench/tests/golden/settings_search.json`
 - Modify:
   - `crates/workbench/src/settings.rs`: add `pub const SUPPORTED_SETTINGS: &[&str]`, and fix the search debounce key.
   - `crates/workbench/src/lib.rs`
@@ -208,63 +178,25 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
 - `settings.rs` reads `search.searchOnTypeDebounce`, but Code-OSS's key is `search.searchOnTypeDebouncePeriod`. Rename the key read in `settings.rs`.
 - Test: `search_settings_from_json(&json!({"search.searchOnTypeDebouncePeriod": 500}))` gives a debounce of 500 ms.
 
-- [ ] **Step 1: Write the generator `tools/golden/settings-schema.mjs`.** I checked that these imports load in Node 24.
-  - Put these globals in place before any import:
-    ```js
-    globalThis.window = globalThis; globalThis.location = new URL('file:///x/');
-    globalThis.document = { location, baseURI: 'file:///x/', createElement: () => ({ style: {}, setAttribute(){}, appendChild(){} }), head: { appendChild(){} }, documentElement: { style: {} }, addEventListener(){}, querySelector(){ return null; } };
-    globalThis.addEventListener = () => {}; globalThis.HTMLElement = class {}; globalThis.Element = class {}; globalThis.Node = class {};
-    globalThis.customElements = { define(){}, get(){ return undefined; } }; globalThis.matchMedia = () => ({ matches: false, addEventListener(){}, addListener(){} });
-    globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
-    ```
-  - Register a Node loader hook that turns `.css` imports into empty modules, with `module.register` and a `load` hook that returns `{ format: 'module', source: '', shortCircuit: true }`.
-  - Import from `.cache/code-oss/out/vs/`:
-    - the registries: `platform/registry/common/platform.js` (`Registry`) and `platform/configuration/common/configurationRegistry.js` (`Extensions`);
-    - the registering modules:
-      - `editor/common/config/editorConfigurationSchema.js`
-      - `workbench/contrib/search/browser/search.common.contribution.js`
-      - `workbench/services/themes/common/themeConfiguration.js`
-      - `workbench/services/search/common/search.js`
-      - `platform/files/common/files.js`
-  - The properties come from `Registry.as(Extensions.Configuration).getConfigurationProperties()`.
-  - Four keys are registered in modules that don't load in Node. Add their schemas literally:
-    - `editor.formatOnSave`:
-      - `{ type: "boolean", default: false }`, with `markdownDescription`: "Format a file on save. A formatter must be available and the editor must not be shutting down. When `#files.autoSave#` is set to `afterDelay`, the file will only be formatted when saved explicitly."
-    - `files.participants.timeout`:
-      - `{ type: "number", default: 60000 }`, with `markdownDescription`: "Timeout in milliseconds after which file participants for create, rename, and delete are cancelled. Use `0` to disable participants."
-    - `workbench.commandPalette.history`:
-      - `{ type: "number", default: 50, minimum: 0 }`, with `description`: "Controls the number of recently used commands to keep in history for the command palette. Set to 0 to disable command history."
-    - `files.exclude`:
-      - `{ type: "object", default: { "**/.git": true, "**/.svn": true, "**/.hg": true, "**/.jj": true, "**/.DS_Store": true, "**/Thumbs.db": true } }`
-      - `markdownDescription`: "Configure [glob patterns](https://aka.ms/vscode-glob-patterns) for excluding files and folders. For example, the File Explorer decides which files and folders to show or hide based on this setting. Refer to the `#search.exclude#` setting to define search-specific excludes. Refer to the `#explorer.excludeGitIgnore#` setting for ignoring files based on your `.gitignore`."
-  - Fill the label fields with `settingKeyToDisplayFormat(key)` from `workbench/contrib/preferences/browser/settingsTreeModels.js`. It returns `{category, label}`, for example `editor.find.seedSearchStringFromSelection` → `{"category":"Editor › Find","label":"Seed Search String From Selection"}`.
-  - Build the table of contents with `resolveSettingsTree(tocData, groups)` from `settingsTree.js` and `tocData` from `settingsLayout.js`. Prune empty nodes.
-    - `groups` is `[{ sections: [{ settings }] }]`, where each setting is `{ key, tags: [] }` plus the schema fields.
-  - Get the Commonly Used list from `getCommonlyUsedData(groups)` in `settingsLayout.js`.
-  - Map each schema to a control:
-    - `boolean` → `Bool`;
-    - `number`/`integer` → `Number`;
-    - `string` with `enum` → `Enum`, using `enumDescriptions` or `markdownEnumDescriptions` (empty strings where missing);
-    - other `string` → `Text`;
-    - `workbench.colorTheme` → `ColorTheme`;
-    - `workbench.iconTheme` → `IconTheme`;
-    - `object`, `array` or `anyOf` → `Complex`.
-  - `order` is the setting's position in the resolved table-of-contents walk.
-  - Write `assets/settings/schema.json`.
-  - **Search golden:** for each query in `["font","font size","find","loop","seed","search","exclude","theme","color theme","delay","format on save","ignore","suggest","history","editor.fontSize","fontsize","quick","semantic","max","xyz"]` × each setting:
-    - build `new SettingMatches(query, setting, true, { getValue: () => undefined })` from `workbench/contrib/preferences/browser/preferencesSearch.js`, where `setting` is `{ key, description: description.split('\n'), tags: [] }` (with `enum` for enum settings);
-    - record `{query, key, matchType, keyMatchScore}` in `crates/workbench/tests/golden/settings_search.json`;
-    - also record `SettingMatchType`'s numeric values from `workbench/services/preferences/common/preferences.js`.
+- [ ] **Step 1: Read `assets/settings/schema.json`.** Its shape:
+  - `settings`: `[{ key, category, label, description, markdown, default, control, order }]`
+  - `control` is `{kind: "bool"}`, `{kind: "number", integer, min, max}` (min and max may be null), `{kind: "text"}`, `{kind: "enum", values, descriptions, markdown}`, `{kind: "colorTheme"}`, `{kind: "iconTheme"}` or `{kind: "complex"}`.
+  - Enum values may be non-strings: `editor.semanticHighlighting.enabled` has `[true, false, "configuredByTheme"]`.
+  - `toc`: `[{ id, label, children, settings }]`. A node's own `settings` come before its children's. The three roots are "Text Editor", "Workbench" and "Features" ("Features" › "Search" holds `search.*`).
+  - `commonlyUsed`: `["editor.fontSize", "editor.formatOnSave", "editor.fontFamily", "files.exclude", "workbench.colorTheme"]`
+  - `order`: the position in a depth-first walk of `toc`.
+  - Deserialize it with serde (`#[serde(tag = "kind", rename_all = "camelCase")]` on `Control`).
 
 - [ ] **Step 2: Write the failing tests in `settings_schema.rs`.**
   - `schema_keys_match_supported`: schema keys, sorted, equal `settings::SUPPORTED_SETTINGS`, sorted.
   - `font_size_def`: `def("editor.fontSize")` has label "Font Size", category "Editor", default 14, and `Number { integer: false, min: Some(6.0), max: Some(100.0) }`.
-  - `toc_has_text_editor_font`: the table of contents contains "Text Editor" › "Font", and that node lists `editor.fontSize`.
+  - `toc_has_text_editor_font`: the table of contents contains "Text Editor" › "Font", and that node lists `editor.fontFamily`, `editor.fontLigatures` and `editor.fontSize`.
+  - `hover_delay_label`: `def("editor.hover.delay")` has category "Editor › Hover" and label "Delay".
   - `commonly_used_starts_with_font_size`.
 
 - [ ] **Step 3: Run them and make sure they fail.**
 
-- [ ] **Step 4: Implement `settings_schema.rs` and `SUPPORTED_SETTINGS`.** Add a NOTICE line: "Settings schema strings, labels and table of contents (`assets/settings/schema.json`) generated from Code-OSS".
+- [ ] **Step 4: Implement `settings_schema.rs` and `SUPPORTED_SETTINGS`.** `SUPPORTED_SETTINGS` has the same 24 keys as `KEYS` in `tools/golden/settings-schema.mjs`. Add a NOTICE line: "Settings schema strings, labels and table of contents (`assets/settings/schema.json`) generated from Code-OSS".
 
 - [ ] **Step 5: Run the gates.**
 
@@ -379,6 +311,9 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
       - `Complex`: the link "Edit in settings.json".
     - **Modified indicator:** a 2 px bar on the left in `settings.modifiedItemIndicator` when the key is in `user`.
   - **Search:** `search.rs` reproduces `SettingMatches` from the golden, fresh.
+    - The golden's `matchTypes` gives the bit values (`AllWordsInSettingsLabel` 128, `ContiguousQueryInSettingId` 64, `ContiguousWordsInSettingsLabel` 32, `NonContiguousWordsInSettingsLabel` 16, `DescriptionOrValueMatch` 8, `NonContiguousQueryInSettingId` 4, `ExactMatch` 256).
+    - Word matching reuses `crates/editor/src/filters.rs`. Code-OSS calls `matchesWords(word, target, contiguous)` with both `true` and `false`. The palette's existing matcher is the `false` form. Add the `contiguous` form there as `pub fn matches_words(word, target, contiguous: bool)`, and keep `matches_words_or_substring` as it is.
+    - The label words come from the key: replace `-`, `.` and `_` with spaces, split camelCase and letter-digit boundaries, lowercase. For example `editor.fontSize` gives "editor font size".
     - Keep a match when `matchType & topKeyMatchType != 0`, or it has `DescriptionOrValueMatch`, or it is `ExactMatch`. `topKeyMatchType` is the highest key match type among all matches.
     - Sort by `matchType` descending. For the two word-label types, then by `keyMatchScore` descending. Then by `order`.
     - A query equal to a key (ignoring case) is `ExactMatch`.
@@ -401,7 +336,7 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
 - Produces:
   - `pub(crate) enum UserFile { Settings, Keybindings }`
   - `pub(crate) fn edit_user_file(&mut self, file: UserFile, path: &[Seg], value: Option<&Value>, window, cx) -> Result<(), String>` on `Workbench`. Steps:
-    - read the open tab's buffer if the file is open in a tab, else the disk file;
+    - if the file is open in a tab with unsaved changes: for `Keybindings`, return the Code-OSS dirty-file error (Task 8); for `Settings`, edit that buffer;
     - a missing file starts as `INITIAL_SETTINGS_JSON` or `INITIAL_KEYBINDINGS_JSON`;
     - apply `set_property`;
     - if open: replace the buffer text as one undoable edit and save the tab; else `save_atomic`.
@@ -416,6 +351,7 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
     - "200" with max 100 → "Value must be less than or equal to 100.";
     - an invalid value is not written.
   - `text_debounce`: typing "16" into Font Size writes once, 1000 ms after the last key (`SETTING_UPDATE_SLOW_DEBOUNCE`). A bool or enum writes after 200 ms (`SETTING_UPDATE_FAST_DEBOUNCE`).
+  - `pending_write_flushes`: a pending write for one key is written at once when another key changes (Code-OSS does this) and when the Settings tab closes.
   - `invalid_settings_json_is_not_touched`: with `{ "a": 1 "b": 2 }` on disk, a toggle leaves the bytes unchanged and shows "Unable to write into user settings. Please open the user settings to correct errors/warnings in it and try again." through the existing error path (`EditorArea::show_error`).
   - `dirty_open_settings_json_is_edited_in_buffer`: `settings.json` is open in a tab with an unsaved comment. A toggle keeps the comment, and the file on disk then holds both.
   - `missing_settings_json_is_created`.
@@ -479,7 +415,7 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
   - `sorted_like_code_oss`. The order follows `compareKeybindingData`:
     - rows with keys before rows without;
     - rows with a label before rows without;
-    - then label (`localeCompare`, via the existing `icu_collator` if one is already used, else case-insensitive);
+    - then label, with `localeCompare`: an `icu_collator` root collator with default options, set up like `compare_file_names` in `explorer/sort.rs` but without numeric ordering;
     - for the same command, user before system;
     - then command id.
   - `palette_chip_uses_user_key`: after rebinding, the palette shows the user's key for "View: Toggle Panel Visibility", and the View menu shows "Ctrl+B".
@@ -613,6 +549,7 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
     - Ctrl+C → Copy.
   - `invalid_keybindings_json_is_not_touched`: shows "Error '{0}' while editing the keybinding. Please open 'keybindings.json' file and check for errors." with the parse error.
   - `missing_keybindings_json_is_created`: the result equals golden `kbAppendEmpty` for the same entry.
+  - `dirty_keybindings_json_is_refused`: `keybindings.json` is open with unsaved changes. Define shows "Unable to write because the keybindings configuration file has unsaved changes. Please save it first and then try again." Neither the buffer nor the disk file changes.
 
 - [ ] **Step 2: Run them and make sure they fail.**
 
@@ -656,7 +593,7 @@ Showing settings edoctsur ignores would mislead; the list grows as features land
 
 **Files:** Create `docs/look/workbench-b1.md`.
 
-- [ ] **Step 1: Release build.** Launch it with an empty `APPDATA` next to a clean VS Code profile (`--user-data-dir` and `--extensions-dir` in the scratchpad). Both are 1200×800 and open on this repo.
+- [ ] **Step 1: Release build.** Launch it with an empty `APPDATA` next to a clean VS Code profile (`--user-data-dir` and `--extensions-dir` in the scratchpad). Both are 1200×800 and open on a scratch folder, not this repo: VS Code shows a Workspace tab when a folder is open, and one wrong click there would write `.vscode/settings.json`. Run `git status` on the repo afterwards.
 - [ ] **Step 2: Same keys to both, screenshots compared.**
   - **Settings:**
     - Ctrl+, (layout, table of contents, Commonly Used);

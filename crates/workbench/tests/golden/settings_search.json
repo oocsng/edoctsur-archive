@@ -1,0 +1,5056 @@
+{
+ "matchTypes": {
+  "None": 0,
+  "LanguageTagSettingMatch": 1,
+  "RemoteMatch": 2,
+  "NonContiguousQueryInSettingId": 4,
+  "DescriptionOrValueMatch": 8,
+  "NonContiguousWordsInSettingsLabel": 16,
+  "ContiguousWordsInSettingsLabel": 32,
+  "ContiguousQueryInSettingId": 64,
+  "AllWordsInSettingsLabel": 128,
+  "ExactMatch": 256
+ },
+ "cases": [
+  {
+   "query": "font",
+   "key": "editor.fontFamily",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.fontSize",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.fontLigatures",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.fontSize",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.find.loop",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.find.loop",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "search.exclude",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.find.loop",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "files.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "search.exclude",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "search.useIgnoreFiles",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "search.smartCase",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "search.searchOnType",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "search.maxResults",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "files.exclude",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "search.exclude",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "workbench.colorTheme",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "workbench.iconTheme",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "workbench.colorTheme",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.hover.delay",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.formatOnSave",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.formatOnSave",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "files.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "search.useIgnoreFiles",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.quickSuggestions",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "workbench.commandPalette.history",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.fontSize",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.fontSize",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.quickSuggestions",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "search.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "search.maxResults",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "search.smartCase",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "search.maxResults",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.fontFamily",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.fontSize",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.lineHeight",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.fontLigatures",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.wordSeparators",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.quickSuggestions",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.hover.delay",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.find.loop",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.formatOnSave",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "files.participants.timeout",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "files.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "workbench.colorTheme",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "workbench.iconTheme",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "workbench.commandPalette.history",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "search.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "search.useIgnoreFiles",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "search.searchOnType",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "search.maxResults",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.wordSeparators",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.formatOnSave",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "files.participants.timeout",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "files.exclude",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "search.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "search.useIgnoreFiles",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "search.searchOnType",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "files.exclude",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "search.exclude",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 128,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.formatOnSave",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.find.loop",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.fontSize",
+   "matchType": 128,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "workbench.colorTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "workbench.iconTheme",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.fontLigatures",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.quickSuggestions",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.quickSuggestionsDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.acceptSuggestionOnEnter",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.find.loop",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.find.seedSearchStringFromSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.semanticHighlighting.enabled",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.formatOnSave",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "files.participants.timeout",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "workbench.colorTheme",
+   "matchType": 32,
+   "keyMatchScore": 2
+  },
+  {
+   "query": "theme icon color",
+   "key": "workbench.iconTheme",
+   "matchType": 32,
+   "keyMatchScore": 2
+  },
+  {
+   "query": "theme icon color",
+   "key": "workbench.commandPalette.history",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "search.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "search.useIgnoreFiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "search.smartCase",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "search.searchOnType",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "search.searchOnTypeDebouncePeriod",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  }
+ ]
+}

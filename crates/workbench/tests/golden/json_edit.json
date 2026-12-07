@@ -1,0 +1,490 @@
+[
+ {
+  "name": "setEmpty",
+  "text": "{\n}",
+  "path": [
+   "editor.fontSize"
+  ],
+  "value": 16,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16\n}"
+ },
+ {
+  "name": "setEmptyFile",
+  "text": "",
+  "path": [
+   "editor.fontSize"
+  ],
+  "value": 16,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16\n}"
+ },
+ {
+  "name": "setBraces",
+  "text": "{}",
+  "path": [
+   "editor.fontSize"
+  ],
+  "value": 16,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16\n}"
+ },
+ {
+  "name": "setSecond",
+  "text": "{\n    \"editor.fontSize\": 16\n}",
+  "path": [
+   "editor.find.loop"
+  ],
+  "value": false,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16,\n    \"editor.find.loop\": false\n}"
+ },
+ {
+  "name": "replace",
+  "text": "{\n    // my font\n    \"editor.fontSize\": 16, // keep\n    \"editor.find.loop\": false\n}",
+  "path": [
+   "editor.fontSize"
+  ],
+  "value": 18,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    // my font\n    \"editor.fontSize\": 18, // keep\n    \"editor.find.loop\": false\n}"
+ },
+ {
+  "name": "replaceBool",
+  "text": "{\n    \"editor.fontSize\": 16,\n    \"editor.find.loop\": false\n}",
+  "path": [
+   "editor.find.loop"
+  ],
+  "value": true,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16,\n    \"editor.find.loop\": true\n}"
+ },
+ {
+  "name": "remove",
+  "text": "{\n    \"editor.fontSize\": 16,\n    \"editor.find.loop\": false\n}",
+  "path": [
+   "editor.fontSize"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.find.loop\": false\n}"
+ },
+ {
+  "name": "removeLast",
+  "text": "{\n    \"editor.fontSize\": 16\n}",
+  "path": [
+   "editor.fontSize"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n}"
+ },
+ {
+  "name": "removeMiddle",
+  "text": "{\n    \"a\": 1,\n    \"b\": 2,\n    \"c\": 3\n}",
+  "path": [
+   "b"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1,\n    \"c\": 3\n}"
+ },
+ {
+  "name": "removeMissing",
+  "text": "{\n    \"editor.fontSize\": 16,\n    \"editor.find.loop\": false\n}",
+  "path": [
+   "nope"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16,\n    \"editor.find.loop\": false\n}"
+ },
+ {
+  "name": "setObj",
+  "text": "{\n}",
+  "path": [
+   "search.exclude"
+  ],
+  "value": {
+   "**/target": true
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"search.exclude\": {\n        \"**/target\": true\n    }\n}"
+ },
+ {
+  "name": "setObjSecond",
+  "text": "{\n    \"editor.fontSize\": 16\n}",
+  "path": [
+   "files.exclude"
+  ],
+  "value": {
+   "**/.git": true,
+   "**/.svn": true
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontSize\": 16,\n    \"files.exclude\": {\n        \"**/.git\": true,\n        \"**/.svn\": true\n    }\n}"
+ },
+ {
+  "name": "setString",
+  "text": "{\n}",
+  "path": [
+   "editor.fontFamily"
+  ],
+  "value": "Consolas, \"Courier New\", a\\b",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"editor.fontFamily\": \"Consolas, \\\"Courier New\\\", a\\\\b\"\n}"
+ },
+ {
+  "name": "setNull",
+  "text": "{\n}",
+  "path": [
+   "workbench.iconTheme"
+  ],
+  "value": null,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"workbench.iconTheme\": null\n}"
+ },
+ {
+  "name": "trailingComma",
+  "text": "{\n    \"a\": 1,\n}",
+  "path": [
+   "b"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1,\n    \"b\": 2,\n}"
+ },
+ {
+  "name": "commentOnly",
+  "text": "{\n    // note\n}",
+  "path": [
+   "a"
+  ],
+  "value": 1,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1\n    // note\n}"
+ },
+ {
+  "name": "commentAfterLast",
+  "text": "{\n    \"a\": 1 // one\n}",
+  "path": [
+   "b"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1,\n    \"b\": 2 // one\n}"
+ },
+ {
+  "name": "tabs",
+  "text": "{\n\t\"a\": 1\n}",
+  "path": [
+   "b"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": false,
+  "eol": "\n",
+  "expected": "{\n\t\"a\": 1,\n\t\"b\": 2\n}"
+ },
+ {
+  "name": "tabsObj",
+  "text": "{\n\t\"a\": 1\n}",
+  "path": [
+   "b"
+  ],
+  "value": {
+   "c": true
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": false,
+  "eol": "\n",
+  "expected": "{\n\t\"a\": 1,\n\t\"b\": {\n\t\t\"c\": true\n\t}\n}"
+ },
+ {
+  "name": "crlf",
+  "text": "{\r\n    \"a\": 1\r\n}",
+  "path": [
+   "b"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\r\n",
+  "expected": "{\r\n    \"a\": 1,\r\n    \"b\": 2\r\n}"
+ },
+ {
+  "name": "twoSpaces",
+  "text": "{\n  \"a\": 1\n}",
+  "path": [
+   "b"
+  ],
+  "value": {
+   "c": 1
+  },
+  "remove": false,
+  "tabSize": 2,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n  \"a\": 1,\n  \"b\": {\n    \"c\": 1\n  }\n}"
+ },
+ {
+  "name": "kbAppendEmpty",
+  "text": "// Place your key bindings in this file to override the defaults\n[\n]",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+b",
+   "command": "workbench.action.togglePanel"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "// Place your key bindings in this file to override the defaults\n[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]"
+ },
+ {
+  "name": "kbAppendEmptyFile",
+  "text": "",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+b",
+   "command": "workbench.action.togglePanel"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]"
+ },
+ {
+  "name": "kbAppendSecond",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+j",
+   "command": "-workbench.action.togglePanel"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"-workbench.action.togglePanel\"\n    }\n]"
+ },
+ {
+  "name": "kbAppendWhen",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+k ctrl+x",
+   "command": "b",
+   "when": "editorTextFocus && !inputFocus"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    },\n    {\n        \"key\": \"ctrl+k ctrl+x\",\n        \"command\": \"b\",\n        \"when\": \"editorTextFocus && !inputFocus\"\n    }\n]"
+ },
+ {
+  "name": "kbSetKey",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]",
+  "path": [
+   0,
+   "key"
+  ],
+  "value": "ctrl+k",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+k\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]"
+ },
+ {
+  "name": "kbSetSecondKey",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]",
+  "path": [
+   1,
+   "key"
+  ],
+  "value": "ctrl+shift+j",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+shift+j\",\n        \"command\": \"b\"\n    }\n]"
+ },
+ {
+  "name": "kbSetWhenAdd",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]",
+  "path": [
+   0,
+   "when"
+  ],
+  "value": "editorTextFocus",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\",\n        \"when\": \"editorTextFocus\"\n    }\n]"
+ },
+ {
+  "name": "kbSetWhenReplace",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\",\n        \"when\": \"editorTextFocus\"\n    }\n]",
+  "path": [
+   0,
+   "when"
+  ],
+  "value": "panelFocus",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\",\n        \"when\": \"panelFocus\"\n    }\n]"
+ },
+ {
+  "name": "kbRemoveWhen",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\",\n        \"when\": \"editorTextFocus\"\n    }\n]",
+  "path": [
+   0,
+   "when"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    }\n]"
+ },
+ {
+  "name": "kbRemoveFirst",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]",
+  "path": [
+   0
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]"
+ },
+ {
+  "name": "kbRemoveLast",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]",
+  "path": [
+   1
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    }\n]"
+ },
+ {
+  "name": "kbRemoveOnly",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]",
+  "path": [
+   0
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[]"
+ },
+ {
+  "name": "kbAppendAfterComment",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    }\n    // trailing note\n]",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+j",
+   "command": "b"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n    // trailing note\n]"
+ },
+ {
+  "name": "kbAppendCommentedFile",
+  "text": "// Place your key bindings in this file to override the defaults\n[\n    // {\n    //     \"key\": \"x\"\n    // }\n]",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+b",
+   "command": "a"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "// Place your key bindings in this file to override the defaults\n[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    }\n    // {\n    //     \"key\": \"x\"\n    // }\n]"
+ }
+]
