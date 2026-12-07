@@ -1,5 +1,6 @@
 mod brackets;
 mod commands;
+pub mod filters;
 pub mod fuzzy;
 mod guides;
 mod language;

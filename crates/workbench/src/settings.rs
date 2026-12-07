@@ -30,11 +30,17 @@ pub struct WorkbenchSettings {
     pub color_theme: String,
     /// `workbench.iconTheme`; `None` (JSON null) means no file icons.
     pub icon_theme: Option<String>,
+    /// `workbench.commandPalette.history` (default: 50).
+    pub command_palette_history: usize,
 }
 
 impl Default for WorkbenchSettings {
     fn default() -> Self {
-        WorkbenchSettings { color_theme: "Dark 2026".to_string(), icon_theme: Some("vs-seti".to_string()) }
+        WorkbenchSettings {
+            color_theme: "Dark 2026".to_string(),
+            icon_theme: Some("vs-seti".to_string()),
+            command_palette_history: 50,
+        }
     }
 }
 
@@ -208,6 +214,9 @@ pub fn parse_workbench_settings(text: &str) -> Result<WorkbenchSettings, String>
         Some(Value::String(t)) if !t.is_empty() => s.icon_theme = Some(t.clone()),
         Some(Value::Null) => s.icon_theme = None,
         _ => {}
+    }
+    if let Some(n) = json.get("workbench.commandPalette.history").and_then(Value::as_u64) {
+        s.command_palette_history = n as usize;
     }
     Ok(s)
 }

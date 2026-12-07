@@ -376,7 +376,33 @@ impl EditorView {
         self.run(Command::Paste { text: text.replace("\r\n", "\n"), per_cursor, whole_line }, cx);
     }
 
-    fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn run_command(&mut self, id: &str, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if id == "editor.action.clipboardPasteAction" {
+            self.paste(cx);
+        } else if id == "editor.action.formatDocument" {
+            crate::lsp::apply::format_document(cx.entity(), cx).detach();
+        } else if id == "editor.action.triggerSuggest" {
+            self.suggest_request(Trigger::Invoked, None, cx);
+        } else if id == "editor.action.quickFix" {
+            self.code_actions_open(cx);
+        } else if id == "editor.action.rename" {
+            self.rename_start(cx);
+        } else if id == "editor.action.triggerParameterHints" {
+            self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
+        } else if let Some(kind) = GotoKind::from_command(id) {
+            let at = self.state.primary().head;
+            self.go_to(kind, at, cx);
+        } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
+            return false; // nothing to remove: Escape belongs to whoever else wants it
+        } else if let Some(cmd) = editor_command(id, self.page()) {
+            self.run(cmd, cx);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.rename_key(&keystroke_name(&ev.keystroke), cx) {
             cx.stop_propagation();
             return;
@@ -397,26 +423,7 @@ impl EditorView {
         self.hover.hide(cx);
         let Some(id) = command_for(&keystroke_name(&ev.keystroke)) else { return };
         let started = trace_latency().then(Instant::now);
-        if id == "editor.action.clipboardPasteAction" {
-            self.paste(cx);
-        } else if id == "editor.action.formatDocument" {
-            crate::lsp::apply::format_document(cx.entity(), cx).detach();
-        } else if id == "editor.action.triggerSuggest" {
-            self.suggest_request(Trigger::Invoked, None, cx);
-        } else if id == "editor.action.quickFix" {
-            self.code_actions_open(cx);
-        } else if id == "editor.action.rename" {
-            self.rename_start(cx);
-        } else if id == "editor.action.triggerParameterHints" {
-            self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
-        } else if let Some(kind) = GotoKind::from_command(id) {
-            let at = self.state.primary().head;
-            self.go_to(kind, at, cx);
-        } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
-            return; // nothing to remove: Escape belongs to whoever else wants it
-        } else if let Some(cmd) = editor_command(id, self.page()) {
-            self.run(cmd, cx);
-        } else {
+        if !self.run_command(id, window, cx) {
             return;
         }
         // Stamped only for keys that edit or move, so a key that paints nothing can't pair with a later blink paint.

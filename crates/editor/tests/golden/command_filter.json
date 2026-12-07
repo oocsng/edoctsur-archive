@@ -1,0 +1,2760 @@
+[
+ {
+  "word": "tog pan",
+  "target": "View: Toggle Panel Visibility",
+  "matches": [
+   [
+    6,
+    9
+   ],
+   [
+    12,
+    16
+   ]
+  ]
+ },
+ {
+  "word": "vtpv",
+  "target": "View: Toggle Panel Visibility",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    6,
+    7
+   ],
+   [
+    13,
+    14
+   ],
+   [
+    19,
+    20
+   ]
+  ]
+ },
+ {
+  "word": "toggle panel",
+  "target": "View: Toggle Panel Visibility",
+  "matches": [
+   [
+    6,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "panel",
+  "target": "View: Toggle Panel Visibility",
+  "matches": [
+   [
+    13,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "PAN",
+  "target": "View: Toggle Panel Visibility",
+  "matches": [
+   [
+    13,
+    16
+   ]
+  ]
+ },
+ {
+  "word": "SideBar",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": [
+   [
+    21,
+    25
+   ],
+   [
+    26,
+    29
+   ]
+  ]
+ },
+ {
+  "word": "toggleside",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": [
+   [
+    6,
+    12
+   ],
+   [
+    21,
+    25
+   ]
+  ]
+ },
+ {
+  "word": "open f",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    6,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "fof",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    6,
+    7
+   ],
+   [
+    11,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "gtd",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    3,
+    4
+   ],
+   [
+    6,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "gtlc",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    3,
+    4
+   ],
+   [
+    6,
+    7
+   ],
+   [
+    11,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "line/col",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    6,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "save as",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    6,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "",
+  "target": "File: Save",
+  "matches": [
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "word": "   ",
+  "target": "File: Save",
+  "matches": null
+ },
+ {
+  "word": "save",
+  "target": "File: Save",
+  "matches": [
+   [
+    6,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "SAVE",
+  "target": "File: Save",
+  "matches": [
+   [
+    6,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "xyz",
+  "target": "File: Save",
+  "matches": null
+ },
+ {
+  "word": "ref find",
+  "target": "References: Find All References",
+  "matches": [
+   [
+    0,
+    3
+   ],
+   [
+    12,
+    16
+   ]
+  ]
+ },
+ {
+  "word": "find ref",
+  "target": "References: Find All References",
+  "matches": [
+   [
+    12,
+    17
+   ],
+   [
+    21,
+    24
+   ]
+  ]
+ },
+ {
+  "word": "json",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    33,
+    37
+   ]
+  ]
+ },
+ {
+  "word": "ousj",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    13,
+    14
+   ],
+   [
+    18,
+    20
+   ],
+   [
+    33,
+    34
+   ]
+  ]
+ },
+ {
+  "word": "get2d",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    16,
+    21
+   ]
+  ]
+ },
+ {
+  "word": "xmlreq",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": null
+ },
+ {
+  "word": "mở tệp",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": [
+   [
+    12,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "tv mt",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    6,
+    7
+   ],
+   [
+    12,
+    13
+   ],
+   [
+    15,
+    16
+   ]
+  ]
+ },
+ {
+  "word": "format doc",
+  "target": "Format Document",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "fmt doc",
+  "target": "Format Document",
+  "matches": null
+ },
+ {
+  "word": "add cur ab",
+  "target": "Add Cursor Above",
+  "matches": [
+   [
+    0,
+    7
+   ],
+   [
+    10,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "next find",
+  "target": "Add Selection to Next Find Match",
+  "matches": [
+   [
+    17,
+    26
+   ]
+  ]
+ },
+ {
+  "word": "fix",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    6,
+    9
+   ]
+  ]
+ },
+ {
+  "word": "t",
+  "target": "Quit",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "next fin ma",
+  "target": "File: Open File...",
+  "matches": null
+ },
+ {
+  "word": "visi",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": [
+   [
+    30,
+    34
+   ]
+  ]
+ },
+ {
+  "word": "File: Sa",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    0,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "o",
+  "target": "Undo",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "rename",
+  "target": "Rename Symbol",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "ence",
+  "target": "Go to References",
+  "matches": [
+   [
+    11,
+    15
+   ]
+  ]
+ },
+ {
+  "word": "pref ope",
+  "target": "Add Cursor Above",
+  "matches": null
+ },
+ {
+  "word": "redo",
+  "target": "Show All Commands",
+  "matches": null
+ },
+ {
+  "word": "Tr",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "y",
+  "target": "Copy",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "cut",
+  "target": "Cut",
+  "matches": [
+   [
+    0,
+    3
+   ]
+  ]
+ },
+ {
+  "word": "go im",
+  "target": "Go to Implementations",
+  "matches": [
+   [
+    0,
+    3
+   ],
+   [
+    6,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "visibilixty",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": null
+ },
+ {
+  "word": "cle",
+  "target": "View: Close Editor",
+  "matches": [
+   [
+    6,
+    8
+   ],
+   [
+    12,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "t",
+  "target": "Paste",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "docu",
+  "target": "Show All Commands",
+  "matches": null
+ },
+ {
+  "word": "Select All",
+  "target": "Select All",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": " g",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    15,
+    17
+   ]
+  ]
+ },
+ {
+  "word": "to",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": null
+ },
+ {
+  "word": "File",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "led te",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    15,
+    21
+   ]
+  ]
+ },
+ {
+  "word": "file",
+  "target": "File: Save",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "sh co",
+  "target": "Show All Commands",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    4,
+    5
+   ],
+   [
+    9,
+    11
+   ]
+  ]
+ },
+ {
+  "word": "ot",
+  "target": "Go to References",
+  "matches": null
+ },
+ {
+  "word": "b",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    11,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "redo",
+  "target": "View: Show Explorer",
+  "matches": null
+ },
+ {
+  "word": "Quick Fi",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    0,
+    8
+   ]
+  ]
+ },
+ {
+  "word": ".",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    17,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "gi st",
+  "target": "Git: CommitAll (Staged)",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    16,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "isde",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": null
+ },
+ {
+  "word": "ti tệ",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    5,
+    6
+   ],
+   [
+    15,
+    17
+   ]
+  ]
+ },
+ {
+  "word": "toggel",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": null
+ },
+ {
+  "word": "s",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    6,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "rezload",
+  "target": "Developer: Reload Window",
+  "matches": null
+ },
+ {
+  "word": "fop",
+  "target": "File: Open File...",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    6,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "hint",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    18,
+    22
+   ]
+  ]
+ },
+ {
+  "word": "view sho",
+  "target": "Format Document",
+  "matches": null
+ },
+ {
+  "word": "format",
+  "target": "Format Document",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "e: save",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    3,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "c",
+  "target": "Rename Symbol",
+  "matches": null
+ },
+ {
+  "word": "P",
+  "target": "Paste",
+  "matches": [
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "word": " ",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "trigger",
+  "target": "Trigger Suggest",
+  "matches": [
+   [
+    0,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "ntext",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    23,
+    28
+   ]
+  ]
+ },
+ {
+  "word": "togg pan vi",
+  "target": "View: Show Explorer",
+  "matches": null
+ },
+ {
+  "word": "get2",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    16,
+    20
+   ]
+  ]
+ },
+ {
+  "word": "Paste",
+  "target": "Paste",
+  "matches": [
+   [
+    0,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "refe",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    1,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "abov",
+  "target": "Trigger Suggest",
+  "matches": null
+ },
+ {
+  "word": "Prefer",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": ".",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    9,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "led",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    15,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "fi fi",
+  "target": "File: Open File...",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "visiiblity",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": null
+ },
+ {
+  "word": "ck fix",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    3,
+    9
+   ]
+  ]
+ },
+ {
+  "word": "re re",
+  "target": "References: Find All References",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    21,
+    23
+   ]
+  ]
+ },
+ {
+  "word": "zopen",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": null
+ },
+ {
+  "word": "qfind",
+  "target": "Trigger Suggest",
+  "matches": null
+ },
+ {
+  "word": "qto",
+  "target": "Add Selection to Next Find Match",
+  "matches": null
+ },
+ {
+  "word": "sa",
+  "target": "Show All Commands",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    5,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "reque",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    7,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "vi ex",
+  "target": "View: Show Explorer",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "zgo",
+  "target": "Go to File...",
+  "matches": null
+ },
+ {
+  "word": "im",
+  "target": "Go to Implementations",
+  "matches": [
+   [
+    6,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "add c",
+  "target": "Add Cursor Above",
+  "matches": [
+   [
+    0,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "Ne/cOl",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    8,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "to",
+  "target": "Go to References",
+  "matches": [
+   [
+    3,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "docu",
+  "target": "References: Find All References",
+  "matches": null
+ },
+ {
+  "word": "Go",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "view",
+  "target": "Rename Symbol",
+  "matches": null
+ },
+ {
+  "word": "Trigge",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "e..",
+  "target": "Go to File...",
+  "matches": [
+   [
+    9,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "patse",
+  "target": "Paste",
+  "matches": null
+ },
+ {
+  "word": "e",
+  "target": "Go to References",
+  "matches": [
+   [
+    7,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "việt m tệ",
+  "target": "View: Show Explorer",
+  "matches": null
+ },
+ {
+  "word": "fi",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    6,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "Go to File",
+  "target": "Go to File...",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": ":",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    11,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "abov",
+  "target": "Format Document",
+  "matches": null
+ },
+ {
+  "word": "Vi",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "ck",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    3,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "past",
+  "target": "Paste",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "t ",
+  "target": "Select All",
+  "matches": [
+   [
+    5,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "reload ",
+  "target": "Developer: Reload Window",
+  "matches": [
+   [
+    11,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "go t",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "curs",
+  "target": "Git: CommitAll (Staged)",
+  "matches": null
+ },
+ {
+  "word": "File: ",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "to refe",
+  "target": "Go to References",
+  "matches": [
+   [
+    3,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "og",
+  "target": "Go to References",
+  "matches": null
+ },
+ {
+  "word": "ztext",
+  "target": "File: New Untitled Text File",
+  "matches": null
+ },
+ {
+  "word": "allr",
+  "target": "References: Find All References",
+  "matches": [
+   [
+    17,
+    20
+   ],
+   [
+    21,
+    22
+   ]
+  ]
+ },
+ {
+  "word": " get2",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    15,
+    20
+   ]
+  ]
+ },
+ {
+  "word": "find",
+  "target": "Show All Commands",
+  "matches": null
+ },
+ {
+  "word": "File: Save",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "on",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    35,
+    37
+   ]
+  ]
+ },
+ {
+  "word": "vi ed",
+  "target": "View: Close Editor",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    12,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "egt2dcontext",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": null
+ },
+ {
+  "word": "e",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "go co",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    0,
+    3
+   ],
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "o",
+  "target": "Go to References",
+  "matches": [
+   [
+    1,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "a",
+  "target": "Select All",
+  "matches": [
+   [
+    7,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "save",
+  "target": "Trigger Suggest",
+  "matches": null
+ },
+ {
+  "word": "belo",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    11,
+    15
+   ]
+  ]
+ },
+ {
+  "word": "op js",
+  "target": "Preferences: Open Keyboard Shortcuts (JSON)",
+  "matches": [
+   [
+    13,
+    15
+   ],
+   [
+    17,
+    18
+   ],
+   [
+    38,
+    40
+   ]
+  ]
+ },
+ {
+  "word": "refezrences",
+  "target": "Go to References",
+  "matches": null
+ },
+ {
+  "word": "cu",
+  "target": "Cut",
+  "matches": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "r",
+  "target": "Redo",
+  "matches": [
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "word": "AlL ",
+  "target": "Show All Commands",
+  "matches": [
+   [
+    5,
+    9
+   ]
+  ]
+ },
+ {
+  "word": "itio",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    11,
+    15
+   ]
+  ]
+ },
+ {
+  "word": "son",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    34,
+    37
+   ]
+  ]
+ },
+ {
+  "word": "to ma",
+  "target": "Add Selection to Next Find Match",
+  "matches": [
+   [
+    14,
+    17
+   ],
+   [
+    27,
+    29
+   ]
+  ]
+ },
+ {
+  "word": "uit",
+  "target": "Quit",
+  "matches": [
+   [
+    1,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "on)",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    35,
+    38
+   ]
+  ]
+ },
+ {
+  "word": "ad ab",
+  "target": "Add Cursor Above",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    3,
+    4
+   ],
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "paramxeter",
+  "target": "Trigger Parameter Hints",
+  "matches": null
+ },
+ {
+  "word": "tn",
+  "target": "Add Selection to Next Find Match",
+  "matches": [
+   [
+    14,
+    15
+   ],
+   [
+    17,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "e",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "việt m t",
+  "target": "Show All Commands",
+  "matches": null
+ },
+ {
+  "word": "as",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "File: Op",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    0,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "http",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    3,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "xto",
+  "target": "Go to Definition",
+  "matches": null
+ },
+ {
+  "word": "e",
+  "target": "View: Close Editor",
+  "matches": [
+   [
+    2,
+    3
+   ]
+  ]
+ },
+ {
+  "word": "trigg",
+  "target": "Trigger Suggest",
+  "matches": [
+   [
+    0,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "(jSo",
+  "target": "Preferences: Open Keyboard Shortcuts (JSON)",
+  "matches": [
+   [
+    37,
+    41
+   ]
+  ]
+ },
+ {
+  "word": "ocpy",
+  "target": "Copy",
+  "matches": null
+ },
+ {
+  "word": "in",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    27,
+    29
+   ]
+  ]
+ },
+ {
+  "word": "xproblems",
+  "target": "View: Show Problems",
+  "matches": null
+ },
+ {
+  "word": "exp",
+  "target": "View: Show Explorer",
+  "matches": [
+   [
+    11,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "view:",
+  "target": "View: Close Editor",
+  "matches": [
+   [
+    0,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "View: Sh",
+  "target": "Show All Commands",
+  "matches": null
+ },
+ {
+  "word": "feren",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    3,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "symb",
+  "target": "Git: CommitAll (Staged)",
+  "matches": null
+ },
+ {
+  "word": "Past",
+  "target": "Paste",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "blems",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    14,
+    19
+   ]
+  ]
+ },
+ {
+  "word": "ad cur",
+  "target": "File: Save",
+  "matches": null
+ },
+ {
+  "word": "ntitled",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    11,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "docu",
+  "target": "Redo",
+  "matches": null
+ },
+ {
+  "word": "t",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    4,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "ile",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    1,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "httpre",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    3,
+    9
+   ]
+  ]
+ },
+ {
+  "word": "xfile",
+  "target": "File: Save As...",
+  "matches": null
+ },
+ {
+  "word": "se",
+  "target": "View: Show Explorer",
+  "matches": [
+   [
+    6,
+    7
+   ],
+   [
+    11,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "nces: o",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    7,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "aprameter",
+  "target": "Trigger Parameter Hints",
+  "matches": null
+ },
+ {
+  "word": "en ",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    15,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "Add ",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "t all",
+  "target": "Select All",
+  "matches": [
+   [
+    5,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "pzaste",
+  "target": "Paste",
+  "matches": null
+ },
+ {
+  "word": "asve",
+  "target": "File: Save",
+  "matches": null
+ },
+ {
+  "word": "e",
+  "target": "Developer: Reload Window",
+  "matches": [
+   [
+    1,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "redo",
+  "target": "Format Document",
+  "matches": null
+ },
+ {
+  "word": "Go to ",
+  "target": "Go to References",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "l",
+  "target": "Select All",
+  "matches": [
+   [
+    2,
+    3
+   ]
+  ]
+ },
+ {
+  "word": "việt",
+  "target": "View: Close Editor",
+  "matches": null
+ },
+ {
+  "word": "View",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "zfile",
+  "target": "File: Open Folder...",
+  "matches": null
+ },
+ {
+  "word": "fim",
+  "target": "Add Selection to Next Find Match",
+  "matches": [
+   [
+    22,
+    24
+   ],
+   [
+    27,
+    28
+   ]
+  ]
+ },
+ {
+  "word": "rigger ",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    1,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "pxaste",
+  "target": "Paste",
+  "matches": null
+ },
+ {
+  "word": "licol",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    6,
+    8
+   ],
+   [
+    11,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "save",
+  "target": "Add Cursor Above",
+  "matches": null
+ },
+ {
+  "word": "Quit",
+  "target": "Quit",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "nts",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    20,
+    23
+   ]
+  ]
+ },
+ {
+  "word": "việt",
+  "target": "References: Find All References",
+  "matches": null
+ },
+ {
+  "word": "File: New ",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "xfix",
+  "target": "Quick Fix...",
+  "matches": null
+ },
+ {
+  "word": "lcol",
+  "target": "Go to Line/Column...",
+  "matches": [
+   [
+    6,
+    7
+   ],
+   [
+    11,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "next",
+  "target": "Show All Commands",
+  "matches": null
+ },
+ {
+  "word": "View: ",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": [
+   [
+    0,
+    6
+   ]
+  ]
+ },
+ {
+  "word": " ",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    15,
+    16
+   ]
+  ]
+ },
+ {
+  "word": "stag",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": null
+ },
+ {
+  "word": "Undo",
+  "target": "Undo",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": " cu",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    3,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "poen",
+  "target": "File: Open Folder...",
+  "matches": null
+ },
+ {
+  "word": "all",
+  "target": "Go to Line/Column...",
+  "matches": null
+ },
+ {
+  "word": "Go to Fi",
+  "target": "Go to File...",
+  "matches": [
+   [
+    0,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "nti",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    11,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "matc",
+  "target": "Cut",
+  "matches": null
+ },
+ {
+  "word": "t",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "word": "togg pan",
+  "target": "File: Open File...",
+  "matches": null
+ },
+ {
+  "word": "ll",
+  "target": "Select All",
+  "matches": [
+   [
+    8,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "it",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "sa",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    6,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "to def",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    3,
+    9
+   ]
+  ]
+ },
+ {
+  "word": "nudo",
+  "target": "Undo",
+  "matches": null
+ },
+ {
+  "word": "ect ",
+  "target": "Select All",
+  "matches": [
+   [
+    3,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "redo",
+  "target": "Redo",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "j",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    33,
+    34
+   ]
+  ]
+ },
+ {
+  "word": "gi com st",
+  "target": "Add Cursor Above",
+  "matches": null
+ },
+ {
+  "word": "Quic",
+  "target": "Quick Fix...",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "ile",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    1,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "ar",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": [
+   [
+    17,
+    19
+   ]
+  ]
+ },
+ {
+  "word": "how pr",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    7,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "tt",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    25,
+    27
+   ]
+  ]
+ },
+ {
+  "word": "view clo ed",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": null
+ },
+ {
+  "word": "quit",
+  "target": "Quit",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "việt m tệp",
+  "target": "File: Open File...",
+  "matches": null
+ },
+ {
+  "word": "a",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "word": "Go to Defi",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "matc",
+  "target": "Preferences: Open Keyboard Shortcuts (JSON)",
+  "matches": null
+ },
+ {
+  "word": "Sele",
+  "target": "Select All",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "e: o",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    3,
+    7
+   ]
+  ]
+ },
+ {
+  "word": "qfile",
+  "target": "Go to File...",
+  "matches": null
+ },
+ {
+  "word": "asve",
+  "target": "Git: CommitAll (Staged)",
+  "matches": null
+ },
+ {
+  "word": "mtệp",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": [
+   [
+    12,
+    13
+   ],
+   [
+    15,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "er",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    15,
+    17
+   ]
+  ]
+ },
+ {
+  "word": "text",
+  "target": "File: New Untitled Text File",
+  "matches": [
+   [
+    19,
+    23
+   ]
+  ]
+ },
+ {
+  "word": "XMLH",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "e: ",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    3,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "abov",
+  "target": "Preferences: Open Keyboard Shortcuts (JSON)",
+  "matches": null
+ },
+ {
+  "word": "Go t",
+  "target": "Go to References",
+  "matches": [
+   [
+    0,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "2dco",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    19,
+    23
+   ]
+  ]
+ },
+ {
+  "word": "indo",
+  "target": "Developer: Reload Window",
+  "matches": [
+   [
+    19,
+    23
+   ]
+  ]
+ },
+ {
+  "word": "w",
+  "target": "View: Toggle Primary Side Bar Visibility",
+  "matches": [
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "suer",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": null
+ },
+ {
+  "word": "to ",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    3,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "er.",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    15,
+    18
+   ]
+  ]
+ },
+ {
+  "word": "pr sh",
+  "target": "Preferences: Open Keyboard Shortcuts (JSON)",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    27,
+    29
+   ]
+  ]
+ },
+ {
+  "word": "vshe",
+  "target": "View: Show Explorer",
+  "matches": [
+   [
+    0,
+    1
+   ],
+   [
+    6,
+    8
+   ],
+   [
+    11,
+    12
+   ]
+  ]
+ },
+ {
+  "word": "vi",
+  "target": "View: Close Editor",
+  "matches": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "add s",
+  "target": "Add Selection to Next Find Match",
+  "matches": [
+   [
+    0,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "View: Clos",
+  "target": "View: Close Editor",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "to ",
+  "target": "Go to References",
+  "matches": [
+   [
+    3,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "go t",
+  "target": "View: Toggle Panel Visibility",
+  "matches": null
+ },
+ {
+  "word": "iew",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    1,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "ile",
+  "target": "Go to File...",
+  "matches": [
+   [
+    7,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "bel",
+  "target": "Add Cursor Below",
+  "matches": [
+   [
+    11,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "ie",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    1,
+    3
+   ]
+  ]
+ },
+ {
+  "word": "edit",
+  "target": "View: Toggle Panel Visibility",
+  "matches": null
+ },
+ {
+  "word": "XMLHttpReq",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    0,
+    10
+   ]
+  ]
+ },
+ {
+  "word": "ect a",
+  "target": "Select All",
+  "matches": [
+   [
+    3,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "rpoblems",
+  "target": "View: Show Problems",
+  "matches": null
+ },
+ {
+  "word": "en u",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    15,
+    19
+   ]
+  ]
+ },
+ {
+  "word": "enw",
+  "target": "File: New Untitled Text File",
+  "matches": null
+ },
+ {
+  "word": "aste",
+  "target": "Paste",
+  "matches": [
+   [
+    1,
+    5
+   ]
+  ]
+ },
+ {
+  "word": "ast",
+  "target": "Paste",
+  "matches": [
+   [
+    1,
+    4
+   ]
+  ]
+ },
+ {
+  "word": "deifnition",
+  "target": "Go to Definition",
+  "matches": null
+ },
+ {
+  "word": "en us",
+  "target": "Preferences: Open User Settings (JSON)",
+  "matches": [
+   [
+    15,
+    20
+   ]
+  ]
+ },
+ {
+  "word": "docu",
+  "target": "Format Document",
+  "matches": [
+   [
+    7,
+    11
+   ]
+  ]
+ },
+ {
+  "word": "Go",
+  "target": "Go to References",
+  "matches": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "elect",
+  "target": "Select All",
+  "matches": [
+   [
+    1,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "vi vi",
+  "target": "View: Toggle Panel Visibility",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    19,
+    21
+   ]
+  ]
+ },
+ {
+  "word": "as...",
+  "target": "File: Save As...",
+  "matches": [
+   [
+    11,
+    16
+   ]
+  ]
+ },
+ {
+  "word": "get2dconxtext",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": null
+ },
+ {
+  "word": "stagxed",
+  "target": "Trigger Suggest",
+  "matches": null
+ },
+ {
+  "word": "ursor",
+  "target": "Cut",
+  "matches": null
+ },
+ {
+  "word": "clos",
+  "target": "View: Show Explorer",
+  "matches": null
+ },
+ {
+  "word": "clos",
+  "target": "Cut",
+  "matches": null
+ },
+ {
+  "word": "pr ke",
+  "target": "Preferences: Open Keyboard Shortcuts (JSON)",
+  "matches": [
+   [
+    0,
+    2
+   ],
+   [
+    18,
+    20
+   ]
+  ]
+ },
+ {
+  "word": "og",
+  "target": "Go to Definition",
+  "matches": null
+ },
+ {
+  "word": "e",
+  "target": "View: Show Problems",
+  "matches": [
+   [
+    2,
+    3
+   ]
+  ]
+ },
+ {
+  "word": "việt",
+  "target": "Go to Line/Column...",
+  "matches": null
+ },
+ {
+  "word": "elope",
+  "target": "Developer: Reload Window",
+  "matches": [
+   [
+    3,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "view sho",
+  "target": "Redo",
+  "matches": null
+ },
+ {
+  "word": "go t",
+  "target": "Tiếng Việt: Mở Tệp",
+  "matches": null
+ },
+ {
+  "word": "ifx",
+  "target": "Quick Fix...",
+  "matches": null
+ },
+ {
+  "word": "es",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    11,
+    13
+   ]
+  ]
+ },
+ {
+  "word": "next fin ma",
+  "target": "View: Show Explorer",
+  "matches": null
+ },
+ {
+  "word": "Trigger ",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    0,
+    8
+   ]
+  ]
+ },
+ {
+  "word": "elo",
+  "target": "Developer: Reload Window",
+  "matches": [
+   [
+    3,
+    6
+   ]
+  ]
+ },
+ {
+  "word": "get2cdontext",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": null
+ },
+ {
+  "word": " get2d",
+  "target": "XMLHttpRequest: Get2DContext",
+  "matches": [
+   [
+    15,
+    21
+   ]
+  ]
+ },
+ {
+  "word": "zpaste",
+  "target": "Paste",
+  "matches": null
+ },
+ {
+  "word": "zexplorer",
+  "target": "Format Document",
+  "matches": null
+ },
+ {
+  "word": "fol",
+  "target": "File: Open Folder...",
+  "matches": [
+   [
+    11,
+    14
+   ]
+  ]
+ },
+ {
+  "word": "o",
+  "target": "Go to Definition",
+  "matches": [
+   [
+    1,
+    2
+   ]
+  ]
+ },
+ {
+  "word": "int",
+  "target": "Trigger Parameter Hints",
+  "matches": [
+   [
+    19,
+    22
+   ]
+  ]
+ }
+]

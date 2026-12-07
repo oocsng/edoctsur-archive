@@ -64,6 +64,18 @@ const MENUS: &[(&str, &[Item])] = &[
 
 const COMMAND_CENTER_WIDTH: f32 = 480.0;
 
+#[cfg(test)]
+pub(crate) fn menu_command_ids() -> Vec<&'static str> {
+    MENUS
+        .iter()
+        .flat_map(|(_, items)| items.iter())
+        .filter_map(|item| match item {
+            Cmd(_, id) => Some(*id),
+            Heading(_) | Sep => None,
+        })
+        .collect()
+}
+
 fn shortcut_text(command: &str) -> String {
     KEYMAP.iter().find(|(_, c)| *c == command).map(|(keys, _)| key_label(keys)).unwrap_or_default()
 }
@@ -125,6 +137,7 @@ impl Workbench {
             .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
             .child(
                 div()
+                    .id("command-center")
                     .absolute()
                     .left(px((r.w - COMMAND_CENTER_WIDTH * s) / 2.0))
                     .top(px((TITLE_BAR_HEIGHT - 22.0) * s / 2.0))
@@ -139,6 +152,12 @@ impl Workbench {
                     .border_1()
                     .border_color(color(cx, "commandCenter.border"))
                     .text_color(color(cx, "commandCenter.foreground"))
+                    .hover({
+                        let active_bg = color(cx, "commandCenter.activeBackground");
+                        let active_border = color(cx, "commandCenter.activeBorder");
+                        move |st| st.bg(active_bg).border_color(active_border)
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.open_quick("", window, cx)))
                     .child(icon("search", 14. * s, color(cx, "commandCenter.foreground")))
                     .child(self.folder_name().unwrap_or_else(|| "edoctsur".to_string())),
             )

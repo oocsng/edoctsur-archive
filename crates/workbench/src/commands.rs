@@ -1,0 +1,83 @@
+//! Command metadata (id, title, category) for the command palette.
+//! Titles and categories are data read from Code-OSS 1.143.1 (listed in `assets/NOTICE.md`).
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommandInfo {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub category: Option<&'static str>,
+}
+
+pub const COMMANDS: &[CommandInfo] = &[
+    CommandInfo { id: "workbench.action.toggleSidebarVisibility", title: "Toggle Primary Side Bar Visibility", category: Some("View") },
+    CommandInfo { id: "workbench.action.togglePanel", title: "Toggle Panel Visibility", category: Some("View") },
+    CommandInfo { id: "workbench.actions.view.problems", title: "Show Problems", category: Some("View") },
+    CommandInfo { id: "workbench.view.explorer", title: "Show Explorer", category: Some("View") },
+    CommandInfo { id: "workbench.action.files.newUntitledFile", title: "New Untitled Text File", category: Some("File") },
+    CommandInfo { id: "workbench.action.files.openFile", title: "Open File...", category: Some("File") },
+    CommandInfo { id: "workbench.action.files.openFolder", title: "Open Folder...", category: Some("File") },
+    CommandInfo { id: "workbench.action.files.save", title: "Save", category: Some("File") },
+    CommandInfo { id: "workbench.action.files.saveAs", title: "Save As...", category: Some("File") },
+    CommandInfo { id: "workbench.action.closeActiveEditor", title: "Close Editor", category: Some("View") },
+    CommandInfo { id: "workbench.action.quit", title: "Quit", category: None },
+    CommandInfo { id: "workbench.action.showCommands", title: "Show All Commands", category: None },
+    CommandInfo { id: "workbench.action.quickOpen", title: "Go to File...", category: None },
+    CommandInfo { id: "workbench.action.gotoLine", title: "Go to Line/Column...", category: None },
+    CommandInfo { id: "editor.action.selectAll", title: "Select All", category: None },
+    CommandInfo { id: "editor.action.insertCursorAbove", title: "Add Cursor Above", category: None },
+    CommandInfo { id: "editor.action.insertCursorBelow", title: "Add Cursor Below", category: None },
+    CommandInfo { id: "editor.action.addSelectionToNextFindMatch", title: "Add Selection to Next Find Match", category: None },
+    CommandInfo { id: "undo", title: "Undo", category: None },
+    CommandInfo { id: "redo", title: "Redo", category: None },
+    CommandInfo { id: "editor.action.clipboardCopyAction", title: "Copy", category: None },
+    CommandInfo { id: "editor.action.clipboardCutAction", title: "Cut", category: None },
+    CommandInfo { id: "editor.action.clipboardPasteAction", title: "Paste", category: None },
+    CommandInfo { id: "editor.action.triggerSuggest", title: "Trigger Suggest", category: None },
+    CommandInfo { id: "editor.action.triggerParameterHints", title: "Trigger Parameter Hints", category: None },
+    CommandInfo { id: "editor.action.formatDocument", title: "Format Document", category: None },
+    CommandInfo { id: "editor.action.quickFix", title: "Quick Fix...", category: None },
+    CommandInfo { id: "editor.action.rename", title: "Rename Symbol", category: None },
+    CommandInfo { id: "editor.action.revealDefinition", title: "Go to Definition", category: None },
+    CommandInfo { id: "editor.action.goToImplementation", title: "Go to Implementations", category: None },
+    CommandInfo { id: "editor.action.goToReferences", title: "Go to References", category: None },
+    CommandInfo { id: "references-view.findReferences", title: "Find All References", category: Some("References") },
+];
+
+/// Formats a command as shown in the command palette: `"Category: Title"` or `"Title"`.
+pub fn palette_label(c: &CommandInfo) -> String {
+    match c.category {
+        Some(cat) => format!("{cat}: {}", c.title),
+        None => c.title.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keymap::KEYMAP;
+    use crate::title_bar::menu_command_ids;
+    use std::collections::HashSet;
+
+    fn is_editor_internal(id: &str) -> bool {
+        id.starts_with("cursor")
+            || id.starts_with("delete")
+            || matches!(id, "type.enter" | "tab" | "outdent" | "removeSecondaryCursors")
+    }
+
+    #[test]
+    fn every_bound_or_menu_command_has_a_title() {
+        let mut seen = HashSet::new();
+        for c in COMMANDS {
+            assert!(seen.insert(c.id), "duplicate command id in COMMANDS: {}", c.id);
+            assert!(!c.title.is_empty(), "empty title for {}", c.id);
+        }
+        for (_, id) in KEYMAP {
+            if !is_editor_internal(id) {
+                assert!(seen.contains(id), "KEYMAP command missing from COMMANDS: {id}");
+            }
+        }
+        for id in menu_command_ids() {
+            assert!(seen.contains(id), "title-bar menu command missing from COMMANDS: {id}");
+        }
+    }
+}

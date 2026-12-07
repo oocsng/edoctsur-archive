@@ -233,6 +233,23 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Replaces the text and places the caret at the end without emitting `TextInputEvent::Changed`.
+    pub fn set_text_at_end(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.model.set_text(text);
+        let end = self.model.primary().end().column;
+        self.model.set_selection(end, end);
+        self.reveal = true;
+        cx.notify();
+    }
+
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let placeholder = placeholder.into();
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder;
+            cx.notify();
+        }
+    }
+
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
         self.model.select_all();
         self.reveal = true;

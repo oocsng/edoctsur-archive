@@ -19,6 +19,10 @@ use std::path::PathBuf;
 pub struct ChordPending(pub bool);
 impl gpui::Global for ChordPending {}
 
+#[derive(Clone, Copy)]
+pub(crate) struct CommandPaletteHistoryLimit(pub usize);
+impl gpui::Global for CommandPaletteHistoryLimit {}
+
 /// What the status bar shows about the active editor (filled in by the editor view).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatusInfo {
@@ -63,6 +67,8 @@ pub struct Workbench {
     chord_message_hide: Option<gpui::Task<()>>,
     /// Leaves chord mode when no second key comes.
     chord_timeout: Option<gpui::Task<()>>,
+    pub(crate) quick: Option<crate::quick_input::QuickInput>,
+    pub(crate) command_history: crate::quick_input::CommandHistory,
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
@@ -122,6 +128,10 @@ impl Workbench {
             chord_message: None,
             chord_message_hide: None,
             chord_timeout: None,
+            quick: None,
+            command_history: crate::quick_input::CommandHistory::new(
+                cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
+            ),
         }
     }
 
@@ -154,6 +164,9 @@ impl Workbench {
                 self.show_references = false;
                 self.layout.sidebar_visible = true;
             }
+            "workbench.action.showCommands" => self.open_quick(">", window, cx),
+            "workbench.action.quickOpen" => self.open_quick("", window, cx),
+            "workbench.action.gotoLine" => self.open_quick(":", window, cx),
             "workbench.action.files.openFolder" => self.pick_folder(window, cx),
             "workbench.action.quit" => {
                 self.request_quit(window, cx);
@@ -348,6 +361,7 @@ impl Render for Workbench {
             .children(side_sash)
             .children(panel_sash)
             .child(self.render_title_bar(parts.title_bar, window, cx))
+            .children(self.render_quick_input(view, cx))
     }
 }
 
@@ -440,6 +454,7 @@ pub fn run(folder: Option<PathBuf>) {
         }
         let contribs = edoctsur_extensions::contributions(&exts);
         let wb_settings = crate::settings::load_workbench_settings();
+        cx.set_global(CommandPaletteHistoryLimit(wb_settings.command_palette_history));
         let theme = load_theme(&contribs.themes, &wb_settings.color_theme);
         install_icons(cx, &contribs, wb_settings.icon_theme.as_deref(), theme.kind);
         cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(crate::editor_view::Syntax::new(&contribs, &theme))));
