@@ -1,6 +1,6 @@
 # Workbench B1: acceptance
 
-Date: 2026-12-07 · Plan: `docs/superpowers/plans/2026-12-07-workbench-b1.md` · Debug build, Windows 11, 125% display scale.
+Date: 2026-12-07 · Plan: `docs/superpowers/plans/2026-12-07-workbench-b1.md` · Debug build, Windows 11, display scale 100%, Text size 125%.
 
 ## Gates
 
@@ -59,8 +59,28 @@ Differences left:
   - File > Preferences is a heading with the entries listed under it, not a submenu;
   - the Manage menu has only Command Palette, Settings and Keyboard Shortcuts.
 
+## Other scales
+
+Done on 2026-12-08, with both apps running side by side the whole time:
+- Text size 100% and 150% (Accessibility). Both apps rescale live without a restart.
+- Display scale 150% with Text size 100%, applied live, and with a cold start of edoctsur.
+- Display scale 150% with Text size 125% (1.875 in total).
+
+At every scale these match VS Code:
+- the table of contents hides below 700 px, including on first open;
+- the dropdown has the same rows, row height and bottom edge;
+- the validation box is as wide as its input and clipped to the list;
+- the context menu opens at the click;
+- the Keyboard Shortcuts rows and column weights are the same (0.3 / 0.2 / 0.35 / 0.15).
+
+Found, outside B1:
+- **Title bar at a narrow logical width:** the menu bar runs under the command center. At 100% this cuts off "Help". At 1.875 the command center also covers "Edit" and the window buttons. VS Code moves the extra menus into "…", or shows a single ☰ menu.
+
+Found, small:
+- **Hover tooltip:** the tooltip on a Keyboard Shortcuts row can stay on screen while its context menu is open.
+
 ## Needs a person
 
 - **Typing with an IME** (for example Vietnamese Telex) in the search boxes and setting inputs. The test script pastes text, because synthetic keys go through the IME.
-- **Look and feel at other display scales.** The tests ran only at 125%.
+- **Two monitors with different scales:** drag the window from one to the other. Only one monitor was connected for the tests.
 - **Defining keys that the OS or IME takes first** in the define-keybinding widget, such as Alt+Tab, Win combinations and the IME toggle.
