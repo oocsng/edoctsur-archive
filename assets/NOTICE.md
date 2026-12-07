@@ -34,3 +34,4 @@ Values and strings below were read from Code-OSS 1.143.1 and are used as data, n
 - Find widget layout metrics, tooltips, and strings ("{0} of {1}", "No results") in `crates/workbench/src/find_widget.rs` (from `findWidget.ts`, `findWidget.css`, `findInputToggles.ts`).
 - Search view layout metrics, placeholders, and result/limit/replace messages in `crates/workbench/src/search_view.rs` (from `searchview.css`, `searchWidget.ts`, `searchView.ts`).
 - Initial `keybindings.json` header comment in `crates/workbench/src/keybindings.rs`.
+- Settings schema strings, labels and table of contents (`assets/settings/schema.json`) generated from Code-OSS.

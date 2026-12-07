@@ -5,6 +5,34 @@
 use serde_json::Value;
 use std::path::PathBuf;
 
+/// Settings keys edoctsur honours and exposes in the Settings editor.
+pub const SUPPORTED_SETTINGS: &[&str] = &[
+    "editor.fontFamily",
+    "editor.fontSize",
+    "editor.lineHeight",
+    "editor.fontLigatures",
+    "editor.wordSeparators",
+    "editor.quickSuggestions",
+    "editor.quickSuggestionsDelay",
+    "editor.acceptSuggestionOnEnter",
+    "editor.hover.delay",
+    "editor.find.loop",
+    "editor.find.seedSearchStringFromSelection",
+    "editor.semanticHighlighting.enabled",
+    "editor.formatOnSave",
+    "files.participants.timeout",
+    "files.exclude",
+    "workbench.colorTheme",
+    "workbench.iconTheme",
+    "workbench.commandPalette.history",
+    "search.exclude",
+    "search.useIgnoreFiles",
+    "search.smartCase",
+    "search.searchOnType",
+    "search.searchOnTypeDebouncePeriod",
+    "search.maxResults",
+];
+
 /// The editor font keys of `settings.json`. `Default` is VS Code's Windows default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditorFontSettings {
@@ -293,7 +321,7 @@ impl SearchSettings {
 }
 
 /// Reads `files.exclude`, `search.exclude`, `search.useIgnoreFiles`, `search.maxResults`,
-/// `search.searchOnType`, `search.searchOnTypeDebounce`, and `search.smartCase` from settings JSON.
+/// `search.searchOnType`, `search.searchOnTypeDebouncePeriod`, and `search.smartCase` from settings JSON.
 pub fn search_settings_from_json(json: &Value) -> SearchSettings {
     let mut map: std::collections::BTreeMap<String, bool> = DEFAULT_FILES_EXCLUDE
         .iter()
@@ -313,7 +341,7 @@ pub fn search_settings_from_json(json: &Value) -> SearchSettings {
     let use_ignore_files = json.get("search.useIgnoreFiles").and_then(Value::as_bool).unwrap_or(true);
     let max_results = json.get("search.maxResults").and_then(Value::as_u64).map_or(20_000, |n| n as usize);
     let search_on_type = json.get("search.searchOnType").and_then(Value::as_bool).unwrap_or(true);
-    let search_on_type_debounce = json.get("search.searchOnTypeDebounce").and_then(Value::as_u64).unwrap_or(300);
+    let search_on_type_debounce = json.get("search.searchOnTypeDebouncePeriod").and_then(Value::as_u64).unwrap_or(300);
     let smart_case = json.get("search.smartCase").and_then(Value::as_bool).unwrap_or(false);
     SearchSettings {
         default_excludes,
@@ -731,9 +759,15 @@ mod tests {
             "search.useIgnoreFiles": false,
             "search.maxResults": 500,
             "search.searchOnType": false,
-            "search.searchOnTypeDebounce": 150,
+            "search.searchOnTypeDebouncePeriod": 150,
             "search.smartCase": true,
         }));
         assert_eq!((custom.use_ignore_files, custom.max_results, custom.search_on_type, custom.search_on_type_debounce, custom.smart_case), (false, 500, false, 150, true));
+    }
+
+    #[test]
+    fn search_on_type_debounce_period_key() {
+        let s = search_settings_from_json(&serde_json::json!({"search.searchOnTypeDebouncePeriod": 500}));
+        assert_eq!(s.search_on_type_debounce, 500);
     }
 }
