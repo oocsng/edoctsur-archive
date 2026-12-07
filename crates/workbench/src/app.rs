@@ -2,9 +2,10 @@
 use crate::colors::{ThemeGlobal, color};
 use crate::editor_area::EditorArea;
 use crate::explorer::ExplorerState;
-use crate::keymap::{command_for, is_chord_prefix, key_label};
+use crate::keymap::{Keymap, command_for, is_chord_prefix, key_label};
 use crate::layout::*;
 use crate::scale::{UiScale, system_scale, ui_scale};
+use crate::when::ContextKeys;
 use edoctsur_theme::Theme;
 use gpui::{
     App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
@@ -172,6 +173,22 @@ impl Workbench {
             "workbench.action.quickOpen" => self.open_quick("", window, cx),
             "workbench.action.gotoLine" => self.open_quick(":", window, cx),
             "workbench.action.files.openFolder" => self.pick_folder(window, cx),
+            "workbench.action.openGlobalKeybindingsFile" => {
+                self.open_user_json(
+                    crate::settings::user_keybindings_path(),
+                    crate::keybindings::INITIAL_KEYBINDINGS_JSON,
+                    window,
+                    cx,
+                );
+            }
+            "workbench.action.openSettingsJson" => {
+                self.open_user_json(
+                    crate::settings::user_settings_path(),
+                    crate::keybindings::INITIAL_SETTINGS_JSON,
+                    window,
+                    cx,
+                );
+            }
             "workbench.action.quit" => {
                 self.request_quit(window, cx);
                 return true;
@@ -210,15 +227,96 @@ impl Workbench {
         .detach();
     }
 
-    /// Chords run before any view sees the keys, so the editor never handles either half (VS Code's keybinding service does the same).
+    fn open_user_json(&mut self, path: Option<PathBuf>, initial: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = path else { return };
+        if !path.exists() {
+            if let Some(parent) = path.parent()
+                && let Err(e) = std::fs::create_dir_all(parent)
+            {
+                self.show_error(format!("Unable to create '{}'", parent.display()), e.to_string(), window, cx);
+                return;
+            }
+            if let Err(e) = std::fs::write(&path, initial) {
+                self.show_error(format!("Unable to create '{}'", path.display()), e.to_string(), window, cx);
+                return;
+            }
+        }
+        self.open_path(path, false, window, cx);
+    }
+
+    pub(crate) fn context_keys(&self, window: &Window, cx: &App) -> ContextKeys {
+        let mut ctx = ContextKeys::new();
+        ctx.set_bool("isWindows", true);
+        ctx.set_bool("sideBarVisible", self.layout.sidebar_visible);
+        ctx.set_bool("panelVisible", self.layout.panel_visible);
+        ctx.set_bool("inQuickOpen", self.quick.is_some());
+
+        let search_focus = self.layout.sidebar_visible
+            && !self.show_references
+            && self.activity == 1
+            && (self.search.search_input.focus_handle(cx).is_focused(window)
+                || self.search.replace_input.focus_handle(cx).is_focused(window)
+                || self.search.include_input.focus_handle(cx).is_focused(window)
+                || self.search.exclude_input.focus_handle(cx).is_focused(window));
+        ctx.set_bool("searchViewletFocus", search_focus);
+
+        let quick_input_focus = self.quick.as_ref().is_some_and(|q| q.input.focus_handle(cx).is_focused(window));
+        let mut editor_text_focus = false;
+        let mut editor_focus = false;
+        let mut find_input_focus = false;
+        let mut rename_input_visible = false;
+
+        if let Some(view) = self.area.active_view() {
+            let ed = view.read(cx);
+            let view_focused = view.focus_handle(cx).is_focused(window);
+            let find_visible = ed.find.is_some();
+            find_input_focus = ed.find.as_ref().is_some_and(|w| {
+                w.find_input.focus_handle(cx).is_focused(window) || w.replace_input.focus_handle(cx).is_focused(window)
+            });
+            rename_input_visible = ed.rename.as_ref().is_some_and(|r| r.input.is_some());
+            editor_text_focus = view_focused && !find_input_focus && !rename_input_visible;
+            editor_focus = view_focused || find_input_focus;
+
+            ctx.set_str("editorLangId", ed.language_id());
+            if let Some(ext) = ed.path.as_deref().and_then(|p| p.extension()) {
+                ctx.set_str("resourceExtname", format!(".{}", ext.to_string_lossy()));
+            }
+            ctx.set_bool("editorHasSelection", ed.state.selections().iter().any(|s| !s.is_empty()));
+            ctx.set_bool("editorHasMultipleSelections", ed.state.selections().len() > 1);
+            ctx.set_bool("findWidgetVisible", find_visible);
+            ctx.set_bool("suggestWidgetVisible", ed.suggest.is_visible());
+            ctx.set_bool("renameInputVisible", rename_input_visible);
+        }
+
+        ctx.set_bool("editorTextFocus", editor_text_focus);
+        ctx.set_bool("editorFocus", editor_focus);
+        let any_input = editor_text_focus || find_input_focus || quick_input_focus || search_focus || rename_input_visible;
+        ctx.set_bool("textInputFocus", any_input);
+        ctx.set_bool("inputFocus", any_input);
+        ctx
+    }
+
+    fn dispatch_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.run_command(id, window, cx) {
+            return true;
+        }
+        if let Some(view) = self.area.active_view().cloned() {
+            return view.update(cx, |v, cx| v.run_command(id, window, cx));
+        }
+        false
+    }
+
+    /// Chords and user keybindings run before any view sees the keys, so user overrides win over view defaults.
     fn on_key_capture(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = keystroke_name(&ev.keystroke);
         if let Some(first) = self.chord.take() {
             cx.stop_propagation();
             self.leave_chord(cx);
-            match command_for(&format!("{first} {key}")) {
+            let ctx = self.context_keys(window, cx);
+            let id = command_for(cx, &format!("{first} {key}"), &ctx).map(str::to_string);
+            match id {
                 Some(id) => {
-                    self.run_command(id, window, cx);
+                    self.dispatch_command(&id, window, cx);
                 }
                 None => {
                     self.chord_message = Some(format!("The key combination ({}, {}) is not a command.", key_label(&first), key_label(&key)));
@@ -233,7 +331,7 @@ impl Workbench {
                 }
             }
             cx.notify();
-        } else if is_chord_prefix(&key) {
+        } else if is_chord_prefix(cx, &key) {
             cx.stop_propagation();
             self.chord_message = Some(format!("({}) was pressed. Waiting for second key of chord...", key_label(&key)));
             self.chord_message_hide = None;
@@ -249,6 +347,14 @@ impl Workbench {
                 .ok();
             }));
             cx.notify();
+        } else if let Some(km) = cx.try_global::<Keymap>() {
+            let ctx = self.context_keys(window, cx);
+            if let Some(id) = km.user_command_for(&key, &ctx).map(str::to_string) {
+                self.dispatch_command(&id, window, cx);
+                cx.stop_propagation();
+            } else if key != "escape" && km.is_default_removed(&key, &ctx) {
+                cx.stop_propagation();
+            }
         }
     }
 
@@ -266,8 +372,9 @@ impl Workbench {
             cx.notify();
             return cx.stop_propagation();
         }
-        if let Some(id) = command_for(&keystroke_name(&ev.keystroke))
-            && self.run_command(id, window, cx)
+        let ctx = self.context_keys(window, cx);
+        if let Some(id) = command_for(cx, &keystroke_name(&ev.keystroke), &ctx).map(str::to_string)
+            && self.run_command(&id, window, cx)
         {
             cx.stop_propagation();
         }
@@ -467,7 +574,9 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(UiScale(scale));
         let font_settings = crate::settings::load_editor_font();
         cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names(), scale));
-        crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings });
+        let keymap = crate::keybindings::load_user_keymap();
+        cx.set_global(keymap.clone());
+        crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings }, keymap);
         let lsp_settings = crate::settings::load_user_settings_json();
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));

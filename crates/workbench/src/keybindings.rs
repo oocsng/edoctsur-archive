@@ -1,0 +1,356 @@
+//! User `keybindings.json` parser and reloader (VS Code JSONC format).
+
+use crate::commands::COMMANDS;
+use crate::keymap::{KEYMAP, Keymap};
+use crate::settings::user_keybindings_path;
+use crate::when::Expr;
+use serde_json::Value;
+
+/// Initial content written when creating a new `keybindings.json`.
+pub const INITIAL_KEYBINDINGS_JSON: &str = "// Place your key bindings in this file to override the defaults\n[\n]";
+
+/// Initial content written when creating a new `settings.json`.
+pub const INITIAL_SETTINGS_JSON: &str = "{\n}";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UserBinding {
+    /// `keystroke_name` form, chords space-separated (e.g. `"ctrl-k ctrl-s"`).
+    /// Empty only on a removal entry that omits `"key"` (removes every default for `command`).
+    pub keys: String,
+    pub command: String,
+    pub remove: bool,
+    pub when: Option<Expr>,
+}
+
+fn is_known_command(id: &str) -> bool {
+    COMMANDS.iter().any(|c| c.id == id) || KEYMAP.iter().any(|(_, c)| *c == id)
+}
+
+fn normalize_key(raw: &str) -> Result<String, String> {
+    let key = match raw {
+        "esc" => "escape",
+        "del" => "delete",
+        "bs" => "backspace",
+        "pgup" => "pageup",
+        "pgdn" => "pagedown",
+        "ins" => "insert",
+        "oem_period" => ".",
+        "oem_comma" => ",",
+        "oem_minus" => "-",
+        "oem_plus" => "=",
+        "oem_1" => ";",
+        "oem_2" => "/",
+        "oem_3" => "`",
+        "oem_4" => "[",
+        "oem_5" => "\\",
+        "oem_6" => "]",
+        "oem_7" => "'",
+        other => other,
+    };
+    let known = match key {
+        "enter" | "tab" | "escape" | "backspace" | "delete" | "insert" | "space" | "left" | "right" | "up" | "down" | "home"
+        | "end" | "pageup" | "pagedown" => true,
+        _ if key.len() == 1 && key.as_bytes()[0].is_ascii_graphic() => true,
+        _ if key.starts_with('f') && key[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => true,
+        _ => false,
+    };
+    if known {
+        Ok(key.to_string())
+    } else {
+        Err(format!("unknown key {raw:?}"))
+    }
+}
+
+fn parse_single_key(part: &str) -> Result<String, String> {
+    let lower = part.to_ascii_lowercase();
+    if lower == "+" {
+        return Ok("+".to_string());
+    }
+    let (prefix, trailing_plus) = match lower.strip_suffix("++") {
+        Some(p) => (p, true),
+        None => (lower.as_str(), false),
+    };
+    let mut ctrl = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut key: Option<String> = trailing_plus.then(|| "+".to_string());
+
+    for tok in prefix.split('+') {
+        if tok.is_empty() {
+            return Err(format!("invalid key {part:?}"));
+        }
+        match tok {
+            "ctrl" => ctrl = true,
+            "alt" => alt = true,
+            "shift" => shift = true,
+            "win" | "meta" | "cmd" => return Err(format!("unsupported modifier {tok:?} in {part:?}")),
+            other => {
+                if key.is_some() {
+                    return Err(format!("multiple keys in {part:?}"));
+                }
+                key = Some(normalize_key(other)?);
+            }
+        }
+    }
+    let key = key.ok_or_else(|| format!("missing key in {part:?}"))?;
+    let mut out = String::new();
+    for (on, name) in [(ctrl, "ctrl-"), (alt, "alt-"), (shift, "shift-")] {
+        if on {
+            out += name;
+        }
+    }
+    out += &key;
+    Ok(out)
+}
+
+fn parse_keys(raw: &str) -> Result<String, String> {
+    let parts: Vec<&str> = raw.split_ascii_whitespace().collect();
+    if parts.is_empty() {
+        return Err("empty key".into());
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        out.push(parse_single_key(part)?);
+    }
+    Ok(out.join(" "))
+}
+
+fn parse_checked(text: &str) -> Result<(Vec<UserBinding>, Vec<String>), String> {
+    let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| format!("keybindings.json: {e}"))?;
+    let Some(entries) = json.as_array() else {
+        return Err("keybindings.json: expected a JSON array".into());
+    };
+    let mut bindings = Vec::new();
+    let mut warnings = Vec::new();
+    for (idx, entry) in entries.iter().enumerate() {
+        let Some(obj) = entry.as_object() else {
+            warnings.push(format!("keybindings.json[{idx}]: expected an object"));
+            continue;
+        };
+        let Some(command_raw) = obj.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            warnings.push(format!("keybindings.json[{idx}]: missing or invalid \"command\""));
+            continue;
+        };
+        let (remove, cmd_id) = match command_raw.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, command_raw),
+        };
+        if cmd_id.is_empty() || !is_known_command(cmd_id) {
+            warnings.push(format!("keybindings.json[{idx}]: unknown command {cmd_id:?}"));
+            continue;
+        }
+        let keys = match obj.get("key") {
+            None | Some(Value::Null) if remove => String::new(),
+            Some(Value::String(s)) if remove && s.trim().is_empty() => String::new(),
+            Some(Value::String(s)) => match parse_keys(s) {
+                Ok(k) => k,
+                Err(e) => {
+                    warnings.push(format!("keybindings.json[{idx}]: {e}"));
+                    continue;
+                }
+            },
+            _ => {
+                warnings.push(format!("keybindings.json[{idx}]: missing or invalid \"key\""));
+                continue;
+            }
+        };
+        let when = match obj.get("when") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.trim().is_empty() => None,
+            Some(Value::String(s)) => match Expr::parse(s) {
+                Ok(expr) => Some(expr),
+                Err(e) => {
+                    warnings.push(format!("keybindings.json[{idx}]: invalid \"when\" {s:?}: {e}"));
+                    continue;
+                }
+            },
+            _ => {
+                warnings.push(format!("keybindings.json[{idx}]: invalid \"when\" (expected string)"));
+                continue;
+            }
+        };
+        if obj.get("args").is_some_and(|v| !v.is_null()) {
+            warnings.push(format!("keybindings.json[{idx}]: ignoring unsupported \"args\" for {cmd_id:?}"));
+        }
+        bindings.push(UserBinding { keys, command: cmd_id.to_string(), remove, when });
+    }
+    Ok((bindings, warnings))
+}
+
+pub fn parse(text: &str) -> (Vec<UserBinding>, Vec<String>) {
+    match parse_checked(text) {
+        Ok(res) => res,
+        Err(e) => (Vec::new(), vec![e]),
+    }
+}
+
+/// Re-reads `keybindings.json` (`None`: missing file, so defaults) against `current`.
+/// Invalid JSON keeps `current` with one warning.
+pub fn reload(text: Option<&str>, current: &Keymap) -> (Keymap, Vec<String>) {
+    match text {
+        None => (Keymap::default(), Vec::new()),
+        Some(t) => match parse_checked(t) {
+            Ok((bindings, warnings)) => (Keymap::new(bindings), warnings),
+            Err(e) => (current.clone(), vec![e]),
+        },
+    }
+}
+
+/// Loads the user's `keybindings.json` at startup, logging any warnings to stderr.
+pub fn load_user_keymap() -> Keymap {
+    let Some(path) = user_keybindings_path() else { return Keymap::default() };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let (km, warnings) = reload(Some(&text), &Keymap::default());
+            for w in warnings {
+                eprintln!("edoctsur: {}: {w}", path.display());
+            }
+            km
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Keymap::default(),
+        Err(e) => {
+            eprintln!("edoctsur: can't read {}: {e}", path.display());
+            Keymap::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::when::ContextKeys;
+
+    #[test]
+    fn parses_vs_code_key_syntax() {
+        let json = r#"[
+            { "key": "ctrl+shift+p", "command": "workbench.action.showCommands" },
+            { "key": "shift+alt+f", "command": "editor.action.formatDocument" },
+            { "key": "ctrl+k ctrl+s", "command": "workbench.action.files.save" },
+            { "key": "win+x", "command": "workbench.action.togglePanel" }
+        ]"#;
+        let (bindings, warnings) = parse(json);
+        assert_eq!(bindings.len(), 3);
+        assert_eq!(bindings[0].keys, "ctrl-shift-p");
+        assert_eq!(bindings[1].keys, "alt-shift-f");
+        assert_eq!(bindings[2].keys, "ctrl-k ctrl-s");
+        assert_eq!(warnings.len(), 1, "win+x must be skipped with one warning");
+    }
+
+    #[test]
+    fn removal_drops_a_default() {
+        let ctx = ContextKeys::new();
+
+        // Removing with a specific key drops that default binding.
+        let (bindings, warnings) = parse(r#"[
+            { "key": "ctrl+b", "command": "-workbench.action.toggleSidebarVisibility" }
+        ]"#);
+        assert!(warnings.is_empty());
+        let km = Keymap::new(bindings);
+        assert_eq!(km.command_for("ctrl-b", &ctx), None);
+
+        // Removing without "key" drops every default for that command (ctrl-w and ctrl-f4).
+        let (bindings, warnings) = parse(r#"[
+            { "command": "-workbench.action.closeActiveEditor" }
+        ]"#);
+        assert!(warnings.is_empty());
+        let km = Keymap::new(bindings);
+        assert_eq!(km.command_for("ctrl-w", &ctx), None);
+        assert_eq!(km.command_for("ctrl-f4", &ctx), None);
+    }
+
+    #[test]
+    fn user_binding_overrides_and_last_wins() {
+        let ctx = ContextKeys::new();
+        let (bindings, warnings) = parse(r#"[
+            { "key": "ctrl+b", "command": "workbench.action.togglePanel" },
+            { "key": "ctrl+b", "command": "workbench.action.quickOpen" }
+        ]"#);
+        assert!(warnings.is_empty());
+        let km = Keymap::new(bindings);
+        assert_eq!(km.command_for("ctrl-b", &ctx), Some("workbench.action.quickOpen"));
+    }
+
+    #[test]
+    fn when_expressions() {
+        let (bindings, warnings) = parse(r#"[
+            { "key": "ctrl+b", "command": "workbench.action.togglePanel", "when": "editorTextFocus && !findWidgetVisible" },
+            { "key": "ctrl+j", "command": "workbench.action.quickOpen", "when": "editorLangId == 'rust' || resourceExtname == '.toml'" },
+            { "key": "ctrl+n", "command": "workbench.action.gotoLine", "when": "editorLangId =~ /rust/" },
+            { "key": "ctrl+p", "command": "workbench.action.gotoLine", "when": "resourceExtname in exts" },
+            { "key": "ctrl+g", "command": "workbench.action.gotoLine", "when": "count > 1" }
+        ]"#);
+        assert_eq!(bindings.len(), 2);
+        assert_eq!(warnings.len(), 3);
+
+        let km = Keymap::new(bindings);
+        let mut ctx = ContextKeys::new();
+        ctx.set_bool("editorTextFocus", true);
+        ctx.set_bool("findWidgetVisible", false);
+        assert_eq!(km.command_for("ctrl-b", &ctx), Some("workbench.action.togglePanel"));
+
+        ctx.set_bool("findWidgetVisible", true);
+        // User binding doesn't match, falls back to default ctrl-b.
+        assert_eq!(km.command_for("ctrl-b", &ctx), Some("workbench.action.toggleSidebarVisibility"));
+
+        ctx.set_str("editorLangId", "rust");
+        assert_eq!(km.command_for("ctrl-j", &ctx), Some("workbench.action.quickOpen"));
+    }
+
+    #[test]
+    fn broken_file_keeps_current_bindings() {
+        let (initial, _) = parse(r#"[{ "key": "ctrl+b", "command": "workbench.action.togglePanel" }]"#);
+        let current = Keymap::new(initial);
+        let (next, warnings) = reload(Some("[ { broken"), &current);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(next.command_for("ctrl-b", &ContextKeys::new()), Some("workbench.action.togglePanel"));
+    }
+
+    #[test]
+    fn unknown_command_is_skipped() {
+        let (bindings, warnings) = parse(r#"[
+            { "key": "ctrl+b", "command": "no.such.command" },
+            { "key": "ctrl+j", "command": "workbench.action.togglePanel" }
+        ]"#);
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].command, "workbench.action.togglePanel");
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[gpui::test]
+    fn user_binding_dispatches_via_workbench_capture_with_context_keys(cx: &mut gpui::TestAppContext) {
+        use crate::app::Workbench;
+        use crate::colors::ThemeGlobal;
+        use edoctsur_theme::Theme;
+        use gpui::Focusable;
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        let (bindings, warnings) = parse(r#"[
+            { "key": "ctrl+b", "command": "workbench.action.togglePanel", "when": "editorTextFocus && resourceExtname == '.rs'" },
+            { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+        ]"#);
+        assert!(warnings.is_empty());
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(Keymap::new(bindings));
+        });
+        let win = cx.add_window(|window, cx| Workbench::new(None, window, cx));
+        win.update(cx, |wb, window, cx| {
+            wb.open_path(dir.path().join("main.rs"), false, window, cx);
+            let view = wb.area.active_view().unwrap().clone();
+            window.focus(&view.focus_handle(cx), cx);
+        })
+        .unwrap();
+
+        let (sidebar_before, panel_before) = win.read_with(cx, |wb, _| (wb.layout.sidebar_visible, wb.layout.panel_visible)).unwrap();
+        cx.simulate_keystrokes(win.into(), "ctrl-b");
+        let (sidebar_after, panel_after) = win.read_with(cx, |wb, _| (wb.layout.sidebar_visible, wb.layout.panel_visible)).unwrap();
+        assert_eq!(sidebar_after, sidebar_before, "ctrl-b user binding overrides default sidebar toggle");
+        assert_ne!(panel_after, panel_before, "ctrl-b user binding toggled panel");
+
+        cx.simulate_keystrokes(win.into(), "ctrl-j");
+        let panel_after_removed = win.read_with(cx, |wb, _| wb.layout.panel_visible).unwrap();
+        assert_eq!(panel_after_removed, panel_after, "ctrl-j default was removed");
+    }
+}

@@ -11,6 +11,7 @@ pub mod find_widget;
 pub mod folder_dialog;
 pub mod hover;
 pub mod icons;
+pub mod keybindings;
 pub mod keymap;
 pub mod layout;
 pub mod lsp;
@@ -31,5 +32,6 @@ pub mod status_bar;
 pub mod suggest;
 pub mod text_input;
 pub mod title_bar;
+pub mod when;
 
 pub use app::run;

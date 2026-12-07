@@ -2,7 +2,66 @@
 //! `keystroke_name` in app.rs formats them: modifiers in the order ctrl, alt, shift, then the key.
 //! A chord is two keystrokes separated by a space, as in "ctrl-k ctrl-o".
 //! VS Code has no command id for Enter (it is typed text), so `enter` maps to our own "type.enter".
+use crate::keybindings::UserBinding;
+use crate::when::ContextKeys;
 use edoctsur_editor::Command;
+
+#[derive(Clone, Debug, Default)]
+pub struct Keymap {
+    user: Vec<UserBinding>,
+}
+
+impl gpui::Global for Keymap {}
+
+impl Keymap {
+    pub fn new(user: Vec<UserBinding>) -> Self {
+        Self { user }
+    }
+
+    /// Returns the last matching user binding (excluding removals) for `keystroke` under `ctx`.
+    pub fn user_command_for(&self, keystroke: &str, ctx: &ContextKeys) -> Option<&str> {
+        self.user
+            .iter()
+            .rev()
+            .find(|b| !b.remove && b.keys == keystroke && b.when.as_ref().is_none_or(|e| e.eval(ctx)))
+            .map(|b| b.command.as_str())
+    }
+
+    fn is_removed(&self, keystroke: &str, command: &str, ctx: &ContextKeys) -> bool {
+        self.user.iter().any(|b| {
+            b.remove
+                && b.command == command
+                && (b.keys.is_empty() || b.keys == keystroke)
+                && b.when.as_ref().is_none_or(|e| e.eval(ctx))
+        })
+    }
+
+    /// True when `keystroke` has a default binding that is suppressed by a user `-command` entry under `ctx`.
+    pub fn is_default_removed(&self, keystroke: &str, ctx: &ContextKeys) -> bool {
+        default_command_for(keystroke).is_some_and(|cmd| self.is_removed(keystroke, cmd, ctx))
+    }
+
+    pub fn command_for(&self, keystroke: &str, ctx: &ContextKeys) -> Option<&str> {
+        if let Some(cmd) = self.user_command_for(keystroke, ctx) {
+            return Some(cmd);
+        }
+        let default = default_command_for(keystroke)?;
+        if self.is_removed(keystroke, default, ctx) { None } else { Some(default) }
+    }
+
+    pub fn is_chord_prefix(&self, keystroke: &str) -> bool {
+        let is_prefix = |keys: &str| keys.strip_prefix(keystroke).is_some_and(|rest| rest.starts_with(' '));
+        if self.user.iter().any(|b| !b.remove && is_prefix(&b.keys)) {
+            return true;
+        }
+        KEYMAP.iter().any(|(k, cmd)| {
+            is_prefix(k)
+                && !self.user.iter().any(|b| {
+                    b.remove && b.command == *cmd && (b.keys.is_empty() || b.keys == *k) && b.when.is_none()
+                })
+        })
+    }
+}
 
 pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-b", "workbench.action.toggleSidebarVisibility"),
@@ -124,13 +183,23 @@ pub fn editor_command(id: &str, page: u32) -> Option<Command> {
     Some(cmd)
 }
 
-pub fn command_for(keystroke: &str) -> Option<&'static str> {
+pub fn default_command_for(keystroke: &str) -> Option<&'static str> {
     KEYMAP.iter().find(|(k, _)| *k == keystroke).map(|(_, c)| *c)
 }
 
+pub fn command_for<'a>(cx: &'a gpui::App, keystroke: &str, ctx: &ContextKeys) -> Option<&'a str> {
+    match cx.try_global::<Keymap>() {
+        Some(km) => km.command_for(keystroke, ctx),
+        None => default_command_for(keystroke),
+    }
+}
+
 /// Whether `keystroke` starts a chord, so the next keystroke completes it instead of running on its own.
-pub fn is_chord_prefix(keystroke: &str) -> bool {
-    KEYMAP.iter().any(|(k, _)| k.strip_prefix(keystroke).is_some_and(|rest| rest.starts_with(' ')))
+pub fn is_chord_prefix(cx: &gpui::App, keystroke: &str) -> bool {
+    match cx.try_global::<Keymap>() {
+        Some(km) => km.is_chord_prefix(keystroke),
+        None => KEYMAP.iter().any(|(k, _)| k.strip_prefix(keystroke).is_some_and(|rest| rest.starts_with(' '))),
+    }
 }
 
 /// "ctrl-shift-e" -> "Ctrl+Shift+E", "ctrl-k ctrl-o" -> "Ctrl+K Ctrl+O": how VS Code shows keys on Windows.
@@ -181,16 +250,20 @@ mod tests {
 
     #[test]
     fn looks_up_by_keystroke() {
-        assert_eq!(command_for("ctrl-b"), Some("workbench.action.toggleSidebarVisibility"));
-        assert_eq!(command_for("ctrl-f13"), None);
+        let km = Keymap::default();
+        let ctx = ContextKeys::new();
+        assert_eq!(km.command_for("ctrl-b", &ctx), Some("workbench.action.toggleSidebarVisibility"));
+        assert_eq!(km.command_for("ctrl-f13", &ctx), None);
     }
 
     #[test]
     fn chords() {
-        assert_eq!(command_for("ctrl-k ctrl-o"), Some("workbench.action.files.openFolder"));
-        assert!(is_chord_prefix("ctrl-k"));
-        assert!(!is_chord_prefix("ctrl-o"));
-        assert!(!is_chord_prefix("ctrl"));
+        let km = Keymap::default();
+        let ctx = ContextKeys::new();
+        assert_eq!(km.command_for("ctrl-k ctrl-o", &ctx), Some("workbench.action.files.openFolder"));
+        assert!(km.is_chord_prefix("ctrl-k"));
+        assert!(!km.is_chord_prefix("ctrl-o"));
+        assert!(!km.is_chord_prefix("ctrl"));
         assert_eq!(key_label("ctrl-k ctrl-o"), "Ctrl+K Ctrl+O");
         assert_eq!(key_label("ctrl-shift-e"), "Ctrl+Shift+E");
     }

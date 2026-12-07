@@ -1,7 +1,7 @@
 //! Reusable single-line text input (own focus, IME, clipboard, horizontal scroll) and its line model.
 use crate::app::{ChordPending, keystroke_name};
 use crate::colors::{color, hsla, rgba_or};
-use crate::keymap::{command_for, editor_command};
+use crate::keymap::{default_command_for, editor_command};
 use crate::scale::ui_scale;
 use edoctsur_editor::{Command, EditorState, Selection, col_len, col_to_byte};
 use edoctsur_text::{Buffer, Position, Range as TextRange};
@@ -126,7 +126,7 @@ impl LineModel {
 
     /// Moving, selecting all and deleting; anything else is not the field's.
     pub(crate) fn key(&mut self, key: &str) -> bool {
-        let Some(cmd) = command_for(key).and_then(|id| editor_command(id, 1)) else { return false };
+        let Some(cmd) = default_command_for(key).and_then(|id| editor_command(id, 1)) else { return false };
         if !matches!(
             cmd,
             Command::CursorLeft { .. }
@@ -273,7 +273,7 @@ impl TextInput {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let key = keystroke_name(&ev.keystroke);
-        if let Some(id) = command_for(&key) {
+        if let Some(id) = default_command_for(&key) {
             match id {
                 "editor.action.clipboardCopyAction" => {
                     if !self.model.primary().is_empty() {

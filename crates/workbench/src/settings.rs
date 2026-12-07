@@ -399,6 +399,10 @@ pub fn user_settings_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("edoctsur").join("User").join("settings.json"))
 }
 
+pub fn user_keybindings_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("edoctsur").join("User").join("keybindings.json"))
+}
+
 /// Parses JSONC settings text into a raw JSON value, or `Value::Null` when broken.
 pub fn parse_settings_json(text: &str) -> Value {
     jsonc_parser::parse_to_serde_value(text, &Default::default()).unwrap_or(Value::Null)

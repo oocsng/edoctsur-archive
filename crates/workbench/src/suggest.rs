@@ -210,6 +210,10 @@ pub(crate) struct SuggestState {
 }
 
 impl SuggestState {
+    pub(crate) fn is_visible(&self) -> bool {
+        self.model.is_some()
+    }
+
     /// The (line, column) the list is anchored at.
     pub(crate) fn word_start(&self) -> Option<(u32, u32)> {
         self.model.as_ref().map(|m| (m.line, m.word_start))

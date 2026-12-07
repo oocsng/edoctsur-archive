@@ -9,6 +9,7 @@ use crate::app::{StatusInfo, keystroke_name};
 use crate::code_actions::CodeActionsState;
 use crate::hover::HoverState;
 use crate::keymap::{command_for, editor_command};
+use crate::when::ContextKeys;
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::parameter_hints::HintsState;
 use crate::references::GotoKind;
@@ -381,6 +382,10 @@ impl EditorView {
         self.run(Command::Paste { text: text.replace("\r\n", "\n"), per_cursor, whole_line }, cx);
     }
 
+    pub(crate) fn language_id(&self) -> &str {
+        &self.lang.id
+    }
+
     pub(crate) fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);
@@ -454,9 +459,10 @@ impl EditorView {
             return;
         }
         self.hover.hide(cx);
-        let Some(id) = command_for(&keystroke_name(&ev.keystroke)) else { return };
+        let key = keystroke_name(&ev.keystroke);
+        let Some(id) = command_for(cx, &key, &ContextKeys::new()).map(str::to_string) else { return };
         let started = trace_latency().then(Instant::now);
-        if !self.run_command(id, window, cx) {
+        if !self.run_command(&id, window, cx) {
             return;
         }
         // Stamped only for keys that edit or move, so a key that paints nothing can't pair with a later blink paint.

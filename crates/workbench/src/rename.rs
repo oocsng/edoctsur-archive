@@ -1,7 +1,7 @@
 //! LSP rename: the box over the symbol (F2) and what an editor does with it: requests, keys, closing.
 use crate::colors::color;
 use crate::editor_view::{EditorFont, EditorView};
-use crate::keymap::command_for;
+use crate::keymap::default_command_for;
 use crate::lsp::LanguageServersGlobal;
 use crate::lsp::apply::apply_workspace_edit;
 use crate::references::Stamp;
@@ -261,7 +261,7 @@ impl EditorView {
             "enter" => self.rename_commit(cx),
             "escape" => self.rename_close(cx),
             _ if input.key(key) => cx.notify(),
-            _ if command_for(key).is_some() => {}
+            _ if default_command_for(key).is_some() => {}
             _ => return false,
         }
         true

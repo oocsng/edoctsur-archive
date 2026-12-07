@@ -4,6 +4,7 @@ use crate::colors::{color, hsla, rgba_or};
 use crate::editor_view::{EditorView, scrollbar_width};
 use crate::icons::icon;
 use crate::keymap::command_for;
+use crate::when::ContextKeys;
 use crate::scale::ui_scale;
 use crate::settings::{FindSettings, SeedSearchStringFromSelection};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -452,9 +453,9 @@ impl EditorView {
                 cx.stop_propagation();
             }
             _ => {
-                if let Some(id) = command_for(&key) {
-                    if is_find_command(id) {
-                        self.run_command(id, window, cx);
+                if let Some(id) = command_for(cx, &key, &ContextKeys::new()).map(str::to_string) {
+                    if is_find_command(&id) {
+                        self.run_command(&id, window, cx);
                         cx.stop_propagation();
                     } else if !id.starts_with("workbench.") {
                         // Keep editor-only shortcuts from editing the buffer behind the find widget.

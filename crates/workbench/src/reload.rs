@@ -2,8 +2,9 @@
 use crate::app::{install_icons, load_theme};
 use crate::colors::ThemeGlobal;
 use crate::editor_view::{EditorFont, SyntaxGlobal};
+use crate::keymap::Keymap;
 use crate::scale::{UiScale, system_scale, ui_scale};
-use crate::settings::{EditorFontSettings, Reloaded, Settings, reload, user_settings_path};
+use crate::settings::{EditorFontSettings, Reloaded, Settings, reload, user_keybindings_path, user_settings_path};
 use edoctsur_extensions::Contributions;
 use gpui::{App, px};
 use std::path::Path;
@@ -17,13 +18,15 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
     std::fs::metadata(path).ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
 }
 
-/// Re-reads the settings file and Windows TextScaleFactor whenever either changes and applies the difference.
-/// `current` is what the startup code loaded.
-pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings) {
+/// Re-reads the settings file, keybindings file and Windows TextScaleFactor whenever any changes and applies the difference.
+/// `current` and `current_keymap` are what the startup code loaded.
+pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut current_keymap: Keymap) {
     let path = user_settings_path();
+    let kb_path = user_keybindings_path();
     let mut last_scale = ui_scale(cx);
     cx.spawn(async move |cx| {
         let mut last = path.as_deref().and_then(stamp);
+        let mut last_kb = kb_path.as_deref().and_then(stamp);
         loop {
             cx.background_executor().timer(POLL).await;
             let scale_now = system_scale();
@@ -33,7 +36,9 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings) {
             }
             let now = path.as_deref().and_then(stamp);
             let file_changed = now != last;
-            if !scale_changed && !file_changed {
+            let kb_now = kb_path.as_deref().and_then(stamp);
+            let kb_changed = kb_now != last_kb;
+            if !scale_changed && !file_changed && !kb_changed {
                 continue;
             }
             let mut reloaded = None;
@@ -44,6 +49,27 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings) {
                         Ok(t) => reloaded = Some(reload(Some(&t), &current)),
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => reloaded = Some(reload(None, &current)),
                         Err(e) => eprintln!("edoctsur: can't read {}: {e}", p.display()),
+                    }
+                }
+            }
+            let mut reloaded_keymap = None;
+            if kb_changed {
+                last_kb = kb_now;
+                if let Some(p) = &kb_path {
+                    let next = match std::fs::read_to_string(p) {
+                        Ok(t) => Some(crate::keybindings::reload(Some(&t), &current_keymap)),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(crate::keybindings::reload(None, &current_keymap)),
+                        Err(e) => {
+                            eprintln!("edoctsur: can't read {}: {e}", p.display());
+                            None
+                        }
+                    };
+                    if let Some((km, warnings)) = next {
+                        for w in warnings {
+                            eprintln!("edoctsur: {}: {w}", p.display());
+                        }
+                        current_keymap = km.clone();
+                        reloaded_keymap = Some(km);
                     }
                 }
             }
@@ -62,6 +88,10 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings) {
                 }
                 if let Some(r) = &reloaded {
                     apply(cx, &contribs, r);
+                }
+                if let Some(km) = reloaded_keymap {
+                    cx.set_global(km);
+                    cx.refresh_windows();
                 }
             });
         }
