@@ -1,0 +1,1202 @@
+[
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "bar",
+  "expected": "bar"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "",
+  "expected": ""
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "hello world",
+  "expected": "hello world"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "tiếng việt 😀",
+  "expected": "tiếng việt 😀"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$&",
+  "expected": "foo"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "[$&]",
+  "expected": "[foo]"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$0",
+  "expected": "foo"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "[$0]",
+  "expected": "[foo]"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$$",
+  "expected": "$"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$$$$",
+  "expected": "$$"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$$1",
+  "expected": "$1"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$$&",
+  "expected": "$&"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$$$1",
+  "expected": "$$1"
+ },
+ {
+  "regex": "(foo)",
+  "input": "foo",
+  "replace": "$$$1",
+  "expected": "$foo"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$",
+  "expected": "$"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "a$",
+  "expected": "a$"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$a",
+  "expected": "$a"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$_",
+  "expected": "$_"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$`",
+  "expected": "$`"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "$'",
+  "expected": "$'"
+ },
+ {
+  "regex": "(foo)",
+  "input": "foo",
+  "replace": "$01",
+  "expected": "foo1"
+ },
+ {
+  "regex": "(foo)",
+  "input": "foo",
+  "replace": "$00",
+  "expected": "foo0"
+ },
+ {
+  "regex": "(foo)",
+  "input": "foo",
+  "replace": "$9",
+  "expected": "$9"
+ },
+ {
+  "regex": "(foo)",
+  "input": "foo",
+  "replace": "$99",
+  "expected": "$99"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\n",
+  "expected": "\n"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\t",
+  "expected": "\t"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\\\",
+  "expected": "\\"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\r",
+  "expected": "\\r"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "a\\nb\\tc",
+  "expected": "a\nb\tc"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\\\n",
+  "expected": "\\n"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\\\t",
+  "expected": "\\t"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\\\\\n",
+  "expected": "\\\n"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\a",
+  "expected": "\\a"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\x",
+  "expected": "\\x"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\$1",
+  "expected": "\\$1"
+ },
+ {
+  "regex": "(foo)",
+  "input": "foo",
+  "replace": "\\$1",
+  "expected": "\\$1"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\",
+  "expected": "\\"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "abc\\",
+  "expected": "abc\\"
+ },
+ {
+  "regex": "foo",
+  "input": "foo",
+  "replace": "\\\\\\",
+  "expected": "\\\\"
+ },
+ {
+  "regex": "(a)(b)(c)",
+  "input": "abc",
+  "replace": "$3$2$1",
+  "expected": "cba"
+ },
+ {
+  "regex": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)",
+  "input": "abcdefghijkl",
+  "replace": "$1-$2-$3-$4-$5-$6-$7-$8-$9-$10-$11-$12",
+  "expected": "a-b-c-d-e-f-g-h-i-j-k-l"
+ },
+ {
+  "regex": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)",
+  "input": "abcdefghijkl",
+  "replace": "$12$11$10$9$8$7$6$5$4$3$2$1$0",
+  "expected": "lkjihgfedcbaabcdefghijkl"
+ },
+ {
+  "regex": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)",
+  "input": "abcdefghijkl",
+  "replace": "$10$11$12",
+  "expected": "jkl"
+ },
+ {
+  "regex": "(a)(b)",
+  "input": "ab",
+  "replace": "$10",
+  "expected": "a0"
+ },
+ {
+  "regex": "(a)(b)",
+  "input": "ab",
+  "replace": "$12",
+  "expected": "a2"
+ },
+ {
+  "regex": "(a)(b)",
+  "input": "ab",
+  "replace": "$1a",
+  "expected": "aa"
+ },
+ {
+  "regex": "(a)(b)",
+  "input": "ab",
+  "replace": "$123",
+  "expected": "a23"
+ },
+ {
+  "regex": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)",
+  "input": "abcdefghijkl",
+  "replace": "$123",
+  "expected": "l3"
+ },
+ {
+  "regex": "(a)(b)?(c)",
+  "input": "ac",
+  "replace": "[$1][$2][$3]",
+  "expected": "[a][][c]"
+ },
+ {
+  "regex": "(a)(b)?(c)",
+  "input": "abc",
+  "replace": "[$1][$2][$3]",
+  "expected": "[a][b][c]"
+ },
+ {
+  "regex": "(foo)|(bar)",
+  "input": "bar",
+  "replace": "$1-$2",
+  "expected": "-bar"
+ },
+ {
+  "regex": "(foo)|(bar)",
+  "input": "foo",
+  "replace": "$1-$2",
+  "expected": "foo-"
+ },
+ {
+  "regex": "(?<name>\\w+)",
+  "input": "hello",
+  "replace": "$1",
+  "expected": "hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$1",
+  "expected": "Hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$1",
+  "expected": "HELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\l$1",
+  "expected": "hELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\L$1",
+  "expected": "hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hELLO",
+  "replace": "\\u$1",
+  "expected": "HELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HeLLo",
+  "replace": "\\l$1",
+  "expected": "heLLo"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$&",
+  "expected": "Hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$&",
+  "expected": "HELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\l$&",
+  "expected": "hELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\L$&",
+  "expected": "hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$0",
+  "expected": "Hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$0",
+  "expected": "HELLO"
+ },
+ {
+  "regex": "(\\w+) (\\w+)",
+  "input": "hello WORLD",
+  "replace": "\\u$1 \\l$2",
+  "expected": "Hello wORLD"
+ },
+ {
+  "regex": "(\\w+) (\\w+)",
+  "input": "hello WORLD",
+  "replace": "\\U$1 \\L$2",
+  "expected": "HELLO world"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u\\U$1",
+  "expected": "HELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\l\\L$1",
+  "expected": "hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U\\l$1",
+  "expected": "HELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\L\\u$1",
+  "expected": "hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\u\\L$1",
+  "expected": "Hello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\l\\U$1",
+  "expected": "hELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\uabc$1",
+  "expected": "abcHello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$1$1",
+  "expected": "Hellohello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$1$1",
+  "expected": "HELLOhello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\uabc",
+  "expected": "abc"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\Uabc",
+  "expected": "abc"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\lABC",
+  "expected": "ABC"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\LABC",
+  "expected": "ABC"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$1\\E$1",
+  "expected": "HELLO\\Ehello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "HELLO",
+  "replace": "\\L$1\\E$1",
+  "expected": "hello\\EHELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u",
+  "expected": ""
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U",
+  "expected": ""
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\l",
+  "expected": ""
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\L",
+  "expected": ""
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\\\u$1",
+  "expected": "\\uhello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\\\U$1",
+  "expected": "\\Uhello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\\\l$1",
+  "expected": "\\lhello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\\\L$1",
+  "expected": "\\Lhello"
+ },
+ {
+  "regex": "(a)?(b)",
+  "input": "b",
+  "replace": "\\u$1\\U$2",
+  "expected": "B"
+ },
+ {
+  "regex": "(a)?(b)",
+  "input": "b",
+  "replace": "\\l$1\\L$2",
+  "expected": "b"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "a",
+  "replace": "\\u$1",
+  "expected": "A"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "A",
+  "replace": "\\l$1",
+  "expected": "a"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "a",
+  "replace": "\\U$1",
+  "expected": "A"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "A",
+  "replace": "\\L$1",
+  "expected": "a"
+ },
+ {
+  "regex": "(.+)",
+  "input": "tiếng việt",
+  "replace": "\\u$1",
+  "expected": "Tiếng việt"
+ },
+ {
+  "regex": "(.+)",
+  "input": "tiếng việt",
+  "replace": "\\U$1",
+  "expected": "TIẾNG VIỆT"
+ },
+ {
+  "regex": "(.+)",
+  "input": "TIẾNG VIỆT",
+  "replace": "\\l$1",
+  "expected": "tIẾNG VIỆT"
+ },
+ {
+  "regex": "(.+)",
+  "input": "TIẾNG VIỆT",
+  "replace": "\\L$1",
+  "expected": "tiếng việt"
+ },
+ {
+  "regex": "(.+)",
+  "input": "đà nẵng",
+  "replace": "\\u$1",
+  "expected": "Đà nẵng"
+ },
+ {
+  "regex": "(.+)",
+  "input": "ĐÀ NẴNG",
+  "replace": "\\l$1",
+  "expected": "đÀ NẴNG"
+ },
+ {
+  "regex": "(.+)",
+  "input": "😀abc",
+  "replace": "\\u$1",
+  "expected": "😀abc"
+ },
+ {
+  "regex": "(.+)",
+  "input": "😀abc",
+  "replace": "\\U$1",
+  "expected": "😀ABC"
+ },
+ {
+  "regex": "(.+)",
+  "input": "😀ABC",
+  "replace": "\\l$1",
+  "expected": "😀ABC"
+ },
+ {
+  "regex": "(.+)",
+  "input": "😀ABC",
+  "replace": "\\L$1",
+  "expected": "😀abc"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u\\n$1",
+  "expected": "\nHello"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U\\t$1",
+  "expected": "\tHELLO"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$$",
+  "expected": "$"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$$",
+  "expected": "$"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$99",
+  "expected": "$99"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\U$99",
+  "expected": "$99"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)",
+  "input": "foo_bar",
+  "replace": "$1\\u$2",
+  "expected": "fooBar"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "one_two_three",
+  "replace": "$1\\u$2\\u$3",
+  "expected": "oneTwoThree"
+ },
+ {
+  "regex": "([A-Z])([a-z]+)",
+  "input": "Hello",
+  "replace": "\\l$1$2",
+  "expected": "hello"
+ },
+ {
+  "regex": "([a-z]+)([A-Z][a-z]+)",
+  "input": "camelCase",
+  "replace": "$1_\\l$2",
+  "expected": "camel_case"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$1_\\U$1_\\l$1_\\L$1",
+  "expected": "Hello_HELLO_hello_hello"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "1\\L\\uabc",
+  "expected": "1abc"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "$3$11",
+  "expected": "1"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "1\\t",
+  "expected": "1\t"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "0$",
+  "expected": "0$"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$99 ",
+  "expected": "$99 "
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\\\$10",
+  "expected": "\\0"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\U ",
+  "expected": " "
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "$11$",
+  "expected": "camelCase1$"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\x\\l",
+  "expected": "\\x"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "$3$12",
+  "expected": "$3camelCase2"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "$$0",
+  "expected": "$0"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$0$11",
+  "expected": "alpha_Beta_GAMMAalpha1"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$3$2",
+  "expected": "GAMMABeta"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "_\\E",
+  "expected": "_\\E"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "-\\u",
+  "expected": "-"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": " \\u",
+  "expected": " "
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "abc$0",
+  "expected": "abcy"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$10$2",
+  "expected": "alpha0Beta"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "1 ",
+  "expected": "1 "
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "$0_",
+  "expected": "y_"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "$1abc",
+  "expected": "helloabc"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$1$99",
+  "expected": "alpha$99"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\t$$",
+  "expected": "\t$"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "-\\t",
+  "expected": "-\t"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "-\\x",
+  "expected": "-\\x"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "$10-",
+  "expected": "120-"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\x\\x",
+  "expected": "\\x\\x"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "abc-",
+  "expected": "abc-"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "$1$1",
+  "expected": ""
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "$99$3",
+  "expected": "$99$3"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "\\L\\t",
+  "expected": "\t"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "$111",
+  "expected": "hello11"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\\\$11",
+  "expected": "\\hello1"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "$12$3",
+  "expected": "hello2$3"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$2\\x",
+  "expected": "Beta\\x"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "$2$99",
+  "expected": "34$99"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "$$\\l",
+  "expected": "$"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\L1",
+  "expected": "1"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\l$1",
+  "expected": "camelCase"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "$3\\t",
+  "expected": "$3\t"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "$0 ",
+  "expected": "12.34 "
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "0\\n",
+  "expected": "0\n"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\u$10",
+  "expected": "Hello0"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\L ",
+  "expected": " "
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\n_",
+  "expected": "\n_"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "$12-",
+  "expected": "camelCase2-"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "1abc",
+  "expected": "1abc"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\l0",
+  "expected": "0"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\x$0",
+  "expected": "\\xy"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\L$3",
+  "expected": "$3"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "-XYZ",
+  "expected": "-XYZ"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "$11_",
+  "expected": "121_"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "abc0",
+  "expected": "abc0"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "abc$$",
+  "expected": "abc$"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "$$0",
+  "expected": "$0"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "$10\\l",
+  "expected": "hello0"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "$&$12",
+  "expected": "y2"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "XYZ\\E",
+  "expected": "XYZ\\E"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "-$12",
+  "expected": "-camelCase2"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\\\\\E",
+  "expected": "\\\\E"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "$$$3",
+  "expected": "$"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\\\$3",
+  "expected": "\\"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\t\\t",
+  "expected": "\t\t"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "$2\\n",
+  "expected": "Beta\n"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\\\ ",
+  "expected": "\\ "
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "$$",
+  "expected": "$"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\t$2",
+  "expected": "\t$2"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\E\\l",
+  "expected": "\\E"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\L\\\\",
+  "expected": "\\"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": "\\L$12",
+  "expected": "hello2"
+ },
+ {
+  "regex": "(\\d+)\\.(\\d+)",
+  "input": "12.34",
+  "replace": "$1$0",
+  "expected": "1212.34"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": " 1",
+  "expected": " 1"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": " \\\\",
+  "expected": " \\"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\tabc",
+  "expected": "\tabc"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "hello",
+  "replace": " \\E",
+  "expected": " \\E"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\\\\\\\",
+  "expected": "\\\\"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\E$&",
+  "expected": "\\EcamelCase"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\l$3",
+  "expected": "$3"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\u$0",
+  "expected": "CamelCase"
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "\\n0",
+  "expected": "\n0"
+ },
+ {
+  "regex": "(x)?(y)(z)?",
+  "input": "y",
+  "replace": "\\l$1",
+  "expected": ""
+ },
+ {
+  "regex": "(\\w+)",
+  "input": "camelCase",
+  "replace": "-1",
+  "expected": "-1"
+ },
+ {
+  "regex": "(\\w+)_(\\w+)_(\\w+)",
+  "input": "alpha_Beta_GAMMA",
+  "replace": "\\E$0",
+  "expected": "\\Ealpha_Beta_GAMMA"
+ }
+]
