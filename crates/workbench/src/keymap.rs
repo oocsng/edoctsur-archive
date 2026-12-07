@@ -10,6 +10,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-shift-m", "workbench.actions.view.problems"),
     ("ctrl-shift-e", "workbench.view.explorer"),
     ("ctrl-shift-f", "workbench.action.findInFiles"),
+    ("ctrl-shift-h", "workbench.action.replaceInFiles"),
     ("ctrl-n", "workbench.action.files.newUntitledFile"),
     ("ctrl-o", "workbench.action.files.openFile"),
     ("ctrl-k ctrl-o", "workbench.action.files.openFolder"),

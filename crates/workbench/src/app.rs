@@ -167,6 +167,7 @@ impl Workbench {
                 self.layout.sidebar_visible = true;
             }
             "workbench.action.findInFiles" => self.focus_search(false, window, cx),
+            "workbench.action.replaceInFiles" => self.focus_search(true, window, cx),
             "workbench.action.showCommands" => self.open_quick(">", window, cx),
             "workbench.action.quickOpen" => self.open_quick("", window, cx),
             "workbench.action.gotoLine" => self.open_quick(":", window, cx),

@@ -2,23 +2,24 @@
 use crate::app::{Workbench, keystroke_name};
 use crate::colors::color;
 use crate::editor_area::TabContent;
+use crate::editor_view::EditorView;
 use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::LIST_ROW_HEIGHT;
 use crate::scale::ui_scale;
 use crate::settings::{DEFAULT_WORD_SEPARATORS, FindSettings, SearchSettings};
 use crate::text_input::{TextInput, TextInputEvent};
-use edoctsur_editor::col_to_byte;
-use edoctsur_search::{FileMatch, SearchStats, TextQuery, search};
-use edoctsur_text::{Position, Range};
+use edoctsur_editor::{col_len, col_to_byte};
+use edoctsur_search::{FileMatch, Matcher, ReplacePattern, SearchStats, TextQuery, find_in_buffer, find_in_line, search};
+use edoctsur_text::{Buffer, Edit, Position, Range, save_atomic};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render,
-    ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, UniformListScrollHandle, Window, div, prelude::*, px,
-    uniform_list,
+    AnyElement, App, ClickEvent, Context, Entity, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, PromptButton,
+    PromptLevel, Render, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, UniformListScrollHandle, Window, div,
+    prelude::*, px, uniform_list,
 };
 use std::collections::{HashMap, HashSet};
 use std::ops::Range as ByteRange;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -63,6 +64,8 @@ pub struct SearchViewState {
     collapsed: HashSet<PathBuf>,
     rows: Vec<SearchRow>,
     selected: Option<usize>,
+    hover_row: Option<usize>,
+    status_message: Option<String>,
     scroll: UniformListScrollHandle,
     cancel: Arc<AtomicBool>,
     debounce_task: Option<Task<()>>,
@@ -96,6 +99,27 @@ fn tooltip(label: &'static str) -> impl Fn(&mut Window, &mut App) -> gpui::AnyVi
 
 fn split_globs(raw: &str) -> Vec<String> {
     raw.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
+// source: .cache/code-oss/src/vs/workbench/contrib/search/browser/searchView.ts
+fn replace_all_confirm_message(occurrences: usize, files: usize, replace_value: &str) -> String {
+    let occ = if occurrences == 1 { "occurrence" } else { "occurrences" };
+    let file = if files == 1 { "file" } else { "files" };
+    if replace_value.is_empty() {
+        format!("Replace {occurrences} {occ} across {files} {file}?")
+    } else {
+        format!("Replace {occurrences} {occ} across {files} {file} with '{replace_value}'?")
+    }
+}
+
+fn after_replace_all_message(occurrences: usize, files: usize, replace_value: &str) -> String {
+    let occ = if occurrences == 1 { "occurrence" } else { "occurrences" };
+    let file = if files == 1 { "file" } else { "files" };
+    if replace_value.is_empty() {
+        format!("Replaced {occurrences} {occ} across {files} {file}.")
+    } else {
+        format!("Replaced {occurrences} {occ} across {files} {file} with '{replace_value}'.")
+    }
 }
 
 fn build_rows(results: &[FileMatch], collapsed: &HashSet<PathBuf>) -> Vec<SearchRow> {
@@ -167,6 +191,8 @@ impl SearchViewState {
             collapsed: HashSet::new(),
             rows: Vec::new(),
             selected: None,
+            hover_row: None,
+            status_message: None,
             scroll: UniformListScrollHandle::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             debounce_task: None,
@@ -177,6 +203,7 @@ impl SearchViewState {
     }
 
     fn on_input_changed(&mut self, cx: &mut Context<Workbench>) {
+        self.status_message = None;
         if self.query.pattern.is_empty() {
             self.cancel.store(true, Ordering::Relaxed);
             self.debounce_task = None;
@@ -201,11 +228,25 @@ impl SearchViewState {
         }));
     }
 
+    fn compile_matcher(&self, cx: &App) -> Result<Matcher, String> {
+        let settings = cx.try_global::<SearchSettings>().cloned().unwrap_or_default();
+        let word_seps = cx
+            .try_global::<FindSettings>()
+            .map(|s| s.word_separators.clone())
+            .unwrap_or_else(|| DEFAULT_WORD_SEPARATORS.to_string());
+        let mut effective = self.query.clone();
+        if settings.smart_case && !effective.match_case && effective.pattern.chars().any(char::is_uppercase) {
+            effective.match_case = true;
+        }
+        effective.compile(&word_seps)
+    }
+
     /// Cancels any previous search and starts a new one with the current query and options.
     pub fn start(&mut self, cx: &mut Context<Workbench>) {
         self.cancel.store(true, Ordering::Relaxed);
         self.debounce_task = None;
         self.search_task = None;
+        self.status_message = None;
 
         if self.query.pattern.is_empty() {
             self.results.clear();
@@ -213,23 +254,14 @@ impl SearchViewState {
             self.error = None;
             self.rows.clear();
             self.selected = None;
+            self.hover_row = None;
             self.search_input.update(cx, |i, cx| i.set_error(false, cx));
             cx.notify();
             return;
         }
 
         let settings = cx.try_global::<SearchSettings>().cloned().unwrap_or_default();
-        let word_seps = cx
-            .try_global::<FindSettings>()
-            .map(|s| s.word_separators.clone())
-            .unwrap_or_else(|| DEFAULT_WORD_SEPARATORS.to_string());
-
-        let mut effective = self.query.clone();
-        if settings.smart_case && !effective.match_case && effective.pattern.chars().any(char::is_uppercase) {
-            effective.match_case = true;
-        }
-
-        let matcher = match effective.compile(&word_seps) {
+        let matcher = match self.compile_matcher(cx) {
             Ok(m) => {
                 self.error = None;
                 self.search_input.update(cx, |i, cx| i.set_error(false, cx));
@@ -311,7 +343,68 @@ impl SearchViewState {
         self.collapsed.clear();
         self.rows.clear();
         self.selected = None;
+        self.hover_row = None;
+        self.status_message = None;
         cx.notify();
+    }
+
+    pub fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        if self.results.is_empty() || self.error.is_some() || self.query.pattern.is_empty() {
+            return;
+        }
+        if self.compile_matcher(cx).is_err() {
+            return;
+        }
+        let file_count = self.results.len();
+        let occurrences: usize = self.results.iter().flat_map(|f| &f.matches).map(|m| m.ranges.len()).sum();
+        if occurrences == 0 {
+            return;
+        }
+        let replace_text = self.replace_input.read(cx).text();
+        let msg = replace_all_confirm_message(occurrences, file_count, &replace_text);
+        let rx = window.prompt(
+            PromptLevel::Warning,
+            &msg,
+            None,
+            &[PromptButton::ok("Replace"), PromptButton::cancel("Cancel")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if matches!(rx.await, Ok(0)) {
+                this.update_in(cx, |wb, _, cx| wb.perform_replace_all(cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn replace_file(&mut self, path: &Path, cx: &mut Context<Workbench>) {
+        let path = path.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |wb, cx| wb.perform_replace_file(&path, cx)).ok();
+        })
+        .detach();
+    }
+
+    pub fn replace_match(&mut self, path: &Path, line: u32, range: std::ops::Range<u32>, cx: &mut Context<Workbench>) {
+        let path = path.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |wb, cx| wb.perform_replace_match(&path, line, range, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn refresh_rows_and_stats(&mut self) {
+        let limit_hit = self.stats.is_some_and(|s| s.limit_hit);
+        let files = self.results.len();
+        let results: usize = self.results.iter().flat_map(|f| &f.matches).map(|m| m.ranges.len()).sum();
+        self.stats = Some(SearchStats { files, results, limit_hit });
+        self.rows = build_rows(&self.results, &self.collapsed);
+        if self.selected.is_some_and(|i| i >= self.rows.len()) {
+            self.selected = None;
+        }
+        if self.hover_row.is_some_and(|i| i >= self.rows.len()) {
+            self.hover_row = None;
+        }
     }
 
     pub fn collapse_all(&mut self, cx: &mut Context<Workbench>) {
@@ -324,6 +417,9 @@ impl SearchViewState {
     }
 
     pub fn summary_message(&self) -> Option<String> {
+        if let Some(msg) = &self.status_message {
+            return Some(msg.clone());
+        }
         if self.error.is_some() || self.query.pattern.is_empty() {
             return None;
         }
@@ -378,6 +474,162 @@ impl Workbench {
         overrides
     }
 
+    fn open_editor_for(&self, rel: &Path, cx: &App) -> Option<Entity<EditorView>> {
+        let root = self.folder.as_deref()?;
+        self.area.content.values().find_map(|content| {
+            let TabContent::Text(view) = content else { return None };
+            let path = view.read(cx).path.as_deref()?;
+            (path.strip_prefix(root).ok() == Some(rel)).then(|| view.clone())
+        })
+    }
+
+    fn replace_in_file(&mut self, rel: &Path, matcher: &Matcher, pattern: &ReplacePattern, cx: &mut Context<Self>) -> usize {
+        if let Some(view) = self.open_editor_for(rel, cx) {
+            let count = view.update(cx, |v, cx| {
+                let matches = find_in_buffer(&v.state.buffer, matcher, None, usize::MAX);
+                let edits: Vec<Edit> = matches
+                    .into_iter()
+                    .map(|range| {
+                        let matched = v.state.buffer.text_in(range);
+                        Edit { range, text: pattern.expand(matcher, &matched) }
+                    })
+                    .collect();
+                if edits.is_empty() {
+                    return 0;
+                }
+                let n = edits.len();
+                v.state.apply_edits(&edits, false);
+                v.edited(cx);
+                n
+            });
+            if count > 0 {
+                self.sync_dirty(cx);
+            }
+            return count;
+        }
+
+        let Some(root) = self.folder.as_deref() else { return 0 };
+        let full = root.join(rel);
+        let Ok(bytes) = std::fs::read(&full) else { return 0 };
+        let Ok(mut buf) = Buffer::from_bytes(&bytes) else { return 0 };
+        let matches = find_in_buffer(&buf, matcher, None, usize::MAX);
+        let edits: Vec<Edit> = matches
+            .into_iter()
+            .map(|range| {
+                let matched = buf.text_in(range);
+                Edit { range, text: pattern.expand(matcher, &matched) }
+            })
+            .collect();
+        if edits.is_empty() {
+            return 0;
+        }
+        buf.apply(&edits, false);
+        if save_atomic(&full, &buf.to_bytes()).is_ok() { edits.len() } else { 0 }
+    }
+
+    fn perform_replace_all(&mut self, cx: &mut Context<Self>) {
+        let Ok(matcher) = self.search.compile_matcher(cx) else { return };
+        let replace_text = self.search.replace_input.read(cx).text();
+        let pattern = ReplacePattern::parse(&replace_text, self.search.query.is_regex);
+        let paths: Vec<PathBuf> = self.search.results.iter().map(|f| f.path.clone()).collect();
+        let mut replaced_occurrences = 0usize;
+        let mut replaced_files = 0usize;
+        for rel in &paths {
+            let n = self.replace_in_file(rel, &matcher, &pattern, cx);
+            if n > 0 {
+                replaced_occurrences += n;
+                replaced_files += 1;
+            }
+        }
+        self.search.results.clear();
+        self.search.collapsed.clear();
+        self.search.rows.clear();
+        self.search.selected = None;
+        self.search.hover_row = None;
+        self.search.stats = None;
+        self.search.status_message = Some(after_replace_all_message(replaced_occurrences, replaced_files, &replace_text));
+        cx.notify();
+    }
+
+    fn perform_replace_file(&mut self, rel: &Path, cx: &mut Context<Self>) {
+        let Ok(matcher) = self.search.compile_matcher(cx) else { return };
+        let replace_text = self.search.replace_input.read(cx).text();
+        let pattern = ReplacePattern::parse(&replace_text, self.search.query.is_regex);
+        self.replace_in_file(rel, &matcher, &pattern, cx);
+        self.search.results.retain(|f| f.path != rel);
+        self.search.collapsed.remove(rel);
+        self.search.refresh_rows_and_stats();
+        cx.notify();
+    }
+
+    fn perform_replace_match(&mut self, rel: &Path, line: u32, cols: std::ops::Range<u32>, cx: &mut Context<Self>) {
+        let Ok(matcher) = self.search.compile_matcher(cx) else { return };
+        let replace_text = self.search.replace_input.read(cx).text();
+        let pattern = ReplacePattern::parse(&replace_text, self.search.query.is_regex);
+        let range = Range {
+            start: Position { line, column: cols.start },
+            end: Position { line, column: cols.end },
+        };
+
+        let replacement = if let Some(view) = self.open_editor_for(rel, cx) {
+            let rep = view.update(cx, |v, cx| {
+                if line >= v.state.buffer.line_count() || !find_in_line(&v.state.buffer.line(line), &matcher).contains(&cols) {
+                    return None;
+                }
+                let matched = v.state.buffer.text_in(range);
+                let text = pattern.expand(&matcher, &matched);
+                v.state.apply_edits(&[Edit { range, text: text.clone() }], false);
+                v.edited(cx);
+                Some(text)
+            });
+            if rep.is_some() {
+                self.sync_dirty(cx);
+            }
+            rep
+        } else {
+            let Some(root) = self.folder.as_deref() else { return };
+            let full = root.join(rel);
+            let Ok(bytes) = std::fs::read(&full) else { return };
+            let Ok(mut buf) = Buffer::from_bytes(&bytes) else { return };
+            if line >= buf.line_count() || !find_in_line(&buf.line(line), &matcher).contains(&cols) {
+                None
+            } else {
+                let matched = buf.text_in(range);
+                let text = pattern.expand(&matcher, &matched);
+                buf.apply(&[Edit { range, text: text.clone() }], false);
+                save_atomic(&full, &buf.to_bytes()).ok().map(|()| text)
+            }
+        };
+
+        if let Some(file) = self.search.results.iter_mut().find(|f| f.path == rel) {
+            if let Some(lm) = file.matches.iter_mut().find(|m| m.line == line)
+                && let Some(pos) = lm.ranges.iter().position(|r| *r == cols)
+            {
+                lm.ranges.remove(pos);
+                if let Some(rep) = replacement.as_deref()
+                    && !rep.contains('\n')
+                {
+                    let s = col_to_byte(&lm.preview, cols.start);
+                    let e = col_to_byte(&lm.preview, cols.end);
+                    if s <= e && e <= lm.preview.len() {
+                        lm.preview.replace_range(s..e, rep);
+                    }
+                    let delta = col_len(rep) as isize - (cols.end - cols.start) as isize;
+                    for r in &mut lm.ranges {
+                        if r.start >= cols.end {
+                            r.start = (r.start as isize + delta).max(0) as u32;
+                            r.end = (r.end as isize + delta).max(0) as u32;
+                        }
+                    }
+                }
+            }
+            file.matches.retain(|m| !m.ranges.is_empty());
+        }
+        self.search.results.retain(|f| !f.matches.is_empty());
+        self.search.refresh_rows_and_stats();
+        cx.notify();
+    }
+
     pub fn focus_search(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.activity = 1;
         self.show_references = false;
@@ -406,10 +658,14 @@ impl Workbench {
         cx.notify();
     }
 
-    fn on_search_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_search_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match keystroke_name(&ev.keystroke).as_str() {
             "enter" => {
                 self.search.start(cx);
+                cx.stop_propagation();
+            }
+            "ctrl-alt-enter" => {
+                self.search.replace_all(window, cx);
                 cx.stop_propagation();
             }
             "alt-c" => {
@@ -523,12 +779,33 @@ impl Workbench {
                     .child(toggle_icon("search-regex", "regex", self.search.query.is_regex, "Use Regular Expression (Alt+R)", SearchViewState::toggle_regex)),
             );
 
+        let can_replace = !self.search.results.is_empty() && self.search.error.is_none();
         let replace_box = self.search.replace_visible.then(|| {
             div()
                 .mt(px(REPLACE_MARGIN_TOP * s))
                 .w_full()
                 .h(px(INPUT_HEIGHT * s))
-                .child(self.search.replace_input.clone())
+                .flex()
+                .items_center()
+                .gap(px(4.0 * s))
+                .child(div().flex_1().min_w_0().h_full().child(self.search.replace_input.clone()))
+                .child(
+                    div()
+                        .id("search-replace-all")
+                        .debug_selector(|| "search-replace-all".into())
+                        .w(px(22.0 * s))
+                        .h(px(22.0 * s))
+                        .flex_none()
+                        .rounded(px(4.0 * s))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(can_replace, |d| d.cursor_pointer().hover(move |st| st.bg(hover)))
+                        .when(!can_replace, |d| d.opacity(0.4))
+                        .tooltip(tooltip("Replace All (Ctrl+Alt+Enter)"))
+                        .on_click(cx.listener(|wb, _, window, cx| wb.search.replace_all(window, cx)))
+                        .child(icon("replace-all", ICON_SIZE * s, fg)),
+                )
         });
 
         let toggle_replace = div()
@@ -688,7 +965,11 @@ impl Workbench {
     fn search_row(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
         let selected = self.search.selected == Some(i);
+        let hovered = self.search.hover_row == Some(i);
+        let show_replace = self.search.replace_visible;
+        let show_replace_icon = show_replace && (hovered || selected);
         let hover_bg = color(cx, "list.hoverBackground");
+        let action_hover = color(cx, "toolbar.hoverBackground");
         let sel_bg = color(cx, "list.activeSelectionBackground");
         let sel_fg = color(cx, "list.activeSelectionForeground");
         let fg = color(cx, "foreground");
@@ -708,6 +989,7 @@ impl Workbench {
                     .unwrap_or_default();
                 let file_icon = file_icons::file_icon(cx, &name, row_fg);
                 let has_icon = file_icon.is_some();
+                let rel = path.clone();
                 div()
                     .flex()
                     .items_center()
@@ -740,22 +1022,50 @@ impl Workbench {
                             .flex_none()
                             .ml_auto()
                             .mr(px(8.0 * s))
-                            .px(px(6.0 * s))
-                            .rounded_full()
-                            .bg(badge_bg)
-                            .text_color(badge_fg)
-                            .text_size(px(11.0 * s))
-                            .line_height(px(16.0 * s))
-                            .child(count.to_string()),
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0 * s))
+                            .when(show_replace, |d| {
+                                d.child(
+                                    div()
+                                        .id(("search-replace-file", i))
+                                        .debug_selector(move || format!("search-replace-row:{i}"))
+                                        .w(px(20.0 * s))
+                                        .h(px(20.0 * s))
+                                        .rounded(px(3.0 * s))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .when(show_replace_icon, |d| d.hover(move |st| st.bg(action_hover)))
+                                        .tooltip(tooltip("Replace All"))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                        .on_click(cx.listener(move |this, _, _, cx| this.search.replace_file(&rel, cx)))
+                                        .when(show_replace_icon, |d| d.child(icon("replace-all", ICON_SIZE * s, row_fg))),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .px(px(6.0 * s))
+                                    .rounded_full()
+                                    .bg(badge_bg)
+                                    .text_color(badge_fg)
+                                    .text_size(px(11.0 * s))
+                                    .line_height(px(16.0 * s))
+                                    .child(count.to_string()),
+                            ),
                     )
                     .into_any_element()
             }
-            SearchRow::Match { text, hls, .. } => {
-                let mut row = div()
+            SearchRow::Match { path, range, text, hls } => {
+                let rel = path.clone();
+                let line = range.start.line;
+                let cols = range.start.column..range.end.column;
+                let mut text_row = div()
                     .flex()
                     .items_center()
-                    .w_full()
-                    .pl(px(MATCH_INDENT * s))
+                    .flex_1()
+                    .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap();
                 let mut cursor = 0usize;
@@ -763,17 +1073,44 @@ impl Workbench {
                     let start = hl.start.max(cursor).min(text.len());
                     let end = hl.end.max(start).min(text.len());
                     if start > cursor {
-                        row = row.child(text[cursor..start].to_string());
+                        text_row = text_row.child(text[cursor..start].to_string());
                     }
                     if end > start {
-                        row = row.child(div().bg(match_bg).rounded(px(2.0 * s)).child(text[start..end].to_string()));
+                        text_row = text_row.child(div().bg(match_bg).rounded(px(2.0 * s)).child(text[start..end].to_string()));
                     }
                     cursor = end;
                 }
                 if cursor < text.len() {
-                    row = row.child(text[cursor..].to_string());
+                    text_row = text_row.child(text[cursor..].to_string());
                 }
-                row.into_any_element()
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .pl(px(MATCH_INDENT * s))
+                    .child(text_row)
+                    .when(show_replace, |d| {
+                        d.child(
+                            div()
+                                .id(("search-replace-match", i))
+                                .debug_selector(move || format!("search-replace-row:{i}"))
+                                .flex_none()
+                                .mr(px(8.0 * s))
+                                .w(px(20.0 * s))
+                                .h(px(20.0 * s))
+                                .rounded(px(3.0 * s))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .when(show_replace_icon, |d| d.hover(move |st| st.bg(action_hover)))
+                                .tooltip(tooltip("Replace"))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| this.search.replace_match(&rel, line, cols.clone(), cx)))
+                                .when(show_replace_icon, |d| d.child(icon("replace", ICON_SIZE * s, row_fg))),
+                        )
+                    })
+                    .into_any_element()
             }
         };
 
@@ -792,6 +1129,14 @@ impl Workbench {
                     .when(selected, |d| d.bg(sel_bg).text_color(sel_fg))
                     .when(!selected, |d| d.hover(move |st| st.bg(hover_bg)))
                     .child(content)
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        if *over {
+                            this.search.hover_row = Some(i);
+                        } else if this.search.hover_row == Some(i) {
+                            this.search.hover_row = None;
+                        }
+                        cx.notify();
+                    }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.search_activate(i, window, cx))),
             )
             .into_any_element()
@@ -993,5 +1338,180 @@ mod tests {
             msg,
             Some("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.")
         );
+    }
+
+    #[gpui::test]
+    fn replace_all_asks_then_edits_open_and_closed_files(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let open_path = dir.path().join("open.txt");
+        let closed_path = dir.path().join("closed.txt");
+        std::fs::write(&open_path, "foo one foo\n").unwrap();
+        std::fs::write(&closed_path, "foo two\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.open_path(open_path.clone(), false, window, cx);
+            wb.focus_search(true, window, cx);
+            wb.search.query.pattern = "foo".into();
+            wb.search.replace_input.update(cx, |i, cx| i.set_text("bar", cx));
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        wb.update_in(vcx, |wb, window, cx| wb.search.replace_all(window, cx));
+        vcx.run_until_parked();
+
+        let prompt = vcx.pending_prompt().expect("replace_all should open a confirm dialog");
+        assert_eq!(prompt.0, "Replace 3 occurrences across 2 files with 'bar'?");
+
+        vcx.simulate_prompt_answer("Replace");
+        vcx.run_until_parked();
+
+        // Open buffer edited in one undo step and stays unsaved.
+        let (open_text, is_dirty) = wb.read_with(vcx, |wb, cx| {
+            let v = wb.area.active_view().unwrap().read(cx);
+            (v.full_text(), v.state.buffer.is_dirty())
+        });
+        assert_eq!(open_text, "bar one bar\n");
+        assert!(is_dirty, "open buffer must stay unsaved");
+        assert_eq!(std::fs::read_to_string(&open_path).unwrap(), "foo one foo\n");
+
+        // One undo step reverts both matches in the open file.
+        wb.update(vcx, |wb, cx| {
+            let view = wb.area.active_view().unwrap().clone();
+            view.update(cx, |v, _| {
+                v.state.exec(Command::Undo);
+            });
+        });
+        let undone = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).full_text());
+        assert_eq!(undone, "foo one foo\n");
+
+        // Closed file rewritten on disk.
+        assert_eq!(std::fs::read_to_string(&closed_path).unwrap(), "bar two\n");
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.search.summary_message()).as_deref(),
+            Some("Replaced 3 occurrences across 2 files with 'bar'.")
+        );
+    }
+
+    #[gpui::test]
+    fn closed_file_changed_since_search_is_rematched(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "foo first\nfoo second\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(true, window, cx);
+            wb.search.query.pattern = "foo".into();
+            wb.search.replace_input.update(cx, |i, cx| i.set_text("baz", cx));
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        // Change file on disk after the search finished.
+        std::fs::write(&path, "changed first\nfoo second\n").unwrap();
+
+        wb.update_in(vcx, |wb, window, cx| wb.search.replace_all(window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_prompt_answer("Replace");
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "changed first\nbaz second\n");
+    }
+
+    #[gpui::test]
+    fn replace_keeps_crlf_and_bom(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crlf.txt");
+        std::fs::write(&path, b"\xEF\xBB\xBFfoo\r\nfoo\r\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(true, window, cx);
+            wb.search.query.pattern = "foo".into();
+            wb.search.replace_input.update(cx, |i, cx| i.set_text("qux", cx));
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        wb.update_in(vcx, |wb, window, cx| wb.search.replace_all(window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_prompt_answer("Replace");
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xEF\xBB\xBFqux\r\nqux\r\n");
+    }
+
+    #[gpui::test]
+    fn replace_one_match_and_one_file(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let a_path = dir.path().join("a.txt");
+        let b_path = dir.path().join("b.txt");
+        std::fs::write(&a_path, "foo 1\nfoo 2\n").unwrap();
+        std::fs::write(&b_path, "foo 3\nfoo 4\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(true, window, cx);
+            wb.search.query.pattern = "foo".into();
+            wb.search.replace_input.update(cx, |i, cx| i.set_text("bar", cx));
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        // Rows: 0=a.txt, 1=foo 1, 2=foo 2, 3=b.txt, 4=foo 3, 5=foo 4.
+        // Hover and click the replace button on match row 1 ("foo 1").
+        let row1 = vcx.debug_bounds("search-row:1").expect("match row 1");
+        vcx.simulate_mouse_move(row1.center(), None, Modifiers::none());
+        vcx.run_until_parked();
+        let btn1 = vcx.debug_bounds("search-replace-row:1").expect("match replace hover button");
+        vcx.simulate_click(btn1.center(), Modifiers::none());
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read_to_string(&a_path).unwrap(), "bar 1\nfoo 2\n");
+        assert_eq!(std::fs::read_to_string(&b_path).unwrap(), "foo 3\nfoo 4\n");
+        // Now rows: 0=a.txt, 1=foo 2, 2=b.txt, 3=foo 3, 4=foo 4.
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.search.rows.len()), 5);
+
+        // Hover and click the replace button on file row 2 ("b.txt").
+        let row2 = vcx.debug_bounds("search-row:2").expect("file row b.txt");
+        vcx.simulate_mouse_move(row2.center(), None, Modifiers::none());
+        vcx.run_until_parked();
+        let btn2 = vcx.debug_bounds("search-replace-row:2").expect("file replace hover button");
+        vcx.simulate_click(btn2.center(), Modifiers::none());
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read_to_string(&b_path).unwrap(), "bar 3\nbar 4\n");
+        // Now only a.txt and its remaining match row remain.
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.search.results.len()), 1);
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.search.rows.len()), 2);
+    }
+
+    #[gpui::test]
+    fn regex_groups_expand(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let a_path = dir.path().join("a.txt");
+        let b_path = dir.path().join("b.txt");
+        std::fs::write(&a_path, "alice@example.com\n").unwrap();
+        std::fs::write(&b_path, "bob@example.com\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(true, window, cx);
+            wb.search.query.is_regex = true;
+            wb.search.query.pattern = r"(\w+)@".into();
+            wb.search.replace_input.update(cx, |i, cx| i.set_text("$1 at", cx));
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        wb.update_in(vcx, |wb, window, cx| wb.search.replace_all(window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_prompt_answer("Replace");
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read_to_string(&a_path).unwrap(), "alice atexample.com\n");
+        assert_eq!(std::fs::read_to_string(&b_path).unwrap(), "bob atexample.com\n");
     }
 }
