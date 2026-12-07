@@ -276,7 +276,8 @@ impl KeybindingsEditor {
                 }
                 return;
             }
-            if is_modifier_only(&ev.keystroke.key) {
+            // shortcut: Win combos are not recorded because keybindings.json rejects win+; record them once the parser accepts win+
+            if is_modifier_only(&ev.keystroke.key) || ev.keystroke.modifiers.platform {
                 return;
             }
             if let Some(w) = &mut self.define {
@@ -828,6 +829,27 @@ mod tests {
             define::format_copy_json(&no_when),
             "{\n  \"key\": \"ctrl+j\",\n  \"command\": \"workbench.action.togglePanel\"\n}"
         );
+    }
+
+    #[gpui::test]
+    fn define_widget_ignores_win_keys(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("define_win");
+        let kb_path = dir.join("keybindings.json");
+        std::fs::write(&kb_path, "[\n]").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_kb_tab(&wb, vcx);
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        // Win+J must not record as a bare j
+        vcx.simulate_keystrokes("win-j");
+        vcx.run_until_parked();
+        ed.read_with(vcx, |ed, _| assert!(ed.define.as_ref().unwrap().keys.is_empty()));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), "[\n]");
+        assert_eq!(crate::app::keystroke_name(&gpui::Keystroke::parse("win-j").unwrap()), "win-j");
     }
 
     #[gpui::test]

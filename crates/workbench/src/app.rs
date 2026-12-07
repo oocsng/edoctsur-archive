@@ -107,10 +107,16 @@ fn find_json_key_line(text: &str, key: &str) -> Option<u32> {
     text.lines().position(|l| l.contains(&needle)).map(|i| i as u32)
 }
 
-/// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
+/// Modifiers in the order ctrl, alt, shift, win, then the key: the spelling KEYMAP uses.
+/// Win is kept so a Win combo never matches a binding for the bare key.
 pub(crate) fn keystroke_name(k: &Keystroke) -> String {
     let mut s = String::new();
-    for (on, name) in [(k.modifiers.control, "ctrl-"), (k.modifiers.alt, "alt-"), (k.modifiers.shift, "shift-")] {
+    for (on, name) in [
+        (k.modifiers.control, "ctrl-"),
+        (k.modifiers.alt, "alt-"),
+        (k.modifiers.shift, "shift-"),
+        (k.modifiers.platform, "win-"),
+    ] {
         if on {
             s += name;
         }

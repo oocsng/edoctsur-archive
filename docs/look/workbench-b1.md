@@ -79,8 +79,17 @@ Found, outside B1:
 Found, small:
 - **Hover tooltip:** the tooltip on a Keyboard Shortcuts row can stay on screen while its context menu is open.
 
+## Tested by a person (2026-12-08)
+
+- **Telex IME:** passes in the editor, Find and Replace, the Search view, the command palette, Settings search, the Font Family input and Keyboard Shortcuts search.
+- **Define-keybinding widget:**
+  - Ctrl+W, Ctrl+Shift+P and Alt+F4 are recorded and not run;
+  - Ctrl+Shift alone (the UniKey toggle) records nothing;
+  - Alt+Tab away and back leaves no stuck Alt;
+  - Win+. opens the emoji panel.
+- **Win+J was recorded as a bare "j".** Saving it bound `j` to Toggle Panel. Fixed: key names now keep Win, so a Win combo never runs a binding meant for the bare key. The widget ignores Win combos, because `keybindings.json` does not accept `win+` yet (VS Code does).
+- **Not compared with VS Code:** with Telex on, typing "aa" in the widget records a Backspace, because UniKey sends one to build "â".
+
 ## Needs a person
 
-- **Typing with an IME** (for example Vietnamese Telex) in the search boxes and setting inputs. The test script pastes text, because synthetic keys go through the IME.
 - **Two monitors with different scales:** drag the window from one to the other. Only one monitor was connected for the tests.
-- **Defining keys that the OS or IME takes first** in the define-keybinding widget, such as Alt+Tab, Win combinations and the IME toggle.
