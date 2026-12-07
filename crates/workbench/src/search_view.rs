@@ -1060,29 +1060,43 @@ impl Workbench {
                     .when_some(file_icon, |d, el| d.child(div().flex_none().child(el)))
                     .child(
                         div()
-                            .when(has_icon, |d| d.pl(px(6.0 * s)))
+                            .debug_selector(move || format!("search-file-label:{i}"))
+                            .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(name),
+                            .flex()
+                            .items_center()
+                            .when(has_icon, |d| d.pl(px(6.0 * s)))
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("search-file-name:{i}"))
+                                    .flex_none()
+                                    .max_w_full()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(name),
+                            )
+                            .when(!dir.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .debug_selector(move || format!("search-file-dir:{i}"))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .ml(px(6.5 * s))
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(px(13.0 * 0.9 * s))
+                                        .opacity(0.7)
+                                        .text_color(dim)
+                                        .child(dir),
+                                )
+                            }),
                     )
-                    .when(!dir.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .pl(px(6.0 * s))
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_color(dim)
-                                .child(dir),
-                        )
-                    })
                     .child(
                         div()
                             .flex_none()
-                            .ml_auto()
                             .pl(px(6.0 * s))
                             .mr(px(8.0 * s))
                             .flex()
@@ -1664,6 +1678,71 @@ mod tests {
         assert!(
             badge.left() >= row.left() && badge.right() <= row.right(),
             "badge ({badge:?}) must stay inside file row ({row:?})",
+        );
+    }
+
+    #[gpui::test]
+    fn file_row_truncates_description_before_name(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        // Alphabetical order gives deterministic file row indices: 0 (huge), 2 (root), 4 (deep).
+        let huge = dir.path().join("a");
+        std::fs::create_dir_all(&huge).unwrap();
+        std::fs::write(
+            huge.join("extremely_long_filename_that_exceeds_the_entire_search_sidebar_width_by_far.rs"),
+            "needle\n",
+        )
+        .unwrap();
+        let medium = "medium_filename.rs";
+        std::fs::write(dir.path().join(medium), "needle\n").unwrap();
+        let deep = dir.path().join("z_very_long_folder_name").join("nested_directory_segment").join("another_level");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join(medium), "needle\n").unwrap();
+
+        let (wb, vcx) = boot(cx, dir.path());
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(false, window, cx);
+            wb.search.query.pattern = "needle".into();
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        wb.read_with(vcx, |wb, _| {
+            assert!(matches!(&wb.search.rows[0], SearchRow::File { path, .. } if path.to_string_lossy().contains("extremely_long_filename")));
+            assert!(matches!(&wb.search.rows[2], SearchRow::File { path, .. } if path == Path::new(medium)));
+            assert!(matches!(&wb.search.rows[4], SearchRow::File { path, .. } if path.to_string_lossy().contains("z_very_long_folder_name")));
+        });
+
+        // (a) Name + long folder: name keeps full width, description is narrower than its text.
+        let root_name = vcx.debug_bounds("search-file-name:2").unwrap();
+        let deep_name = vcx.debug_bounds("search-file-name:4").unwrap();
+        let deep_dir = vcx.debug_bounds("search-file-dir:4").unwrap();
+        let deep_row = vcx.debug_bounds("search-row:4").unwrap();
+        let deep_badge = vcx.debug_bounds("search-badge:4").unwrap();
+        assert!(
+            (f32::from(deep_name.size.width) - f32::from(root_name.size.width)).abs() < 0.5,
+            "name should keep full width ({:?} vs {:?})",
+            deep_name.size.width,
+            root_name.size.width,
+        );
+        // Folder string is >3x longer than medium_filename.rs, so being narrower than 2x proves truncation.
+        assert!(
+            deep_dir.size.width > px(0.0) && deep_dir.size.width < root_name.size.width * 2.0,
+            "description should shrink to remaining space ({:?})",
+            deep_dir.size.width,
+        );
+        assert!(deep_badge.right() <= deep_row.right(), "badge must stay inside row");
+
+        // (b) Name longer than the row: description width is 0 and badge stays inside row.
+        let huge_row = vcx.debug_bounds("search-row:0").unwrap();
+        let huge_badge = vcx.debug_bounds("search-badge:0").unwrap();
+        let huge_dir_w = vcx
+            .debug_bounds("search-file-dir:0")
+            .map(|b| f32::from(b.size.width))
+            .unwrap_or(0.0);
+        assert!(huge_dir_w <= 0.5, "description should shrink to 0 when name overflows, got {huge_dir_w}");
+        assert!(
+            huge_badge.left() >= huge_row.left() && huge_badge.right() <= huge_row.right(),
+            "badge ({huge_badge:?}) must stay inside file row ({huge_row:?})",
         );
     }
 }

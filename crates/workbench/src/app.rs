@@ -29,6 +29,8 @@ impl gpui::Global for CommandPaletteHistoryLimit {}
 pub struct StatusInfo {
     pub line: u32,
     pub column: u32,
+    pub selections: usize,
+    pub selected_chars: usize,
     pub spaces: u32,
     pub encoding: String,
     pub eol: &'static str,

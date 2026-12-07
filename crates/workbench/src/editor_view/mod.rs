@@ -325,9 +325,13 @@ impl EditorView {
     pub fn status(&self) -> StatusInfo {
         let head = self.state.primary().head;
         let tab = self.state.options.tab_size;
+        let selections = self.state.selections();
+        let selected_chars = selections.iter().map(|s| self.state.buffer.char_count_in(s.range())).sum();
         StatusInfo {
             line: head.line,
             column: visible_col(&self.state.buffer.line(head.line), head.column, tab),
+            selections: selections.len(),
+            selected_chars,
             spaces: tab,
             encoding: if self.state.buffer.has_bom() { "UTF-8 with BOM" } else { "UTF-8" }.to_string(),
             eol: match self.state.buffer.eol() {

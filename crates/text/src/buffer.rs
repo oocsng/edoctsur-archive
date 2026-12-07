@@ -119,6 +119,16 @@ impl Buffer {
         self.rope.slice(self.char_idx(range.start)..self.char_idx(range.end)).to_string()
     }
 
+    /// Unicode scalar values in `range`, counting each line break as its EOL length (LF = 1, CRLF = 2).
+    pub fn char_count_in(&self, range: Range) -> usize {
+        let (a, b) = (self.char_idx(range.start), self.char_idx(range.end));
+        let chars = b.saturating_sub(a);
+        match self.eol {
+            Eol::Lf => chars,
+            Eol::CrLf => chars + self.rope.char_to_line(b).saturating_sub(self.rope.char_to_line(a)),
+        }
+    }
+
     pub fn clamp(&self, p: Position) -> Position {
         self.position(self.char_idx(p))
     }

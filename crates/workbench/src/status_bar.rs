@@ -1,4 +1,4 @@
-use crate::app::{Workbench, at};
+use crate::app::{StatusInfo, Workbench, at};
 use crate::colors::{color, color_or};
 use crate::icons::icon;
 use crate::layout::*;
@@ -35,13 +35,27 @@ fn edge_item(s: f32, hover_bg: Hsla, hover_fg: Hsla) -> Div {
         .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
 }
 
+pub(crate) fn selection_label(s: &StatusInfo) -> String {
+    if s.selections > 1 {
+        if s.selected_chars > 0 {
+            format!("{} selections ({} characters selected)", s.selections, s.selected_chars)
+        } else {
+            format!("{} selections", s.selections)
+        }
+    } else if s.selected_chars > 0 {
+        format!("Ln {}, Col {} ({} selected)", s.line + 1, s.column + 1, s.selected_chars)
+    } else {
+        format!("Ln {}, Col {}", s.line + 1, s.column + 1)
+    }
+}
+
 impl Workbench {
     pub(crate) fn render_status_bar(&self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let bg = if self.folder.is_some() { "statusBar.background" } else { "statusBar.noFolderBackground" };
         let right: Vec<String> = match &self.status {
             Some(s) => vec![
-                format!("Ln {}, Col {}", s.line + 1, s.column + 1),
+                selection_label(s),
                 format!("Spaces: {}", s.spaces),
                 s.encoding.clone(),
                 s.eol.to_string(),
@@ -213,5 +227,39 @@ mod tests {
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn status_bar_selection_labels(cx: &mut TestAppContext) {
+        use crate::editor_view::EditorView;
+        use edoctsur_editor::{Command, EditorState, Selection};
+        use edoctsur_text::{Buffer, Position};
+        use gpui::AppContext;
+
+        let make_view = |bytes: &[u8], sels: Vec<Selection>, cx: &mut TestAppContext| {
+            let mut state = EditorState::new(Buffer::from_bytes(bytes).unwrap());
+            state.exec(Command::SetCursors(sels));
+            let view = cx.new(|cx| EditorView::new(state, None, cx));
+            let status = view.read_with(cx, |v, _| v.status());
+            selection_label(&status)
+        };
+
+        let p = |line, column| Position { line, column };
+
+        assert_eq!(make_view(b"foo", vec![Selection::caret(p(0, 0))], cx), "Ln 1, Col 1");
+        assert_eq!(make_view(b"foo", vec![Selection { anchor: p(0, 0), head: p(0, 3) }], cx), "Ln 1, Col 4 (3 selected)");
+        // Selection crossing one line break in a CRLF buffer counts the break as 2 ("a\r\nb" = 4).
+        assert_eq!(make_view(b"a\r\nb", vec![Selection { anchor: p(0, 0), head: p(1, 1) }], cx), "Ln 2, Col 2 (4 selected)");
+        // Emoji is 2 UTF-16 code units (col 0..2) but 1 Unicode code point.
+        assert_eq!(make_view("\u{1f600}".as_bytes(), vec![Selection { anchor: p(0, 0), head: p(0, 2) }], cx), "Ln 1, Col 3 (1 selected)");
+        assert_eq!(make_view(b"foo\nbar", vec![Selection::caret(p(0, 0)), Selection::caret(p(1, 0))], cx), "2 selections");
+        assert_eq!(
+            make_view(
+                b"foo\nbar",
+                vec![Selection { anchor: p(0, 0), head: p(0, 3) }, Selection { anchor: p(1, 0), head: p(1, 3) }],
+                cx,
+            ),
+            "2 selections (6 characters selected)",
+        );
     }
 }

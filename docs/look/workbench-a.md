@@ -44,10 +44,12 @@ Fixed after the comparison:
 - The Replace box is as wide as the find box, with its buttons right after it.
 - A long file name in the Search view no longer pushes the count badge out of the row. Names and previews end in "…".
 - A text box shows its selection only while focused.
+- The status bar shows the selection like VS Code: "Ln 80, Col 31 (26 selected)", "2 selections (6 characters selected)", "2 selections".
+- Search view file rows show the name first and cut the folder first, as VS Code does.
 
 Differences left:
-- Search view file rows: VS Code shows the name first and cuts the folder before the name. edoctsur shrinks both.
-- The status bar has no "(N selected)".
+- Find on a match a few lines from the bottom: VS Code centres it because sticky scroll (on by default) adds 5 lines of margin above and 4 below a reveal. edoctsur has no sticky scroll, so it acts like VS Code with sticky scroll off and does not scroll.
+- The default sidebar is wider in edoctsur (443 px against 368 px at this size). This predates Workbench A.
 - No preserve-case toggle in Replace.
 - No row action buttons: the palette gear, and Open to the Side in Quick Open.
 - No "Open in editor" link in the Search view.
