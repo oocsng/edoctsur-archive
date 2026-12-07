@@ -55,6 +55,8 @@ pub struct Workbench {
     /// The chord message on the left of the status bar.
     pub(crate) chord_message: Option<String>,
     chord_message_hide: Option<gpui::Task<()>>,
+    /// Leaves chord mode when no second key comes.
+    chord_timeout: Option<gpui::Task<()>>,
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
@@ -77,6 +79,14 @@ impl Workbench {
         window.set_rem_size(px(16.0 * ui_scale(cx)));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // Like VS Code, a chord ends when the window loses focus.
+        cx.observe_window_activation(window, |wb, window, cx| {
+            if !window.is_window_active() && wb.chord.is_some() {
+                wb.leave_chord();
+                cx.notify();
+            }
+        })
+        .detach();
         if let Some(lsp) = cx.try_global::<crate::lsp::LanguageServersGlobal>() {
             let lsp = lsp.0.clone();
             let f = folder.clone();
@@ -105,6 +115,7 @@ impl Workbench {
             chord: None,
             chord_message: None,
             chord_message_hide: None,
+            chord_timeout: None,
         }
     }
 
@@ -181,8 +192,7 @@ impl Workbench {
         let key = keystroke_name(&ev.keystroke);
         if let Some(first) = self.chord.take() {
             cx.stop_propagation();
-            self.chord_message = None;
-            self.chord_message_hide = None;
+            self.leave_chord();
             match command_for(&format!("{first} {key}")) {
                 Some(id) => {
                     self.run_command(id, window, cx);
@@ -205,8 +215,25 @@ impl Workbench {
             self.chord_message = Some(format!("({}) was pressed. Waiting for second key of chord...", key_label(&key)));
             self.chord_message_hide = None;
             self.chord = Some(key);
+            // VS Code gives up on the chord after 5 s without a second key.
+            self.chord_timeout = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+                this.update(cx, |wb, cx| {
+                    wb.leave_chord();
+                    cx.notify();
+                })
+                .ok();
+            }));
             cx.notify();
         }
+    }
+
+    /// Drops a pending chord and its message (VS Code's _leaveChordMode).
+    fn leave_chord(&mut self) {
+        self.chord = None;
+        self.chord_message = None;
+        self.chord_message_hide = None;
+        self.chord_timeout = None;
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
