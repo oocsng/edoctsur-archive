@@ -486,5 +486,257 @@
   "insertSpaces": true,
   "eol": "\n",
   "expected": "// Place your key bindings in this file to override the defaults\n[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    }\n    // {\n    //     \"key\": \"x\"\n    // }\n]"
+ },
+ {
+  "name": "kbRemoveOnlyWithComment",
+  "text": "[\n    // c\n    {\n        \"key\": \"x\"\n    }\n]",
+  "path": [
+   0
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[]"
+ },
+ {
+  "name": "removeAfterComment",
+  "text": "{\n    // c\n    \"a\": 1\n}",
+  "path": [
+   "a"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n}"
+ },
+ {
+  "name": "setNestedCompact",
+  "text": "{\"a\":{\"b\":1}}",
+  "path": [
+   "a",
+   "c"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": {\n        \"b\": 1,\n        \"c\": 2\n    }\n}"
+ },
+ {
+  "name": "removeSameLine",
+  "text": "{\n    \"a\": 1, \"b\": 2\n}",
+  "path": [
+   "a"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"b\": 2\n}"
+ },
+ {
+  "name": "replaceArrayWithNested",
+  "text": "{\n    \"a\": [1,2]\n}",
+  "path": [
+   "a"
+  ],
+  "value": {
+   "x": [
+    1,
+    {
+     "y": null
+    }
+   ]
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": {\n        \"x\": [\n            1,\n            {\n                \"y\": null\n            }\n        ]\n    }\n}"
+ },
+ {
+  "name": "compactSetThird",
+  "text": "{\"a\":1,\"b\":2}",
+  "path": [
+   "c"
+  ],
+  "value": 3,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1,\n    \"b\": 2,\n    \"c\": 3\n}"
+ },
+ {
+  "name": "compactSpaced",
+  "text": "{ \"a\": 1 }",
+  "path": [
+   "b"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1,\n    \"b\": 2\n}"
+ },
+ {
+  "name": "compactReplace",
+  "text": "{\"a\":1,\"b\":2}",
+  "path": [
+   "a"
+  ],
+  "value": 5,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\"a\":5,\"b\":2}"
+ },
+ {
+  "name": "compactRemove",
+  "text": "{\"a\":1,\"b\":2}",
+  "path": [
+   "b"
+  ],
+  "value": null,
+  "remove": true,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1\n}"
+ },
+ {
+  "name": "compactArrayAppend",
+  "text": "[{\"key\":\"x\",\"command\":\"y\"}]",
+  "path": [
+   -1
+  ],
+  "value": {
+   "key": "ctrl+b",
+   "command": "a"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"x\",\n        \"command\": \"y\"\n    },\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    }\n]"
+ },
+ {
+  "name": "looseLineReplace",
+  "text": "{\n    \"a\":1,\n    \"b\":   2\n}",
+  "path": [
+   "a"
+  ],
+  "value": 3,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\":3,\n    \"b\":   2\n}"
+ },
+ {
+  "name": "looseLineAppend",
+  "text": "{\n    \"a\":1,\n    \"b\":   2\n}",
+  "path": [
+   "c"
+  ],
+  "value": 3,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\":1,\n    \"b\": 2,\n    \"c\": 3\n}"
+ },
+ {
+  "name": "compactComment",
+  "text": "{\"a\":1 /* x */,\"b\":2}",
+  "path": [
+   "c"
+  ],
+  "value": 3,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    \"a\": 1 /* x */,\n    \"b\": 2,\n    \"c\": 3\n}"
+ },
+ {
+  "name": "nestedIndentOdd",
+  "text": "{\n   \"a\": {\n      \"b\": 1\n   }\n}",
+  "path": [
+   "a",
+   "c"
+  ],
+  "value": 2,
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n   \"a\": {\n    \"b\": 1,\n    \"c\": 2\n   }\n}"
+ },
+ {
+  "name": "kbInsertFirst",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]",
+  "path": [
+   0
+  ],
+  "value": {
+   "key": "ctrl+x",
+   "command": "z"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+x\",\n        \"command\": \"z\"\n    },\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]"
+ },
+ {
+  "name": "kbInsertMiddle",
+  "text": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]",
+  "path": [
+   1
+  ],
+  "value": {
+   "key": "ctrl+x",
+   "command": "z"
+  },
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"a\"\n    },\n    {\n        \"key\": \"ctrl+x\",\n        \"command\": \"z\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"b\"\n    }\n]"
+ },
+ {
+  "name": "unicode",
+  "text": "{\n    // café ☕\n    \"editor.fontFamily\": \"Ünïcode 😀\",\n    \"a\": 1\n}",
+  "path": [
+   "b"
+  ],
+  "value": "ß😀",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "{\n    // café ☕\n    \"editor.fontFamily\": \"Ünïcode 😀\",\n    \"a\": 1,\n    \"b\": \"ß😀\"\n}"
+ },
+ {
+  "name": "outsideComments",
+  "text": "// top\n{\n    \"a\": 1\n} // tail",
+  "path": [
+   "b"
+  ],
+  "value": "s",
+  "remove": false,
+  "tabSize": 4,
+  "insertSpaces": true,
+  "eol": "\n",
+  "expected": "// top\n{\n    \"a\": 1,\n    \"b\": \"s\"\n} // tail"
  }
 ]
