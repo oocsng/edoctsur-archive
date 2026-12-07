@@ -4,6 +4,7 @@ mod tabs;
 
 use crate::app::Workbench;
 use crate::editor_view::EditorView;
+use crate::keybindings_editor::{KeybindingsEditor, KeybindingsEditorEvent};
 use crate::references::Navigate;
 use crate::settings_editor::{SettingsEditor, SettingsEditorEvent};
 use edoctsur_editor::EditorState;
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 pub enum TabContent {
     Text(Entity<EditorView>),
     Settings(Entity<SettingsEditor>),
+    Keybindings(Entity<KeybindingsEditor>),
     /// A file we do not show: binary, another encoding, or too large.
     Notice { path: PathBuf, message: String },
 }
@@ -132,6 +134,24 @@ impl Workbench {
         self.tabs_changed(true, window, cx);
     }
 
+    /// Opens the Keyboard Shortcuts editor tab, or activates and focuses it if already open.
+    pub fn open_keybindings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((&id, _)) = self.area.content.iter().find(|(_, c)| matches!(c, TabContent::Keybindings(_))) {
+            self.area.model.activate(id);
+            return self.tabs_changed(true, window, cx);
+        }
+        let editor = cx.new(|cx| KeybindingsEditor::new(window, cx));
+        cx.subscribe_in(&editor, window, |wb, ed, ev: &KeybindingsEditorEvent, _window, cx| match ev {
+            KeybindingsEditorEvent::OpenContextMenu { row, at } => {
+                wb.open_keybinding_context_menu(ed.clone(), row.clone(), *at, cx);
+            }
+        })
+        .detach();
+        let id = self.area.model.open_custom("Keyboard Shortcuts".to_string());
+        self.area.content.insert(id, TabContent::Keybindings(editor));
+        self.tabs_changed(true, window, cx);
+    }
+
     fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
@@ -152,7 +172,7 @@ impl Workbench {
                 match c {
                     TabContent::Text(v) => removed_views.push(v.clone()),
                     TabContent::Settings(ed) => removed_settings.push(ed.clone()),
-                    TabContent::Notice { .. } => {}
+                    TabContent::Keybindings(_) | TabContent::Notice { .. } => {}
                 }
             }
         }
@@ -172,6 +192,7 @@ impl Workbench {
             match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
                 Some(TabContent::Text(v)) => window.focus(&v.focus_handle(cx), cx),
                 Some(TabContent::Settings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
+                Some(TabContent::Keybindings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
                 _ => window.focus(&self.focus, cx),
             }
         }

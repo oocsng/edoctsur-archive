@@ -86,6 +86,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-p", "workbench.action.quickOpen"),
     ("ctrl-g", "workbench.action.gotoLine"),
     ("ctrl-,", "workbench.action.openSettings"),
+    ("ctrl-k ctrl-s", "workbench.action.openGlobalKeybindings"),
     ("left", "cursorLeft"),
     ("shift-left", "cursorLeftSelect"),
     ("right", "cursorRight"),

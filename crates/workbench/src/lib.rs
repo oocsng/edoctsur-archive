@@ -16,6 +16,7 @@ pub mod icons;
 pub mod json_edit;
 pub mod keybinding_rows;
 pub mod keybindings;
+pub mod keybindings_editor;
 pub mod keymap;
 pub mod layout;
 pub mod lsp;

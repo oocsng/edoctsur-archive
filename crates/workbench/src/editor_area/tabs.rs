@@ -231,10 +231,16 @@ impl Workbench {
         let palette = TabPalette::resolve(cx);
         let tabs: Vec<TabInfo> = self.area.model.tabs().to_vec();
         let active_id = self.area.model.active();
-        let is_settings_active = matches!(active_id.and_then(|id| self.area.content.get(&id)), Some(TabContent::Settings(_)));
-        let body = match active_id.and_then(|id| self.area.content.get(&id)) {
+        let active_content = active_id.and_then(|id| self.area.content.get(&id));
+        let open_json_cmd = match active_content {
+            Some(TabContent::Settings(_)) => Some(("editor-action-open-settings-json", "workbench.action.openSettingsJson")),
+            Some(TabContent::Keybindings(_)) => Some(("editor-action-open-keybindings-json", "workbench.action.openGlobalKeybindingsFile")),
+            _ => None,
+        };
+        let body = match active_content {
             Some(TabContent::Text(v)) => div().size_full().child(v.clone()).into_any_element(),
             Some(TabContent::Settings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
+            Some(TabContent::Keybindings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Notice { message, .. }) => div()
                 .size_full()
                 .flex()
@@ -268,12 +274,12 @@ impl Workbench {
                 .absolute()
                 .inset_0()
             };
-            let open_json_action = is_settings_active.then(|| {
+            let open_json_action = open_json_cmd.map(|(sel, cmd)| {
                 let hover_bg = palette.action_hover_bg;
                 let fg = palette.active_fg;
                 div()
-                    .id("editor-action-open-settings-json")
-                    .debug_selector(|| "editor-action-open-settings-json".into())
+                    .id(sel)
+                    .debug_selector(move || sel.into())
                     .ml_auto()
                     .mr(px(6.0 * s))
                     .my_auto()
@@ -287,8 +293,8 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(move |st| st.bg(hover_bg))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_command("workbench.action.openSettingsJson", window, cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.run_command(cmd, window, cx);
                     }))
                     .child(icon("go-to-file", 16.0 * s, fg))
             });

@@ -55,6 +55,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "editor.action.replaceAll", title: "Replace All", category: None },
     CommandInfo { id: "editor.action.selectAllMatches", title: "Select All Occurrences of Find Match", category: None },
     CommandInfo { id: "closeFindWidget", title: "Close Find Widget", category: None },
+    CommandInfo { id: "workbench.action.openGlobalKeybindings", title: "Open Keyboard Shortcuts", category: Some("Preferences") },
     CommandInfo { id: "workbench.action.openGlobalKeybindingsFile", title: "Open Keyboard Shortcuts (JSON)", category: Some("Preferences") },
     CommandInfo { id: "workbench.action.openSettingsJson", title: "Open User Settings (JSON)", category: Some("Preferences") },
     CommandInfo { id: "workbench.action.openSettings", title: "Settings", category: None },

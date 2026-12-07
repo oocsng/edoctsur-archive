@@ -196,6 +196,7 @@ pub struct TextInput {
     placeholder: SharedString,
     focus: FocusHandle,
     error: bool,
+    read_only: bool,
     scroll_x: f32,
     reveal: bool,
     inner_bounds: Bounds<Pixels>,
@@ -216,6 +217,7 @@ impl TextInput {
             placeholder: placeholder.into(),
             focus: cx.focus_handle(),
             error: false,
+            read_only: false,
             scroll_x: 0.0,
             reveal: false,
             inner_bounds: Bounds::default(),
@@ -242,6 +244,10 @@ impl TextInput {
         cx.notify();
     }
 
+    pub fn placeholder(&self) -> &str {
+        self.placeholder.as_ref()
+    }
+
     pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
         let placeholder = placeholder.into();
         if self.placeholder != placeholder {
@@ -261,6 +267,10 @@ impl TextInput {
             self.error = error;
             cx.notify();
         }
+    }
+
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
     }
 
     fn after_edit(&mut self, changed: bool, cx: &mut Context<Self>) {
@@ -396,7 +406,7 @@ impl TextInput {
 
 impl EntityInputHandler for TextInput {
     fn accepts_text_input(&self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
-        !cx.try_global::<ChordPending>().is_some_and(|c| c.0)
+        !self.read_only && !cx.try_global::<ChordPending>().is_some_and(|c| c.0)
     }
 
     fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _window: &mut Window, _cx: &mut Context<Self>) -> Option<String> {

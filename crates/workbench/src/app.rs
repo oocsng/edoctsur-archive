@@ -229,6 +229,9 @@ impl Workbench {
             "workbench.action.openSettings" | "workbench.action.openSettings2" => {
                 self.open_settings(window, cx);
             }
+            "workbench.action.openGlobalKeybindings" => {
+                self.open_keybindings(window, cx);
+            }
             "workbench.action.quit" => {
                 self.request_quit(window, cx);
                 return true;
@@ -504,6 +507,82 @@ impl Workbench {
         self.show_context_menu(crate::context_menu::ContextMenu { at, entries, above: false }, cx);
     }
 
+    pub(crate) fn open_keybinding_context_menu(
+        &mut self,
+        editor: gpui::Entity<crate::keybindings_editor::KeybindingsEditor>,
+        row: crate::keybinding_rows::KeybindingRow,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::context_menu::{ContextMenu, MenuAction, MenuEntry};
+        use crate::keybinding_rows::{Source, user_settings_label};
+
+        let noop: MenuAction = std::rc::Rc::new(|_, _, _| {});
+        let is_bound = row.keys.is_some();
+        let is_user = row.source == Source::User;
+
+        let mut entries = vec![
+            MenuEntry::Action { label: "Copy".into(), keys: Some("Ctrl+C".into()), enabled: true, run: noop.clone() },
+            MenuEntry::Action { label: "Copy Command ID".into(), keys: None, enabled: true, run: noop.clone() },
+            MenuEntry::Action {
+                label: "Copy Command Title".into(),
+                keys: None,
+                enabled: row.label.is_some(),
+                run: noop.clone(),
+            },
+            MenuEntry::Separator,
+        ];
+        if is_bound {
+            entries.push(MenuEntry::Action {
+                label: "Change Keybinding...".into(),
+                keys: Some("Enter".into()),
+                enabled: true,
+                run: noop.clone(),
+            });
+        }
+        entries.push(MenuEntry::Action {
+            label: "Add Keybinding...".into(),
+            keys: Some("Ctrl+K Ctrl+A".into()),
+            enabled: true,
+            run: noop.clone(),
+        });
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Action {
+            label: "Remove Keybinding".into(),
+            keys: Some("Delete".into()),
+            enabled: is_bound,
+            run: noop.clone(),
+        });
+        entries.push(MenuEntry::Action {
+            label: "Reset Keybinding".into(),
+            keys: None,
+            enabled: is_user,
+            run: noop.clone(),
+        });
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Action {
+            label: "Change When Expression".into(),
+            keys: Some("Ctrl+K Ctrl+E".into()),
+            enabled: is_bound,
+            run: noop.clone(),
+        });
+        entries.push(MenuEntry::Separator);
+        let same_key = row.keys.as_deref().map(|k| format!("\"{}\"", user_settings_label(k)));
+        let editor_for_same = editor.clone();
+        entries.push(MenuEntry::Action {
+            label: "Show Same Keybindings".into(),
+            keys: None,
+            enabled: same_key.is_some(),
+            run: std::rc::Rc::new(move |_, _, cx| {
+                if let Some(q) = &same_key {
+                    editor_for_same.update(cx, |ed, cx| ed.search(q, cx));
+                }
+            }),
+        });
+
+        self.show_context_menu(ContextMenu { at, entries, above: false }, cx);
+    }
+
     pub(crate) fn context_keys(&self, window: &Window, cx: &App) -> ContextKeys {
         let mut ctx = ContextKeys::new();
         ctx.set_bool("isWindows", true);
@@ -568,6 +647,14 @@ impl Workbench {
 
     /// Chords and user keybindings run before any view sees the keys, so user overrides win over view defaults.
     fn on_key_capture(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // When the Keyboard Shortcuts editor is recording keys, let it capture every keystroke directly.
+        if let Some(crate::editor_area::TabContent::Keybindings(ed)) =
+            self.area.model.active().and_then(|id| self.area.content.get(&id))
+            && ed.read(cx).recording
+            && ed.read(cx).is_focused_within(window, cx)
+        {
+            return;
+        }
         let key = keystroke_name(&ev.keystroke);
         if let Some(first) = self.chord.take() {
             cx.stop_propagation();
