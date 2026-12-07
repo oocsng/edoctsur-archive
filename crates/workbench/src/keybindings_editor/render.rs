@@ -83,6 +83,10 @@ fn tooltip(label: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> 
 }
 
 fn highlight_text(text: &str, matches: &[Range<usize>], fg: Hsla, highlight_fg: Hsla) -> AnyElement {
+    highlight_text_in(text, matches, fg, highlight_fg, font("Segoe UI"))
+}
+
+fn highlight_text_in(text: &str, matches: &[Range<usize>], fg: Hsla, highlight_fg: Hsla, normal_font: gpui::Font) -> AnyElement {
     if matches.is_empty() {
         return div()
             .overflow_hidden()
@@ -91,7 +95,6 @@ fn highlight_text(text: &str, matches: &[Range<usize>], fg: Hsla, highlight_fg: 
             .child(text.to_string())
             .into_any_element();
     }
-    let normal_font = font("Segoe UI");
     let mut bold_font = normal_font.clone();
     bold_font.weight = FontWeight::BOLD;
 
@@ -367,16 +370,21 @@ impl KeybindingsEditor {
             None => row.command.clone(),
         };
         let command_cell = {
-            let primary = match &row.label {
-                Some(label) => highlight_text(label, &m.label_matches, fg, highlight_fg),
-                None => highlight_text(&row.command, &m.command_matches, fg, highlight_fg),
-            };
-            let secondary = two_line.then(|| {
+            // the command id is `.command-id.code`: editor font at 90%
+            let code_font = cx
+                .try_global::<crate::editor_view::EditorFont>()
+                .map_or_else(|| font("Consolas"), |f| f.font.clone());
+            let command_id = || {
                 div()
-                    .mt(px(SUBTITLE_MARGIN_TOP * s))
-                    .opacity(0.8)
-                    .child(highlight_text(&row.command, &m.command_matches, fg, highlight_fg))
-            });
+                    .font_family(code_font.family.clone())
+                    .text_size(px(FONT_SIZE * 0.9 * s))
+                    .child(highlight_text_in(&row.command, &m.command_matches, fg, highlight_fg, code_font.clone()))
+            };
+            let primary = match &row.label {
+                Some(label) => div().child(highlight_text(label, &m.label_matches, fg, highlight_fg)),
+                None => command_id(),
+            };
+            let secondary = two_line.then(|| command_id().mt(px(SUBTITLE_MARGIN_TOP * s)));
             div()
                 .id(("kb-cmd-cell", visible_idx))
                 .w(relative(COL_WEIGHT_COMMAND))

@@ -4,7 +4,7 @@ use crate::colors::color;
 use crate::icons::icon;
 use crate::scale::ui_scale;
 use gpui::{
-    App, Bounds, BoxShadow, Context, Div, ElementId, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    App, Bounds, BoxShadow, ScrollHandle, Context, Div, ElementId, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Pixels, Render, Stateful, StatefulInteractiveElement, Styled, Window, canvas, deferred, div, point, prelude::*, px,
 };
 use std::cell::Cell;
@@ -31,6 +31,12 @@ const OPTION_PAD_RIGHT: f32 = 6.0;
 const DETAILS_PAD_Y: f32 = 5.0;
 const DETAILS_PAD_X: f32 = 6.0;
 const DETAILS_EST_HEIGHT: f32 = 28.0;
+const OPTION_DETAIL_PAD_LEFT: f32 = 6.0;
+const OPTION_DECORATOR_PAD_RIGHT: f32 = 10.0;
+// selectBoxCustom: margins kept free around the list, and the fewest rows before flipping above
+const DROPDOWN_MIN_BOTTOM_MARGIN: f32 = 32.0;
+const DROPDOWN_MIN_TOP_MARGIN: f32 = 2.0;
+const MIN_VISIBLE_OPTIONS: usize = 3;
 
 /// Settings checkbox: 18×18 logical px, 1 px border, 3 px radius, 9 px right margin.
 pub fn checkbox(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
@@ -55,9 +61,13 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<D
         .when(checked, |d| d.child(icon("check", CHECKBOX_ICON_SIZE * s, fg)))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SelectOption {
     pub label: String,
+    /// Shown after the label at 0.7 opacity.
+    pub detail: String,
+    /// Right-aligned, e.g. "default".
+    pub decorator: String,
     pub description: String,
 }
 
@@ -74,6 +84,7 @@ pub struct SelectBox {
     open: bool,
     focus: FocusHandle,
     box_bounds: Rc<Cell<Bounds<Pixels>>>,
+    scroll: ScrollHandle,
 }
 
 impl EventEmitter<SelectBoxEvent> for SelectBox {}
@@ -95,6 +106,7 @@ impl SelectBox {
             open: false,
             focus: cx.focus_handle(),
             box_bounds: Rc::new(Cell::new(Bounds::default())),
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -123,6 +135,7 @@ impl SelectBox {
         self.open = true;
         self.focused = self.selected;
         self.hovered = None;
+        self.scroll.scroll_to_item(self.focused);
         cx.notify();
     }
 
@@ -163,6 +176,7 @@ impl SelectBox {
             "up" => {
                 self.focused = self.focused.saturating_sub(1);
                 self.hovered = None;
+                self.scroll.scroll_to_item(self.focused);
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -171,6 +185,7 @@ impl SelectBox {
                     self.focused = (self.focused + 1).min(self.options.len() - 1);
                 }
                 self.hovered = None;
+                self.scroll.scroll_to_item(self.focused);
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -254,13 +269,15 @@ impl Render for SelectBox {
             let hover_bg = color(cx, "list.hoverBackground");
 
             let description = self.active_description().map(str::to_string);
-            let est_h = self.options.len() as f32 * OPTION_HEIGHT * s
-                + if description.is_some() { DETAILS_EST_HEIGHT * s } else { 0.0 }
-                + 2.0;
+            let details_h = if description.is_some() { DETAILS_EST_HEIGHT * s } else { 0.0 };
             let b = self.box_bounds.get();
             let viewport_h = f32::from(window.viewport_size().height);
-            let room_below = viewport_h - f32::from(b.bottom());
-            let open_above = room_below < est_h && f32::from(b.top()) > room_below;
+            let fit = |room: f32| ((room - details_h) / (OPTION_HEIGHT * s)).floor().max(0.0) as usize;
+            let below = fit(viewport_h - f32::from(b.bottom()) - DROPDOWN_MIN_BOTTOM_MARGIN * s);
+            let above = fit(f32::from(b.top()) - DROPDOWN_MIN_TOP_MARGIN * s);
+            let n = self.options.len();
+            let open_above = below < MIN_VISIBLE_OPTIONS && above > below && n > below;
+            let visible = n.min(if open_above { above } else { below }).max(1);
 
             let rows: Vec<_> = self
                 .options
@@ -294,7 +311,29 @@ impl Render for SelectBox {
                                 this.choose(i, cx);
                             }),
                         )
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(opt.label.clone()))
+                        .child(div().flex_none().whitespace_nowrap().child(opt.label.clone()))
+                        .when(!opt.detail.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .min_w_0()
+                                    .pl(px(OPTION_DETAIL_PAD_LEFT * s))
+                                    .opacity(0.7)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(opt.detail.clone()),
+                            )
+                        })
+                        .child(div().flex_1())
+                        .when(!opt.decorator.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .pr(px(OPTION_DECORATOR_PAD_RIGHT * s))
+                                    .whitespace_nowrap()
+                                    .child(opt.decorator.clone()),
+                            )
+                        })
                         .into_any_element()
                 })
                 .collect();
@@ -329,7 +368,15 @@ impl Render for SelectBox {
                         this.close(cx);
                     }
                 }))
-                .children(rows)
+                .child(
+                    div()
+                        .id("select-options")
+                        .w_full()
+                        .h(px(visible as f32 * OPTION_HEIGHT * s))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .children(rows),
+                )
                 .when_some(description, |d, desc| {
                     d.child(
                         div()
@@ -372,9 +419,9 @@ mod tests {
 
     fn sample_options() -> Vec<SelectOption> {
         vec![
-            SelectOption { label: "Alpha".into(), description: "First option".into() },
-            SelectOption { label: "Beta".into(), description: "Second option".into() },
-            SelectOption { label: "Gamma".into(), description: String::new() },
+            SelectOption { label: "Alpha".into(), description: "First option".into(), ..Default::default() },
+            SelectOption { label: "Beta".into(), description: "Second option".into(), ..Default::default() },
+            SelectOption { label: "Gamma".into(), description: String::new(), ..Default::default() },
         ]
     }
 

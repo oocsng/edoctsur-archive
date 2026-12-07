@@ -13,7 +13,7 @@ use crate::settings_schema::{Control, SettingDef, def};
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, MouseButton,
     MouseMoveEvent, ParentElement, Render, StatefulInteractiveElement, Styled, StyledText, TextRun, Window, canvas,
-    div, font, prelude::*, px, transparent_black,
+    deferred, div, font, prelude::*, px, relative, transparent_black,
 };
 
 // Code-OSS layout metrics (logical px, from settingsEditor2.css / settingsEditor2.js).
@@ -28,9 +28,12 @@ const COUNT_RADIUS: f32 = 2.0;
 const COUNT_FONT: f32 = 11.0;
 const HEADER_CONTROLS_MARGIN_TOP: f32 = 10.0;
 const TAB_FONT: f32 = 13.0;
-const TAB_PAD_TOP: f32 = 7.0;
-const TAB_PAD_BOTTOM: f32 = 6.5;
+// modern UI (on by default) restyles the target tabs as pills: tabs.css
+const TAB_PAD_Y: f32 = 2.0;
 const TAB_PAD_X: f32 = 8.0;
+const TAB_RADIUS: f32 = 4.0;
+// VS Code's row also holds the 25.6px-tall "Backup and Sync Settings" button
+const CONTROLS_MIN_HEIGHT: f32 = 25.6;
 
 const BODY_MARGIN_TOP: f32 = 14.0;
 const TOC_PAD_LEFT: f32 = 24.0;
@@ -53,6 +56,8 @@ const ITEM_PAD_X: f32 = 14.0;
 const ITEM_PAD_BOTTOM: f32 = 18.0;
 const ITEM_BOOL_PAD_BOTTOM: f32 = 26.0;
 const TITLE_PAD_BOTTOM: f32 = 2.0;
+// the inline-block title sits in a strut line box; measured in VS Code: description starts 23px below the title
+const TITLE_STRUT_EXTRA: f32 = 3.8;
 const DESC_MARGIN_TOP: f32 = -1.0;
 const VALUE_MARGIN_TOP: f32 = 9.0;
 
@@ -129,9 +134,10 @@ fn render_inline_nodes(
                     strikethrough: None,
                 });
             } else {
-                text.push_str(target_key);
+                let label = fallback_link_label(target_key);
+                text.push_str(&label);
                 runs.push(TextRun {
-                    len: target_key.len(),
+                    len: label.len(),
                     font: ui_font.clone(),
                     color: link_fg,
                     background_color: None,
@@ -263,9 +269,6 @@ impl SettingsEditor {
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let desc_fg = color(cx, "descriptionForeground");
-        let header_border = color(cx, "settings.headerBorder");
-        let header_fg = color(cx, "settings.headerForeground");
-
         let count_badge = self.is_searching().then(|| {
             let label = count_text(self.search_results.len());
             div()
@@ -298,21 +301,19 @@ impl SettingsEditor {
             .id("settings-tab-user")
             .debug_selector(|| "settings-tab-user".into())
             .text_size(px(TAB_FONT * s))
-            .pt(px(TAB_PAD_TOP * s))
-            .pb(px(TAB_PAD_BOTTOM * s))
+            .font_weight(FontWeight::SEMIBOLD)
+            .py(px(TAB_PAD_Y * s))
             .px(px(TAB_PAD_X * s))
-            .text_color(header_fg)
-            .opacity(1.0)
-            .border_b_1()
-            .border_color(header_fg)
+            .rounded(px(TAB_RADIUS * s))
+            .bg(color(cx, "modernTab.activeBackground"))
+            .text_color(color(cx, "modernTab.activeForeground"))
             .cursor_pointer()
             .child("User");
 
         let controls_row = div()
             .w_full()
             .mt(px(HEADER_CONTROLS_MARGIN_TOP * s))
-            .border_b_1()
-            .border_color(header_border)
+            .min_h(px(CONTROLS_MIN_HEIGHT * s))
             .flex()
             .items_center()
             .child(user_tab);
@@ -421,7 +422,7 @@ impl SettingsEditor {
 
         let title_row = div()
             .w_full()
-            .pb(px(TITLE_PAD_BOTTOM * s))
+            .pb(px((TITLE_PAD_BOTTOM + TITLE_STRUT_EXTRA) * s))
             .flex()
             .items_baseline()
             .font_weight(FontWeight::SEMIBOLD)
@@ -434,18 +435,24 @@ impl SettingsEditor {
         let err_bg = color(cx, "inputValidation.errorBackground");
         let err_border = color(cx, "inputValidation.errorBorder");
         let err_fg = color_or(cx, &["inputValidation.errorForeground", "foreground"]);
+        // absolute under the control at its width, over the rows below (z-index 1 in Code-OSS)
         let render_error = |msg: String| {
-            div()
-                .debug_selector(move || format!("setting-error-{key}"))
-                .mt(px(4.0 * s))
-                .px(px(6.0 * s))
-                .py(px(4.0 * s))
-                .bg(err_bg)
+            deferred(
+                div()
+                    .debug_selector(move || format!("setting-error-{key}"))
+                    .absolute()
+                    .top(relative(1.0))
+                    .left_0()
+                    .w_full()
+                    .mt(px(-s))
+                    .p(px(5.0 * s))
+                    .bg(err_bg)
                 .border_1()
                 .border_color(err_border)
-                .text_color(err_fg)
-                .text_size(px(12.0 * s))
-                .child(msg)
+                    .text_color(err_fg)
+                    .child(msg),
+            )
+            .with_priority(1)
         };
 
         let body: AnyElement = match &sdef.control {
@@ -497,11 +504,12 @@ impl SettingsEditor {
                     .child(
                         div()
                             .mt(px(VALUE_MARGIN_TOP * s))
+                            .relative()
                             .w(px(NUMBER_MIN_WIDTH * s))
                             .min_w(px(NUMBER_MIN_WIDTH * s))
-                            .children(control),
+                            .children(control)
+                            .children(validation_err.map(render_error)),
                     )
-                    .children(validation_err.map(render_error))
                     .into_any_element()
             }
             Control::Text => {
@@ -521,8 +529,14 @@ impl SettingsEditor {
                             .opacity(0.9)
                             .child(desc),
                     )
-                    .child(div().mt(px(VALUE_MARGIN_TOP * s)).w(px(TEXT_WIDTH * s)).children(control))
-                    .children(validation_err.map(render_error))
+                    .child(
+                        div()
+                            .relative()
+                            .mt(px(VALUE_MARGIN_TOP * s))
+                            .w(px(TEXT_WIDTH * s))
+                            .children(control)
+                            .children(validation_err.map(render_error)),
+                    )
                     .into_any_element()
             }
             Control::Enum { .. } | Control::ColorTheme | Control::IconTheme => {
@@ -718,10 +732,10 @@ impl Render for SettingsEditor {
         let raw_w = f32::from(bounds.size.width);
         let eff_w = if raw_w > 0.0 { raw_w } else { f32::from(window.viewport_size().width) };
         let logical_w = eff_w / s.max(0.01);
-        let narrow = logical_w > 0.0 && logical_w < NARROW_TOTAL_WIDTH;
-        let no_results = self.is_searching() && self.search_results.is_empty();
+        let narrow = logical_w > 0.0 && logical_w < NARROW_TOTAL_WIDTH;        let no_results = self.is_searching() && self.search_results.is_empty();
 
         let bounds_cell = self.editor_bounds.clone();
+        let this = cx.entity().downgrade();
 
         let body: AnyElement = if no_results {
             div()
@@ -816,8 +830,14 @@ impl Render for SettingsEditor {
                     .child(body)
                     .child(
                         canvas(
-                            move |bounds, _, _| {
-                                bounds_cell.set(bounds);
+                            move |bounds, _, cx| {
+                                // the TOC decision reads last frame's width: re-render once it changes
+                                if bounds_cell.replace(bounds).size.width != bounds.size.width {
+                                    let this = this.clone();
+                                    cx.defer(move |cx| {
+                                        this.update(cx, |_, cx| cx.notify()).ok();
+                                    });
+                                }
                             },
                             |_, _, _, _| {},
                         )
@@ -826,5 +846,33 @@ impl Render for SettingsEditor {
                         .size_full(),
                     ),
             )
+    }
+}
+
+/// "Category: Label" for a setting link whose target isn't in our schema, e.g. `files.autoSave` -> "Files: Auto Save".
+fn fallback_link_label(key: &str) -> String {
+    let title = |part: &str| -> String {
+        crate::settings_editor::search::key_to_label(part)
+            .split(' ')
+            .map(|w| {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+            })
+            .collect::<Vec<String>>()
+            .join(" ")
+    };
+    match key.rsplit_once('.') {
+        Some((cat, last)) => format!("{}: {}", cat.split('.').map(title).collect::<Vec<_>>().join(" › "), title(last)),
+        None => title(key),
+    }
+}
+
+#[cfg(test)]
+mod link_label_tests {
+    #[test]
+    fn fallback_link_label() {
+        assert_eq!(super::fallback_link_label("files.autoSave"), "Files: Auto Save");
+        assert_eq!(super::fallback_link_label("window.autoDetectColorScheme"), "Window: Auto Detect Color Scheme");
+        assert_eq!(super::fallback_link_label("editor.find.loop"), "Editor › Find: Loop");
     }
 }

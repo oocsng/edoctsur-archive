@@ -217,11 +217,7 @@ pub(crate) fn validate(def: &SettingDef, text: &str) -> Result<Value, String> {
 fn select_value_at(def: &SettingDef, idx: usize, cx: &App) -> Option<Value> {
     match &def.control {
         Control::Enum { values, .. } => values.get(idx).cloned(),
-        Control::ColorTheme => cx.try_global::<ContributionsGlobal>().and_then(|c| {
-            c.0.themes.get(idx).map(|t| {
-                Value::String(if t.id.is_empty() { t.label.clone() } else { t.id.clone() })
-            })
-        }),
+        Control::ColorTheme => sorted_color_themes(cx).get(idx).map(|(id, _)| Value::String(id.clone())),
         Control::IconTheme => {
             if idx == 0 {
                 Some(Value::Null)
@@ -235,6 +231,8 @@ fn select_value_at(def: &SettingDef, idx: usize, cx: &App) -> Option<Value> {
 }
 
 fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<SelectOption>, usize) {
+    // Code-OSS settings tree: detail is the raw value when an item label exists; "default" marks the default value
+    let decorator = |v: &Value| if *v == def.default { "default".to_string() } else { String::new() };
     match &def.control {
         Control::Enum { values, descriptions, .. } => {
             let options: Vec<SelectOption> = values
@@ -243,6 +241,8 @@ fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<Sel
                 .map(|(i, v)| SelectOption {
                     label: format_enum_value(v),
                     description: descriptions.get(i).cloned().unwrap_or_default(),
+                    decorator: decorator(v),
+                    ..Default::default()
                 })
                 .collect();
             let idx = values
@@ -254,31 +254,34 @@ fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<Sel
         }
         Control::ColorTheme => {
             let current = val.as_str().or_else(|| def.default.as_str()).unwrap_or("Dark 2026");
-            if let Some(contribs) = cx.try_global::<ContributionsGlobal>()
-                && !contribs.0.themes.is_empty()
-            {
-                let options: Vec<SelectOption> = contribs
-                    .0
-                    .themes
+            let themes = sorted_color_themes(cx);
+            if !themes.is_empty() {
+                let options: Vec<SelectOption> = themes
                     .iter()
-                    .map(|t| SelectOption { label: t.label.clone(), description: String::new() })
+                    .map(|(id, label)| SelectOption {
+                        label: label.clone(),
+                        detail: id.clone(),
+                        decorator: decorator(&Value::String(id.clone())),
+                        ..Default::default()
+                    })
                     .collect();
-                let idx = contribs
-                    .0
-                    .themes
-                    .iter()
-                    .position(|t| t.id == current || t.label == current)
-                    .unwrap_or(0);
+                let idx = themes.iter().position(|(id, label)| id == current || label == current).unwrap_or(0);
                 return (options, idx);
             }
-            (vec![SelectOption { label: current.to_string(), description: String::new() }], 0)
+            (vec![SelectOption { label: current.to_string(), ..Default::default() }], 0)
         }
         Control::IconTheme => {
-            let mut options = vec![SelectOption { label: "None".to_string(), description: String::new() }];
+            let mut options =
+                vec![SelectOption { label: "None".to_string(), detail: "null".to_string(), decorator: decorator(&Value::Null), ..Default::default() }];
             let mut idx = 0usize;
             if let Some(contribs) = cx.try_global::<ContributionsGlobal>() {
                 for (i, t) in contribs.0.icon_themes.iter().enumerate() {
-                    options.push(SelectOption { label: t.label.clone(), description: String::new() });
+                    options.push(SelectOption {
+                        label: t.label.clone(),
+                        detail: t.id.clone(),
+                        decorator: decorator(&Value::String(t.id.clone())),
+                        ..Default::default()
+                    });
                     if let Value::String(s) = val
                         && (t.id == *s || t.label == *s)
                     {
@@ -288,13 +291,28 @@ fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<Sel
             } else if let Value::String(s) = val
                 && !s.is_empty()
             {
-                options.push(SelectOption { label: s.clone(), description: String::new() });
+                options.push(SelectOption { label: s.clone(), ..Default::default() });
                 idx = 1;
             }
             (options, idx)
         }
         _ => (Vec::new(), 0),
     }
+}
+
+/// (settings id, label) of every color theme, sorted by label (localeCompare) like Code-OSS's color theme enum.
+fn sorted_color_themes(cx: &App) -> Vec<(String, String)> {
+    let mut themes: Vec<(String, String)> = cx
+        .try_global::<ContributionsGlobal>()
+        .map(|c| {
+            c.0.themes
+                .iter()
+                .map(|t| (if t.id.is_empty() { t.label.clone() } else { t.id.clone() }, t.label.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    themes.sort_by(|a, b| crate::keybinding_rows::locale_compare(&a.1, &b.1));
+    themes
 }
 
 impl SettingsEditor {
@@ -710,6 +728,20 @@ mod tests {
             matches!(first, Some("editor.find.loop" | "editor.find.seedSearchStringFromSelection")),
             "expected Find setting at top of list after clicking Find TOC, got {first:?}"
         );
+    }
+
+    #[gpui::test]
+    fn narrow_editor_hides_toc_on_first_open(cx: &mut TestAppContext) {
+        set_theme(cx);
+        let (_ed, vcx) = cx.add_window_view(SettingsEditor::new);
+        vcx.simulate_resize(gpui::size(gpui::px(650.), gpui::px(700.)));
+        vcx.update(|w, _| w.refresh());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("settings-toc").is_none());
+        vcx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(700.)));
+        vcx.update(|w, _| w.refresh());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("settings-toc").is_some());
     }
 
     #[gpui::test]
@@ -1137,7 +1169,7 @@ mod tests {
         // Copy Setting ID
         vcx.simulate_click(gear.center(), Modifiers::none());
         vcx.run_until_parked();
-        let copy_id = vcx.debug_bounds("context-menu-item-1").expect("Copy Setting ID item");
+        let copy_id = vcx.debug_bounds("context-menu-item-2").expect("Copy Setting ID item");
         vcx.simulate_click(copy_id.center(), Modifiers::none());
         vcx.run_until_parked();
         assert_eq!(
@@ -1148,7 +1180,7 @@ mod tests {
         // Copy Setting as JSON
         vcx.simulate_click(gear.center(), Modifiers::none());
         vcx.run_until_parked();
-        let copy_json = vcx.debug_bounds("context-menu-item-2").expect("Copy Setting as JSON item");
+        let copy_json = vcx.debug_bounds("context-menu-item-3").expect("Copy Setting as JSON item");
         vcx.simulate_click(copy_json.center(), Modifiers::none());
         vcx.run_until_parked();
         assert_eq!(

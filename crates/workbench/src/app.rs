@@ -508,17 +508,13 @@ impl Workbench {
         let Some(sdef) = crate::settings_schema::def(key) else {
             return;
         };
-        let (is_modified, effective_val) = editor.read_with(cx, |ed, _| {
-            let modified = ed.user.contains_key(key);
-            let val = ed.user.get(key).unwrap_or(&sdef.default).clone();
-            (modified, val)
-        });
+        let effective_val = editor.read_with(cx, |ed, _| ed.user.get(key).unwrap_or(&sdef.default).clone());
         let editor_for_reset = editor.clone();
         let entries = vec![
             crate::context_menu::MenuEntry::Action {
                 label: "Reset Setting".to_string(),
                 keys: None,
-                enabled: is_modified,
+                enabled: true,
                 run: std::rc::Rc::new(move |wb, window, cx| {
                     editor_for_reset.update(cx, |ed, _| ed.cancel_pending_for(key));
                     if wb.write_setting(Some(editor_for_reset.clone()), key, None, window, cx) {
@@ -526,6 +522,7 @@ impl Workbench {
                     }
                 }),
             },
+            crate::context_menu::MenuEntry::Separator,
             crate::context_menu::MenuEntry::Action {
                 label: "Copy Setting ID".to_string(),
                 keys: None,
@@ -611,7 +608,8 @@ impl Workbench {
             let r = row.clone();
             entries.push(MenuEntry::Action {
                 label: "Add Keybinding...".into(),
-                keys: Some("Ctrl+K Ctrl+A".into()),
+                // an unbound row has no Change entry, so Enter (define) adds
+                keys: Some(if is_bound { "Ctrl+K Ctrl+A" } else { "Enter" }.into()),
                 enabled: true,
                 run: std::rc::Rc::new(move |_, window, cx| {
                     ed.update(cx, |ed, cx| ed.open_define(r.clone(), true, window, cx));
@@ -623,7 +621,7 @@ impl Workbench {
             let r = row.clone();
             entries.push(MenuEntry::Action {
                 label: "Remove Keybinding".into(),
-                keys: Some("Delete".into()),
+                keys: Some("Del".into()),
                 enabled: is_bound,
                 run: std::rc::Rc::new(move |wb, window, cx| {
                     wb.edit_keybindings(r.clone(), None, None, Op::Remove, window, cx);

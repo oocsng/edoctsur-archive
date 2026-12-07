@@ -41,7 +41,7 @@ fn is_default_removed(keymap: &Keymap, keys: &str, command: &str) -> bool {
     })
 }
 
-fn locale_compare(a: &str, b: &str) -> Ordering {
+pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
     thread_local! {
         static COLLATOR: CollatorBorrowed<'static> =
             icu_collator::Collator::try_new(CollatorPreferences::default(), CollatorOptions::default())
@@ -90,12 +90,14 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
 
     for cmd in COMMANDS {
         if !bound_commands.contains(cmd.id) {
+            // Code-OSS: an unbound command that has a default keybinding (now removed) counts as User
+            let has_default = KEYMAP.iter().any(|&(_, c)| c == cmd.id);
             rows.push(KeybindingRow {
                 command: cmd.id.to_string(),
                 label: Some(palette_label(cmd)),
                 keys: None,
                 when: None,
-                source: Source::System,
+                source: if has_default { Source::User } else { Source::System },
             });
         }
     }
@@ -212,6 +214,14 @@ mod tests {
         assert_eq!(panel_rows[0].source.label(), "User");
         assert_eq!(Source::System.label(), "System");
         assert_eq!(rows[0].command, "workbench.action.togglePanel", "user binding has highest precedence");
+    }
+
+    #[test]
+    fn unbound_after_removing_default_is_user() {
+        let (bindings, _) = parse(r#"[{ "key": "ctrl+j", "command": "-workbench.action.togglePanel" }]"#);
+        let rows = rows_by_precedence(&Keymap::new(bindings));
+        let panel = rows.iter().find(|r| r.command == "workbench.action.togglePanel").expect("panel row");
+        assert_eq!((panel.keys.as_deref(), panel.source), (None, Source::User));
     }
 
     #[test]
