@@ -52,5 +52,4 @@ Checked end to end through `LanguageServers` (`initialize`, `initialized`, `text
 
 - JSON/CSS/HTML servers (`vscode-langservers-extracted`) are installed but have no smoke test yet.
 - Checked by eye in the edoctsur window with clangd: squiggles and Problems counts, hover, completion with match highlights, parameter hints, F2 rename, light bulb and quick fix, semantic colours (Dark+, on against off).
-- **PENDING OWNER:** side-by-side visual checks against VS Code for diagnostics, hover, completion and semantic highlighting (Tasks 3, 5, 7 and 11).
-- **PENDING OWNER:** a day of Rust and C++ editing in edoctsur.
+- Owner checked (2026-12-07): similar enough to VS Code. The day of Rust and C++ editing was waived.

@@ -57,10 +57,8 @@ All of these are known and belong to the next plan (Look) or later, except 1 and
 - Window size is 1440x900 logical; the measured outer rectangle is 1456x908 because of the invisible 8 px frame.
 - The dirty-prompt check (Task 10 step 3) was driven through the native dialogs by a script, not by hand: Cancel, Don't Save, read-only save error and window close were all exercised. See the ledger for the outputs.
 
-## PENDING OWNER
+## Owner checks (2026-12-07)
 
-These are not claimed as passed.
-
-1. **Telex typing in the editor.** Run `target\release\edoctsur.exe .`, double-click `README.md`, switch the keyboard to Vietnamese Telex, type `tieesng Vieejt`. Expect "tiếng Việt" with the word being composed underlined until you press space, Backspace after "ế" to remove the whole composed character, and Ctrl+Z to undo a whole word at once. I could not drive a real IME from a script, so none of this has been seen working.
-2. **Task Manager RAM.** Open Task Manager, Details tab. Start edoctsur on this folder, open 5 small files, wait 10 s, read "Memory (active private working set)" for `edoctsur.exe`. Do the same for VS Code (sum all `Code.exe` rows, or use the Processes tab group total). My scripted numbers above use working set and private bytes, which are not the same counters.
-3. **Look sign-off.** Say whether the eight differences above are acceptable for the shell, or which ones to fix before Look.
+1. **Telex typing in the editor:** works.
+2. **Task Manager RAM:** edoctsur idles at 31.3–31.6 MB ("Memory (active private working set)").
+3. **Look sign-off:** similar enough to VS Code; go on.

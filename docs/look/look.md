@@ -47,8 +47,7 @@ Live settings: changing `workbench.colorTheme` and `editor.fontSize` in a runnin
 
 ## Open items
 
-- **PENDING OWNER:** Telex with three cursors.
-- **PENDING OWNER:** the Material icon theme in the GUI. A fixture test covers loading it.
+- Owner checked (2026-12-07): Telex with three cursors works; the Material icon theme works in the GUI.
 - **Bracket depth cache:** it is thread-local, keyed by buffer address, version and sampled lines. A collision would only miscolour brackets.
 - **Single-cursor IME:** it keeps the old replace path. Multi-cursor IME uses `CompositionType`.
 - **Colouring large files:** one 4 ms slice per frame leaves the bottom of a 100k-line file uncoloured for about 9 s after a jump to the end.

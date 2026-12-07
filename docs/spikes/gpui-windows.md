@@ -15,7 +15,7 @@ gpui 0.2.2 builds and runs on current stable with no git pin and no patch. Scrol
 | first render after `main()` | <= 500 ms | 519-610 ms over 13 runs | **FAIL** |
 | Ligatures (`->`, `!=`, `=>`) and Vietnamese text, by eye | looks right | agent saw a screenshot: arrows and `!=` look joined, `tiếng việt` renders with correct diacritics | **FAILED (owner, 2026-12-06)**: ligatures do not render. Vietnamese text renders correctly. The font loads (log: `font: JetBrainsMono Nerd Font`), and gpui 0.2.2's DirectWrite path enables `liga`/`clig`/`calt` by default, so the cause is not settled. Investigate in the shell plan. |
 | Vietnamese Telex typing `Tieesng Vieejt` -> `Tiếng Việt`, underline, candidate window at caret, emoji from Win+. | works | owner typed it | **PASS (owner, 2026-12-06)**: Telex and Win+. emoji both work |
-| Idle window RAM | (reported only) | `Get-Process`: working set 85.7 MB, private 115 MB, release build, window open, 6 s idle | Task Manager reading **PENDING OWNER** |
+| Idle window RAM | (reported only) | `Get-Process`: working set 85.7 MB, private 115 MB, release build, window open, 6 s idle | Not re-measured on the spike; edoctsur itself idles at 31.3–31.6 MB in Task Manager (`docs/look/shell.md`) |
 
 Note on the frame numbers: the test display refreshes at 300 Hz, so frames are ~3.3 ms apart and "p95 <= 16.7 ms" is easy here. On a 60 Hz display the interval floor is 16.7 ms, so a p95 bar of exactly 16.7 ms would be borderline by construction. The 2995 frames in 10 s show that the loop requests one frame per vsync and each frame (one new line scrolled into a 100k-item `uniform_list`) fits well inside 3.3 ms of wall-clock. If the owner can test on a 60 Hz screen, the autoscroll should be re-run there.
 
