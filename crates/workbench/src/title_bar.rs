@@ -138,6 +138,8 @@ impl Workbench {
             .child(
                 div()
                     .id("command-center")
+                    // Without this the drag area under it wins the hit test and Windows eats the click as a title-bar drag.
+                    .occlude()
                     .absolute()
                     .left(px((r.w - COMMAND_CENTER_WIDTH * s) / 2.0))
                     .top(px((TITLE_BAR_HEIGHT - 22.0) * s / 2.0))

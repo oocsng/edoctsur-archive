@@ -46,6 +46,7 @@ Fixed after the comparison:
 - A text box shows its selection only while focused.
 - The status bar shows the selection like VS Code: "Ln 80, Col 31 (26 selected)", "2 selections (6 characters selected)", "2 selections".
 - Search view file rows show the name first and cut the folder first, as VS Code does.
+- A click on the command center in the title bar did nothing on Windows: the title-bar drag area under it took the click. It now opens Quick Open.
 
 Differences left:
 - Find on a match a few lines from the bottom: VS Code centres it because sticky scroll (on by default) adds 5 lines of margin above and 4 below a reveal. edoctsur has no sticky scroll, so it acts like VS Code with sticky scroll off and does not scroll.
