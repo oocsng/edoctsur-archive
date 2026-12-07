@@ -91,14 +91,25 @@ struct Link {
     _task: gpui::Task<()>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reveal {
+    None,
+    /// Minimal scroll to keep the primary cursor in view.
+    Minimal,
+    /// Centre the range vertically if it is not fully visible in the viewport.
+    CenterIfOutside(Range),
+    /// Always centre the range vertically in the viewport.
+    Center(Range),
+}
+
 pub struct EditorView {
     pub state: EditorState,
     pub path: Option<PathBuf>,
     focus: FocusHandle,
     scroll_y: f32,
     scroll_x: f32,
-    /// Scroll to the primary cursor on the next paint.
-    reveal: bool,
+    /// Scroll target for the next paint.
+    reveal: Reveal,
     /// Last key or edit; the cursor blink restarts from it.
     last_input: Instant,
     /// IME composition range on the primary cursor's line.
@@ -199,7 +210,7 @@ impl EditorView {
             focus: cx.focus_handle(),
             scroll_y: 0.0,
             scroll_x: 0.0,
-            reveal: false,
+            reveal: Reveal::None,
             last_input: Instant::now(),
             marked: None,
             bounds: Bounds::default(),
@@ -259,6 +270,11 @@ impl EditorView {
     #[cfg(test)]
     pub(crate) fn font_line_height(&self) -> f32 {
         self.font.line_height
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scroll_y(&self) -> f32 {
+        self.scroll_y
     }
 
     #[cfg(test)]
@@ -367,7 +383,7 @@ impl EditorView {
         self.hints_sync(cx);
         self.code_actions_on_cursor_or_edit(cx);
         self.marked = None;
-        self.reveal = true;
+        self.reveal = Reveal::Minimal;
         self.last_input = Instant::now();
         cx.notify();
     }
@@ -533,7 +549,19 @@ impl EditorView {
         let (anchor, head) = (self.state.buffer.clamp(range.start), self.state.buffer.clamp(range.end));
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
         self.code_actions_on_cursor_or_edit(cx);
-        self.reveal = true;
+        self.reveal = Reveal::Minimal;
+        self.last_input = Instant::now();
+        cx.notify();
+    }
+
+    /// Selects `range` (anchor = start, head = end) and scrolls vertically to centre it
+    /// (always when `always_center` is true, or only when outside the viewport otherwise).
+    pub fn select_range_centered(&mut self, range: Range, always_center: bool, cx: &mut Context<Self>) {
+        let (anchor, head) = (self.state.buffer.clamp(range.start), self.state.buffer.clamp(range.end));
+        let clamped = Range { start: anchor, end: head };
+        self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
+        self.code_actions_on_cursor_or_edit(cx);
+        self.reveal = if always_center { Reveal::Center(clamped) } else { Reveal::CenterIfOutside(clamped) };
         self.last_input = Instant::now();
         cx.notify();
     }
@@ -542,7 +570,7 @@ impl EditorView {
         let pos = self.state.buffer.clamp(pos);
         self.state.exec(Command::SetCursors(vec![Selection::caret(pos)]));
         self.code_actions_on_cursor_or_edit(cx);
-        self.reveal = true;
+        self.reveal = Reveal::Minimal;
         self.last_input = Instant::now();
         cx.notify();
     }

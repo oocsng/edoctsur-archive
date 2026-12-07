@@ -379,7 +379,8 @@ impl TextInput {
                     let _ = ph.paint(point(inner.origin.x, text_y), line_h, TextAlign::Left, None, window, cx);
                 }
             } else {
-                if !sel.is_empty() {
+                // Like a browser <input>, the selection shows only while focused.
+                if focused && !sel.is_empty() {
                     let from = x_at(sel.start().column);
                     let to = x_at(sel.end().column);
                     window.paint_quad(fill(Bounds::new(point(text_x + px(from), text_y), size(px(to - from), line_h)), sel_bg));

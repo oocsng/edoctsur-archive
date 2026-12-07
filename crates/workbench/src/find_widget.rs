@@ -159,7 +159,15 @@ impl EditorView {
     }
 
     pub fn find_open(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let seed = self.seed_from_selection(cx);
+        let find_input_focused = self.find.as_ref().is_some_and(|w| w.find_input.focus_handle(cx).is_focused(window));
+        let seed_mode = cx.try_global::<FindSettings>().map_or(SeedSearchStringFromSelection::Always, |s| s.seed_from_selection);
+        let primary = self.state.primary();
+        let seed_from_sel = !primary.is_empty()
+            && primary.start().line == primary.end().line
+            && seed_mode != SeedSearchStringFromSelection::Never
+            && !find_input_focused;
+        let focus_replace = replace && (find_input_focused || seed_from_sel);
+        let seed = if find_input_focused { None } else { self.seed_from_selection(cx) };
         let focus_handle = if let Some(w) = self.find.as_mut() {
             if replace {
                 w.replace_visible = true;
@@ -167,10 +175,15 @@ impl EditorView {
             if let Some(s) = seed {
                 w.state.query.pattern = s.clone();
                 w.find_input.update(cx, |i, cx| i.set_text(&s, cx));
-            } else {
+            } else if !focus_replace {
                 w.find_input.update(cx, |i, cx| i.select_all(cx));
             }
-            w.find_input.focus_handle(cx)
+            if focus_replace {
+                w.replace_input.update(cx, |i, cx| i.select_all(cx));
+                w.replace_input.focus_handle(cx)
+            } else {
+                w.find_input.focus_handle(cx)
+            }
         } else {
             let mut query = self.last_find_query.clone();
             if let Some(s) = seed {
@@ -190,7 +203,7 @@ impl EditorView {
                 }
                 this.find_update(true, cx);
             });
-            let focus_handle = find_input.focus_handle(cx);
+            let focus_handle = if focus_replace { replace_input.focus_handle(cx) } else { find_input.focus_handle(cx) };
             self.find = Some(FindWidget {
                 state: FindState { query, matches: Vec::new(), current: None, in_selection: None, error: None },
                 replace_visible: replace,
@@ -201,7 +214,11 @@ impl EditorView {
             focus_handle
         };
         window.focus(&focus_handle, cx);
-        self.find_update(true, cx);
+        if find_input_focused {
+            cx.notify();
+        } else {
+            self.find_update(true, cx);
+        }
     }
 
     pub(crate) fn find_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -251,7 +268,7 @@ impl EditorView {
             }
         };
         if select_current && let Some(r) = target_range {
-            self.select_range(r, cx);
+            self.select_range_centered(r, false, cx);
         } else {
             cx.notify();
         }
@@ -280,7 +297,7 @@ impl EditorView {
             }
         };
         if let Some(r) = target {
-            self.select_range(r, cx);
+            self.select_range_centered(r, false, cx);
         } else {
             cx.notify();
         }
@@ -309,7 +326,7 @@ impl EditorView {
             }
         };
         if let Some(r) = target {
-            self.select_range(r, cx);
+            self.select_range_centered(r, false, cx);
         } else {
             cx.notify();
         }
@@ -381,7 +398,7 @@ impl EditorView {
             None
         };
         if let Some(r) = next_range {
-            self.select_range(r, cx);
+            self.select_range_centered(r, false, cx);
         } else {
             cx.notify();
         }
@@ -533,9 +550,13 @@ impl EditorView {
         };
 
         let find_box = div()
-            .flex_1()
+            .id("find-input-box")
+            .debug_selector(|| "find-input-box".into())
+            .mt(px(PART_MARGIN_TOP * scale))
+            .w_full()
             .relative()
             .h(px(INPUT_HEIGHT * scale))
+            .text_size(px(FONT_SIZE * scale))
             .child(w.find_input.clone())
             .child(
                 div()
@@ -551,13 +572,23 @@ impl EditorView {
                     .child(toggle_icon("find-regex", "regex", w.state.query.is_regex, "Use Regular Expression (Alt+R)", Self::find_toggle_regex)),
             );
 
-        let find_row = div()
+        let replace_box = w.replace_visible.then(|| {
+            div()
+                .id("replace-input-box")
+                .debug_selector(|| "replace-input-box".into())
+                .mt(px(REPLACE_MARGIN_TOP * scale))
+                .w_full()
+                .h(px(INPUT_HEIGHT * scale))
+                .text_size(px(FONT_SIZE * scale))
+                .child(w.replace_input.clone())
+        });
+
+        let find_actions = div()
             .mt(px(PART_MARGIN_TOP * scale))
             .h(px(INPUT_HEIGHT * scale))
             .flex()
             .items_center()
             .text_size(px(FONT_SIZE * scale))
-            .child(find_box)
             .child(
                 div()
                     .min_w(px(MATCH_COUNT_MIN_WIDTH * scale))
@@ -591,14 +622,13 @@ impl EditorView {
                 })),
             );
 
-        let replace_row = w.replace_visible.then(|| {
+        let replace_actions = w.replace_visible.then(|| {
             div()
                 .mt(px(REPLACE_MARGIN_TOP * scale))
                 .h(px(INPUT_HEIGHT * scale))
                 .flex()
                 .items_center()
                 .text_size(px(FONT_SIZE * scale))
-                .child(div().flex_1().h(px(INPUT_HEIGHT * scale)).child(w.replace_input.clone()))
                 .child(
                     action_btn("find-replace-one", "replace", has_matches, false, "Replace").on_click(cx.listener(|v, _, _, cx| {
                         v.find_replace_one(cx);
@@ -677,7 +707,8 @@ impl EditorView {
                         .flex()
                         .items_start()
                         .child(toggle_replace)
-                        .child(div().flex_1().flex().flex_col().child(find_row).children(replace_row)),
+                        .child(div().flex_1().min_w_0().flex().flex_col().child(find_box).children(replace_box))
+                        .child(div().flex_none().flex().flex_col().child(find_actions).children(replace_actions)),
                 )
                 .children(error_row)
                 .into_any_element(),
@@ -808,8 +839,8 @@ mod tests {
         let (view, vcx) = boot(cx, "foo one foo two foo\n");
         view.update(vcx, |v, cx| v.select_range(range(0, 0, 0, 3), cx));
         vcx.simulate_keystrokes("ctrl-h");
-        // Type "x" into replace input (Tab switches from find input to replace input)
-        vcx.simulate_keystrokes("tab x");
+        // With a single-line selection, Ctrl+H seeds find and focuses the replace input directly.
+        vcx.simulate_keystrokes("x");
         // Replace one (Ctrl+Shift+1) replaces first "foo" and moves to next
         vcx.simulate_keystrokes("ctrl-shift-1");
         assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "x one foo two foo\n");
@@ -844,5 +875,93 @@ mod tests {
         });
         assert_eq!(in_sel, Some(vec![range(1, 0, 1, 11)]));
         assert_eq!(matches, vec![range(1, 0, 1, 3), range(1, 8, 1, 11)]);
+    }
+
+    #[gpui::test]
+    fn find_selects_and_centers_match_outside_viewport(cx: &mut TestAppContext) {
+        let mut lines: Vec<String> = (0..120).map(|i| format!("line {i:03} plain text")).collect();
+        lines[80] = "fn target() {}".into();
+        lines[82] = "fn second() {}".into();
+        let text = format!("{}\n", lines.join("\n"));
+        let (view, vcx) = boot(cx, &text);
+
+        vcx.simulate_keystrokes("ctrl-f");
+        vcx.simulate_keystrokes("ctrl-a f n");
+        vcx.run_until_parked();
+
+        let (sel, scroll_y, line_h, viewport_h) = view.read_with(vcx, |v, _| {
+            (v.state.primary(), v.scroll_y(), v.font_line_height(), f32::from(v.editor_bounds().size.height))
+        });
+        assert_eq!(sel, Selection { anchor: pos(80, 0), head: pos(80, 2) });
+        let match_y = 80.0 * line_h - scroll_y;
+        assert!(
+            match_y >= viewport_h / 3.0 && match_y <= 2.0 * viewport_h / 3.0,
+            "expected match line in middle third of viewport ({}..{}), got {match_y}",
+            viewport_h / 3.0,
+            2.0 * viewport_h / 3.0,
+        );
+
+        // Next match is already visible: selection moves, scroll does not change.
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let (sel2, scroll_y2) = view.read_with(vcx, |v, _| (v.state.primary(), v.scroll_y()));
+        assert_eq!(sel2, Selection { anchor: pos(82, 0), head: pos(82, 2) });
+        assert_eq!(scroll_y2, scroll_y, "already-visible match must not scroll");
+    }
+
+    #[gpui::test]
+    fn ctrl_h_focus_rules(cx: &mut TestAppContext) {
+        let (view, vcx) = boot(cx, "foo bar baz\n");
+
+        // (a) Ctrl+F, type, Ctrl+H -> replace input focused, find text preserved.
+        vcx.simulate_keystrokes("ctrl-f");
+        vcx.simulate_keystrokes("ctrl-a b a z");
+        vcx.simulate_keystrokes("ctrl-h");
+        vcx.run_until_parked();
+        let (pattern, replace_focused) = view.update_in(vcx, |v, window, cx| {
+            let w = v.find.as_ref().unwrap();
+            (w.state.query.pattern.clone(), w.replace_input.focus_handle(cx).is_focused(window))
+        });
+        assert_eq!(pattern, "baz");
+        assert!(replace_focused, "Ctrl+H from focused find input must focus replace input");
+
+        // (b) Editor focused, single-line word selected, Ctrl+H -> find seeded and replace input focused.
+        vcx.simulate_keystrokes("escape");
+        view.update(vcx, |v, cx| v.select_range(range(0, 4, 0, 7), cx));
+        vcx.simulate_keystrokes("ctrl-h");
+        vcx.run_until_parked();
+        let (pattern, replace_focused) = view.update_in(vcx, |v, window, cx| {
+            let w = v.find.as_ref().unwrap();
+            (w.state.query.pattern.clone(), w.replace_input.focus_handle(cx).is_focused(window))
+        });
+        assert_eq!(pattern, "bar");
+        assert!(replace_focused, "Ctrl+H with single-line selection must focus replace input");
+
+        // (c) Editor focused, empty selection, Ctrl+H -> find input focused.
+        vcx.simulate_keystrokes("escape");
+        view.update(vcx, |v, cx| v.reveal_position(pos(0, 0), cx));
+        vcx.simulate_keystrokes("ctrl-h");
+        vcx.run_until_parked();
+        let (replace_visible, find_focused) = view.update_in(vcx, |v, window, cx| {
+            let w = v.find.as_ref().unwrap();
+            (w.replace_visible, w.find_input.focus_handle(cx).is_focused(window))
+        });
+        assert!(replace_visible);
+        assert!(find_focused, "Ctrl+H with empty selection must focus find input");
+    }
+
+    #[gpui::test]
+    fn replace_input_matches_find_input_width(cx: &mut TestAppContext) {
+        let (_view, vcx) = boot(cx, "foo bar\n");
+        vcx.simulate_keystrokes("ctrl-h");
+        vcx.run_until_parked();
+        let find_b = vcx.debug_bounds("find-input-box").expect("find input box laid out");
+        let rep_b = vcx.debug_bounds("replace-input-box").expect("replace input box laid out");
+        assert!(
+            (f32::from(find_b.size.width) - f32::from(rep_b.size.width)).abs() < 1.0,
+            "replace input width ({:?}) must match find input width ({:?})",
+            rep_b.size.width,
+            find_b.size.width,
+        );
     }
 }

@@ -14,8 +14,8 @@ use edoctsur_search::{FileMatch, Matcher, ReplacePattern, SearchStats, TextQuery
 use edoctsur_text::{Buffer, Edit, Position, Range, save_atomic};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, PromptButton,
-    PromptLevel, Render, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, UniformListScrollHandle, Window, div,
-    prelude::*, px, uniform_list,
+    PromptLevel, Render, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, StyledText, Subscription, Task, TextRun,
+    UniformListScrollHandle, Window, div, font, prelude::*, px, uniform_list,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1047,6 +1047,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .w_full()
+                    .min_w_0()
                     .pl(px(4.0 * s))
                     .child(
                         div()
@@ -1056,8 +1057,16 @@ impl Workbench {
                             .flex_none()
                             .child(icon(if *expanded { "chevron-down" } else { "chevron-right" }, ICON_SIZE * s, row_fg)),
                     )
-                    .children(file_icon)
-                    .child(div().when(has_icon, |d| d.pl(px(6.0 * s))).flex_none().child(name))
+                    .when_some(file_icon, |d, el| d.child(div().flex_none().child(el)))
+                    .child(
+                        div()
+                            .when(has_icon, |d| d.pl(px(6.0 * s)))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(name),
+                    )
                     .when(!dir.is_empty(), |d| {
                         d.child(
                             div()
@@ -1074,6 +1083,7 @@ impl Workbench {
                         div()
                             .flex_none()
                             .ml_auto()
+                            .pl(px(6.0 * s))
                             .mr(px(8.0 * s))
                             .flex()
                             .items_center()
@@ -1099,6 +1109,7 @@ impl Workbench {
                             })
                             .child(
                                 div()
+                                    .debug_selector(move || format!("search-badge:{i}"))
                                     .px(px(6.0 * s))
                                     .rounded_full()
                                     .bg(badge_bg)
@@ -1114,22 +1125,42 @@ impl Workbench {
                 let rel = path.clone();
                 let line = range.start.line;
                 let cols = range.start.column..range.end.column;
+                let mut full = String::with_capacity(before.len() + inside.len() + after.len());
+                let mut runs = Vec::new();
+                let base_font = font("Segoe UI");
+                let make_run = |len: usize, bg| TextRun {
+                    len,
+                    font: base_font.clone(),
+                    color: row_fg,
+                    background_color: bg,
+                    underline: None,
+                    strikethrough: None,
+                };
+                if !before.is_empty() {
+                    full.push_str(before);
+                    runs.push(make_run(before.len(), None));
+                }
+                if !inside.is_empty() {
+                    full.push_str(inside);
+                    runs.push(make_run(inside.len(), Some(match_bg)));
+                }
+                if !after.is_empty() {
+                    full.push_str(after);
+                    runs.push(make_run(after.len(), None));
+                }
                 let text_row = div()
-                    .flex()
-                    .items_center()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .when(!before.is_empty(), |d| d.child(before.clone()))
-                    .when(!inside.is_empty(), |d| {
-                        d.child(div().bg(match_bg).rounded(px(2.0 * s)).child(inside.clone()))
-                    })
-                    .when(!after.is_empty(), |d| d.child(after.clone()));
+                    .text_ellipsis()
+                    .mr(px(8.0 * s))
+                    .child(StyledText::new(full).with_runs(runs));
                 div()
                     .flex()
                     .items_center()
                     .w_full()
+                    .min_w_0()
                     .pl(px(MATCH_INDENT * s))
                     .child(text_row)
                     .when(show_replace, |d| {
@@ -1609,6 +1640,30 @@ mod tests {
                 inside: "foo".into(),
                 after: String::new(),
             }
+        );
+    }
+
+    #[gpui::test]
+    fn long_filename_keeps_badge_inside_row(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("extensions").join("markdown-basics").join("syntaxes");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("markdown-latex-combined.tmLanguage.json"), "needle\n").unwrap();
+        let (wb, vcx) = boot(cx, dir.path());
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.focus_search(false, window, cx);
+            wb.search.query.pattern = "needle".into();
+            wb.search.start(cx);
+        });
+        vcx.run_until_parked();
+
+        let row = vcx.debug_bounds("search-row:0").expect("file row should be laid out");
+        let badge = vcx.debug_bounds("search-badge:0").expect("count badge should be laid out");
+        assert!(badge.size.width > px(0.0), "badge must have positive width");
+        assert!(
+            badge.left() >= row.left() && badge.right() <= row.right(),
+            "badge ({badge:?}) must stay inside file row ({row:?})",
         );
     }
 }

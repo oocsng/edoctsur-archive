@@ -16,7 +16,7 @@ Run in the release build on this repo, with an empty profile. Keys were sent by 
 - **Quick Open:** Ctrl+P "edview" lists the files in `crates/workbench/src/editor_view` with the folder as description and "file results". Enter opens `mod.rs`.
 - **Go to Line:** Ctrl+G ":40" moves the cursor to line 40.
 - **Find and replace:** Ctrl+F "fn" shows "2 of 47" and highlights the matches. Ctrl+H shows the replace row. Escape closes the widget.
-- **Search across files:** Ctrl+Shift+F "KEYMAP" reports "111 results in 21 files". Nothing comes from `target/` or `.cache/`. Each match has its own row, and long lines are cut before the match as in VS Code.
+- **Search across files:** Ctrl+Shift+F "KEYMAP" reports "111 results in 21 files" (113 in 22 at the side-by-side below, after later commits added matches). Nothing comes from `target/` or `.cache/`. Each match has its own row, and long lines are cut before the match as in VS Code.
 - **`keybindings.json`:** the file was written while edoctsur was running. Within about two seconds, the removed Ctrl+J did nothing and Ctrl+B toggled the panel.
 
 ## Fixed during review
@@ -24,6 +24,36 @@ Run in the release build on this repo, with an empty profile. Keys were sent by 
 - Palette entries for editor commands did nothing. They now go through `EditorView::run_command`.
 - An include glob could bring back gitignored files. Include globs no longer override `.gitignore`.
 - Search results showed one row per line, starting at the beginning of the line. They now show one row per match, cut like Code-OSS's `MatchImpl.preview` does.
+
+## Side by side with VS Code
+
+Done on 2026-12-07: edoctsur and a clean VS Code profile (Dark 2026), both open on this repo at 1200x800, received the same keys, and the screenshots were compared.
+
+Matched VS Code already:
+- Quick Open "app.rs": same order, same highlights.
+- Palette "tog pan": same highlights and key chips.
+- Find "fn": "1 of 38".
+- Search "KEYMAP": "113 results in 22 files", same file order and same previews.
+
+Fixed after the comparison:
+- The quick input sat below the title bar. It now opens 6 px from the window top, over the command center.
+- Find selects the current match and centres it when it is off screen. It used to put a caret and scroll the least it could.
+- Go to Line always centres the target line.
+- Go to Line shows its prompt as the highlighted list row, not as grey text.
+- Ctrl+H focuses the Replace box when the find box has focus, or when it seeds the search from a one-line selection.
+- The Replace box is as wide as the find box, with its buttons right after it.
+- A long file name in the Search view no longer pushes the count badge out of the row. Names and previews end in "…".
+- A text box shows its selection only while focused.
+
+Differences left:
+- Search view file rows: VS Code shows the name first and cuts the folder before the name. edoctsur shrinks both.
+- The status bar has no "(N selected)".
+- No preserve-case toggle in Replace.
+- No row action buttons: the palette gear, and Open to the Side in Quick Open.
+- No "Open in editor" link in the Search view.
+- No breadcrumbs, sticky scroll or minimap.
+- No "Toggle Maximized Panel" command.
+- The Explorer does not dim gitignored folders.
 
 ## Known limits
 
@@ -36,5 +66,4 @@ Run in the release build on this repo, with an empty profile. Keys were sent by 
 
 ## Pending owner
 
-- A side-by-side look against VS Code for the quick input, the find widget and the Search view.
 - Telex typing in the find box and the Search box.

@@ -6,7 +6,7 @@ use crate::editor_view::EditorView;
 use crate::file_icons;
 use crate::icons::icon;
 use crate::keymap::{KEYMAP, key_label};
-use crate::layout::{LIST_ROW_HEIGHT, TITLE_BAR_HEIGHT};
+use crate::layout::LIST_ROW_HEIGHT;
 use crate::scale::ui_scale;
 use crate::settings::SearchSettings;
 use crate::text_input::{TextInput, TextInputEvent};
@@ -31,6 +31,7 @@ use std::sync::{
 };
 
 // source: .cache/code-oss/src/vs/platform/quickinput/browser/quickInputController.ts & media/quickInput.css
+const QUICK_INPUT_TOP: f32 = 6.0;
 const MAX_WIDTH: f32 = 600.0;
 const WIDTH_RATIO: f32 = 0.62;
 const LIST_HEIGHT_RATIO: f32 = 0.4;
@@ -52,6 +53,7 @@ pub enum QuickAction {
     Run(&'static str),
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
+    None,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -306,22 +308,34 @@ impl QuickProvider for FilesProvider<'_> {
 
 struct GotoLineProvider {
     active_view: Option<Entity<EditorView>>,
-    prompt: Option<String>,
+}
+
+impl GotoLineProvider {
+    fn row(label: String, action: QuickAction) -> Vec<QuickItem> {
+        vec![QuickItem {
+            label,
+            label_hits: Vec::new(),
+            description: None,
+            description_hits: Vec::new(),
+            keybinding: None,
+            icon: None,
+            action,
+            separator: None,
+        }]
+    }
 }
 
 impl QuickProvider for GotoLineProvider {
     fn items(&mut self, filter: &str, cx: &mut App) -> Vec<QuickItem> {
         let Some(view) = &self.active_view else {
-            self.prompt = Some("Open a text editor first to go to a line or an offset.".to_string());
-            return Vec::new();
+            return Self::row("Open a text editor first to go to a line or an offset.".to_string(), QuickAction::None);
         };
         let (line_count, tab_size) = {
             let v = view.read(cx);
             (v.state.buffer.line_count().max(1), v.state.options.tab_size)
         };
         let Some((raw_line, raw_col, has_sep)) = parse_goto_spec(filter) else {
-            self.prompt = Some(format!("Type a line number to go to (from 1 to {line_count})."));
-            return Vec::new();
+            return Self::row(format!("Type a line number to go to (from 1 to {line_count})."), QuickAction::None);
         };
 
         let line_count_i = line_count as i64;
@@ -358,17 +372,7 @@ impl QuickProvider for GotoLineProvider {
             ),
         };
 
-        self.prompt = None;
-        vec![QuickItem {
-            label,
-            label_hits: Vec::new(),
-            description: None,
-            description_hits: Vec::new(),
-            keybinding: None,
-            icon: None,
-            action,
-            separator: None,
-        }]
+        Self::row(label, action)
     }
 }
 
@@ -602,9 +606,8 @@ impl Workbench {
                 (items, msg)
             }
             QuickMode::GotoLine => {
-                let mut provider = GotoLineProvider { active_view: self.area.active_view().cloned(), prompt: None };
-                let items = provider.items(filter, cx);
-                (items, provider.prompt)
+                let mut provider = GotoLineProvider { active_view: self.area.active_view().cloned() };
+                (provider.items(filter, cx), None)
             }
         };
         if let Some(q) = &mut self.quick {
@@ -630,6 +633,9 @@ impl Workbench {
         let Some(action) = self.quick.as_ref().and_then(|q| q.items.get(index)).map(|i| i.action.clone()) else {
             return;
         };
+        if matches!(action, QuickAction::None) {
+            return;
+        }
         let Some(q) = self.quick.take() else { return };
         q.files_cancel.store(true, Ordering::Relaxed);
         if let Some(prev) = q.prev_focus {
@@ -655,9 +661,10 @@ impl Workbench {
             QuickAction::GotoLine(line, col) => {
                 if let Some(view) = self.area.active_view().cloned() {
                     let pos = Position { line: line.saturating_sub(1), column: col.unwrap_or(1).saturating_sub(1) };
-                    view.update(cx, |v, cx| v.select_range(Range { start: pos, end: pos }, cx));
+                    view.update(cx, |v, cx| v.select_range_centered(Range { start: pos, end: pos }, true, cx));
                 }
             }
+            QuickAction::None => {}
         }
         cx.notify();
     }
@@ -727,7 +734,7 @@ impl Workbench {
 
         let width = (win_w * WIDTH_RATIO).min(MAX_WIDTH * s);
         let left = ((win_w - width) / 2.0).max(0.0);
-        let top = TITLE_BAR_HEIGHT * s;
+        let top = QUICK_INPUT_TOP * s;
 
         let bg = color(cx, "quickInput.background");
         let fg = color(cx, "quickInput.foreground");
@@ -1144,5 +1151,68 @@ mod tests {
         vcx.run_until_parked();
         let head = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).state.primary().head);
         assert_eq!(head.line, 9);
+    }
+
+    #[gpui::test]
+    fn quick_input_top_is_6px_and_goto_line_prompt_is_list_item(cx: &mut TestAppContext) {
+        let (wb, vcx) = boot(cx);
+
+        // No active editor: ":" shows a single active list row; Enter does nothing; top is 6px.
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick(":", window, cx));
+        vcx.run_until_parked();
+        let bounds = vcx.debug_bounds("quick-input").expect("quick-input laid out");
+        assert_eq!(f32::from(bounds.origin.y), 6.0, "quick input top must be 6 logical px");
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.quick_items().iter().map(|i| i.label.clone()).collect::<Vec<_>>()),
+            vec!["Open a text editor first to go to a line or an offset.".to_string()],
+        );
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.quick_focus()), Some(0));
+        assert!(vcx.debug_bounds("quick-row:0").is_some(), "prompt must render as a list row");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.quick_focus().is_some()), "Enter on prompt row must do nothing");
+
+        // With an active 100-line editor: ":" shows prompt as active list row, and accepting a line always centres it.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.txt");
+        let content: String = (1..=100).map(|i| format!("line {i:03}\n")).collect();
+        std::fs::write(&path, &content).unwrap();
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.open_path(path.clone(), false, window, cx);
+            wb.open_quick(":", window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.quick_items().iter().map(|i| i.label.clone()).collect::<Vec<_>>()),
+            vec!["Type a line number to go to (from 1 to 101).".to_string()],
+        );
+        assert!(vcx.debug_bounds("quick-row:0").is_some());
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.quick_focus().is_some()), "Enter with no line number must do nothing");
+
+        vcx.simulate_keystrokes("5 0");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let (scroll_50, line_h, viewport_h) = wb.read_with(vcx, |wb, cx| {
+            let v = wb.area.active_view().unwrap().read(cx);
+            (v.scroll_y(), v.font_line_height(), f32::from(v.editor_bounds().size.height))
+        });
+        let y_50 = 49.0 * line_h - scroll_50;
+        assert!(
+            y_50 >= viewport_h / 3.0 && y_50 <= 2.0 * viewport_h / 3.0,
+            "Go to Line must centre target line, got y={y_50} in viewport_h={viewport_h}",
+        );
+
+        // Even a nearby visible line (54) is re-centred by Go to Line.
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick(":", window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("5 4");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let scroll_54 = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).scroll_y());
+        assert!(scroll_54 > scroll_50, "Go to Line must always re-centre even for visible lines");
     }
 }

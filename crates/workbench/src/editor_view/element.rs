@@ -2,7 +2,7 @@
 use super::gutter::{gutter_width, line_numbers_width};
 use super::syntax::{Run, line_runs};
 use super::text::Display;
-use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, scrollbar_slider_radius, scrollbar_width};
+use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, Reveal, scrollbar_slider_radius, scrollbar_width};
 use crate::code_actions::BulbKind;
 use crate::colors::{ThemeGlobal, color, color_or, hsla, rgba_or};
 use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
@@ -237,12 +237,28 @@ impl EditorView {
 
         // Scrolling: vertical first (decides which lines exist), then horizontal from the shaped lines.
         let head = self.state.primary().head;
-        if self.reveal {
-            let top = head.line as f32 * line_h;
-            if top < self.scroll_y {
-                self.scroll_y = top;
-            } else if top + line_h > self.scroll_y + h {
-                self.scroll_y = top + line_h - h;
+        match self.reveal {
+            Reveal::None => {}
+            Reveal::Minimal => {
+                let top = head.line as f32 * line_h;
+                if top < self.scroll_y {
+                    self.scroll_y = top;
+                } else if top + line_h > self.scroll_y + h {
+                    self.scroll_y = top + line_h - h;
+                }
+            }
+            Reveal::CenterIfOutside(range) => {
+                let top = range.start.line as f32 * line_h;
+                let bottom = (range.end.line + 1) as f32 * line_h;
+                let fully_visible = top >= self.scroll_y && bottom <= self.scroll_y + h;
+                if !fully_visible {
+                    self.scroll_y = (top + bottom - h) * 0.5;
+                }
+            }
+            Reveal::Center(range) => {
+                let top = range.start.line as f32 * line_h;
+                let bottom = (range.end.line + 1) as f32 * line_h;
+                self.scroll_y = (top + bottom - h) * 0.5;
             }
         }
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
@@ -293,7 +309,7 @@ impl EditorView {
             .collect();
         let guides = indent_guides(&self.state.buffer, tab, config.as_deref().is_some_and(|c| c.off_side), first..end, head.line);
         let widest = lines.iter().map(|l| f32::from(l.shaped.width)).fold(0.0, f32::max);
-        if self.reveal {
+        if self.reveal != Reveal::None {
             if let Some(l) = lines.iter().find(|l| l.line == head.line) {
                 let x = l.x_at(head.column);
                 if x < self.scroll_x {
@@ -302,7 +318,7 @@ impl EditorView {
                     self.scroll_x = x + 2.0 * scale - view_w + 30.0 * scale;
                 }
             }
-            self.reveal = false;
+            self.reveal = Reveal::None;
         }
         self.scroll_x = self.scroll_x.clamp(0.0, (widest + 32.0 * scale - view_w).max(0.0));
 
