@@ -71,6 +71,17 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-f12", "editor.action.goToImplementation"),
     ("shift-f12", "editor.action.goToReferences"),
     ("alt-shift-f12", "references-view.findReferences"),
+    ("ctrl-f", "actions.find"),
+    ("ctrl-h", "editor.action.startFindReplaceAction"),
+    ("f3", "editor.action.nextMatchFindAction"),
+    ("shift-f3", "editor.action.previousMatchFindAction"),
+    ("alt-c", "toggleFindCaseSensitive"),
+    ("alt-w", "toggleFindWholeWord"),
+    ("alt-r", "toggleFindRegex"),
+    ("alt-l", "toggleFindInSelection"),
+    ("ctrl-shift-1", "editor.action.replaceOne"),
+    ("ctrl-alt-enter", "editor.action.replaceAll"),
+    ("alt-enter", "editor.action.selectAllMatches"),
 ];
 
 /// The editor command behind a command id; `page` is the number of lines a page key moves. Paste is not here: it needs the clipboard.
@@ -157,7 +168,8 @@ mod tests {
                 || *id == "editor.action.triggerParameterHints"
                 || *id == "editor.action.quickFix"
                 || *id == "editor.action.rename"
-                || crate::references::GotoKind::from_command(id).is_some();
+                || crate::references::GotoKind::from_command(id).is_some()
+                || crate::find_widget::is_find_command(id);
             assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");
         }
         assert_eq!(editor_command("cursorDownSelect", 10), Some(Command::CursorDown { select: true }));

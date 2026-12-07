@@ -192,6 +192,58 @@ pub fn semantic_highlighting_settings_from_json(json: &Value) -> SemanticHighlig
     SemanticHighlightingSettings { enabled }
 }
 
+/// `editor.find.seedSearchStringFromSelection` (default: `"always"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SeedSearchStringFromSelection {
+    #[default]
+    Always,
+    Selection,
+    Never,
+}
+
+/// `USUAL_WORD_SEPARATORS` from Code-OSS `wordHelper.ts` (31 chars).
+pub const DEFAULT_WORD_SEPARATORS: &str = "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?";
+
+/// Find and word-separator keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FindSettings {
+    pub seed_from_selection: SeedSearchStringFromSelection,
+    pub loop_search: bool,
+    pub word_separators: String,
+}
+
+impl gpui::Global for FindSettings {}
+
+impl Default for FindSettings {
+    fn default() -> Self {
+        Self {
+            seed_from_selection: SeedSearchStringFromSelection::Always,
+            loop_search: true,
+            word_separators: DEFAULT_WORD_SEPARATORS.to_string(),
+        }
+    }
+}
+
+/// Reads find keys and `editor.wordSeparators` from an already-parsed settings JSON value.
+pub fn find_settings_from_json(json: &Value) -> FindSettings {
+    let mut s = FindSettings::default();
+    if let Some(v) = json.get("editor.find.seedSearchStringFromSelection").and_then(Value::as_str) {
+        match v {
+            "always" => s.seed_from_selection = SeedSearchStringFromSelection::Always,
+            "selection" => s.seed_from_selection = SeedSearchStringFromSelection::Selection,
+            "never" => s.seed_from_selection = SeedSearchStringFromSelection::Never,
+            _ => {}
+        }
+    }
+    if let Some(b) = json.get("editor.find.loop").and_then(Value::as_bool) {
+        s.loop_search = b;
+    }
+    if let Some(sep) = json.get("editor.wordSeparators").and_then(Value::as_str) {
+        s.word_separators = sep.to_string();
+    }
+    s
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
@@ -541,6 +593,43 @@ mod tests {
         );
         assert_eq!(
             semantic_highlighting_settings_from_json(&serde_json::json!({"editor.semanticHighlighting.enabled": 42})),
+            def
+        );
+    }
+
+    #[test]
+    fn find_settings_default_and_parse() {
+        let def = FindSettings::default();
+        assert_eq!(def.word_separators.chars().count(), 31);
+        assert!(def.word_separators.starts_with('`'));
+        assert_eq!(find_settings_from_json(&serde_json::json!({})), def);
+
+        let custom = find_settings_from_json(&serde_json::json!({
+            "editor.find.seedSearchStringFromSelection": "never",
+            "editor.find.loop": false,
+            "editor.wordSeparators": ".,",
+        }));
+        assert_eq!(
+            custom,
+            FindSettings {
+                seed_from_selection: SeedSearchStringFromSelection::Never,
+                loop_search: false,
+                word_separators: ".,".into(),
+            }
+        );
+        assert_eq!(
+            find_settings_from_json(&serde_json::json!({
+                "editor.find.seedSearchStringFromSelection": "selection",
+            }))
+            .seed_from_selection,
+            SeedSearchStringFromSelection::Selection
+        );
+        assert_eq!(
+            find_settings_from_json(&serde_json::json!({
+                "editor.find.seedSearchStringFromSelection": 123,
+                "editor.find.loop": "yes",
+                "editor.wordSeparators": false,
+            })),
             def
         );
     }

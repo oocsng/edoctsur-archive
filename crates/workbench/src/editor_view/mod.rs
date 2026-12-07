@@ -116,6 +116,8 @@ pub struct EditorView {
     pub(crate) suggest: SuggestState,
     pub(crate) hints: HintsState,
     pub(crate) rename: Option<crate::rename::Rename>,
+    pub(crate) find: Option<crate::find_widget::FindWidget>,
+    pub(crate) last_find_query: edoctsur_search::TextQuery,
     pub(crate) code_actions: CodeActionsState,
     pub(crate) semantic: syntax::SemanticState,
     link: Option<Link>,
@@ -212,6 +214,8 @@ impl EditorView {
             suggest: SuggestState::default(),
             hints: HintsState::default(),
             rename: None,
+            find: None,
+            last_find_query: edoctsur_search::TextQuery::default(),
             code_actions: CodeActionsState::default(),
             semantic: syntax::SemanticState::default(),
             link: None,
@@ -355,6 +359,7 @@ impl EditorView {
                 });
             }
             self.semantic_on_edit(cx);
+            self.find_update(false, cx);
         }
         self.hover.hide(cx);
         self.suggest_sync(cx);
@@ -376,7 +381,7 @@ impl EditorView {
         self.run(Command::Paste { text: text.replace("\r\n", "\n"), per_cursor, whole_line }, cx);
     }
 
-    pub(crate) fn run_command(&mut self, id: &str, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);
         } else if id == "editor.action.formatDocument" {
@@ -389,10 +394,38 @@ impl EditorView {
             self.rename_start(cx);
         } else if id == "editor.action.triggerParameterHints" {
             self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
+        } else if id == "actions.find" {
+            self.find_open(false, window, cx);
+        } else if id == "editor.action.startFindReplaceAction" {
+            self.find_open(true, window, cx);
+        } else if id == "editor.action.nextMatchFindAction" {
+            self.find_next(window, cx);
+        } else if id == "editor.action.previousMatchFindAction" {
+            self.find_prev(window, cx);
+        } else if id == "toggleFindCaseSensitive" {
+            return self.find_toggle_case(cx);
+        } else if id == "toggleFindWholeWord" {
+            return self.find_toggle_whole_word(cx);
+        } else if id == "toggleFindRegex" {
+            return self.find_toggle_regex(cx);
+        } else if id == "toggleFindInSelection" {
+            return self.find_toggle_in_selection(cx);
+        } else if id == "editor.action.replaceOne" {
+            return self.find_replace_one(cx);
+        } else if id == "editor.action.replaceAll" {
+            return self.find_replace_all(cx);
+        } else if id == "editor.action.selectAllMatches" {
+            return self.find_select_all_matches(window, cx);
+        } else if id == "closeFindWidget" {
+            return self.find_close(window, cx);
         } else if let Some(kind) = GotoKind::from_command(id) {
             let at = self.state.primary().head;
             self.go_to(kind, at, cx);
         } else if id == "removeSecondaryCursors" && self.state.selections().len() == 1 {
+            if self.find.is_some() {
+                self.find_close(window, cx);
+                return true;
+            }
             return false; // nothing to remove: Escape belongs to whoever else wants it
         } else if let Some(cmd) = editor_command(id, self.page()) {
             self.run(cmd, cx);
@@ -528,6 +561,7 @@ impl Render for EditorView {
         let rename = self.rename.as_ref().and_then(|r| r.render(self.point_at(window, r.at), &self.font, &measure, cx));
         let code_actions_at = self.code_actions.is_menu_open().then(|| self.point_at(window, self.state.primary().head));
         let code_actions = self.code_actions.render(code_actions_at, self.bounds, &self.font, me.clone(), cx);
+        let find = self.render_find_widget(cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -546,6 +580,7 @@ impl Render for EditorView {
             .children(hints)
             .children(rename)
             .children(code_actions)
+            .children(find)
     }
 }
 

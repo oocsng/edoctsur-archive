@@ -1265,6 +1265,7 @@ dependencies = [
  "edoctsur-editor",
  "edoctsur-extensions",
  "edoctsur-lsp",
+ "edoctsur-search",
  "edoctsur-syntax",
  "edoctsur-text",
  "edoctsur-theme",

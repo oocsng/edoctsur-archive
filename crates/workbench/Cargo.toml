@@ -13,6 +13,7 @@ path = "src/main.rs"
 edoctsur-editor = { version = "0.0.0", path = "../editor" }
 edoctsur-extensions = { version = "0.0.0", path = "../extensions" }
 edoctsur-lsp = { version = "0.0.0", path = "../lsp" }
+edoctsur-search = { version = "0.0.0", path = "../search" }
 async-channel = "2"
 lsp-types = "0.97"
 edoctsur-syntax = { version = "0.0.0", path = "../syntax" }

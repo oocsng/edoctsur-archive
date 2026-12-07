@@ -319,6 +319,15 @@ impl EditorView {
         let cursor = color(cx, "editorCursor.foreground");
         let (guide, guide_active, ws) = (color(cx, "editorIndentGuide.background1"), color(cx, "editorIndentGuide.activeBackground1"), color(cx, "editorWhitespace.foreground"));
         let (match_bg, match_border) = (color(cx, "editorBracketMatch.background"), color(cx, "editorBracketMatch.border"));
+        let find_range_bg = rgba_or(cx, &["editor.findRangeHighlightBackground"]).map(hsla);
+        let find_cur_bg = rgba_or(cx, &["editor.findMatchBackground"]).map(hsla);
+        let find_cur_border = rgba_or(cx, &["editor.findMatchBorder"]).map(hsla);
+        let find_hl_bg = rgba_or(cx, &["editor.findMatchHighlightBackground"]).map(hsla);
+        let find_hl_border = rgba_or(cx, &["editor.findMatchHighlightBorder"]).map(hsla);
+        let (find_matches, find_current, find_in_sel) = match self.find.as_ref() {
+            Some(f) => (f.state.matches.clone(), f.state.current, f.state.in_selection.clone().unwrap_or_default()),
+            None => (Vec::new(), None, Vec::new()),
+        };
         let matches: Vec<(TextRange, TextRange)> = config
             .as_deref()
             .map(|c| sels.iter().filter(|s| s.is_empty() && (first..end).contains(&s.head.line)).filter_map(|s| matching_bracket(&self.state.buffer, c, &kinds, s.head)).collect())
@@ -346,6 +355,27 @@ impl EditorView {
                     for level in 0..g.levels {
                         let x = text_x + px(level as f32 * tab as f32 * digit_w);
                         window.paint_quad(fill(Bounds::new(point(x, y), size(px(1.0), lh)), if g.active == Some(level) { guide_active } else { guide }));
+                    }
+                }
+                if let Some(bg) = find_range_bg {
+                    for r in find_in_sel.iter().filter(|r| r.start.line <= l.line && l.line <= r.end.line) {
+                        let from = if l.line == r.start.line { l.x_at(r.start.column) } else { 0.0 };
+                        let mut to = if l.line == r.end.line { l.x_at(r.end.column) } else { l.x_at(col_len(&l.text)) };
+                        if l.line < r.end.line {
+                            to += digit_w;
+                        }
+                        window.paint_quad(fill(Bounds::new(point(text_x + px(from), y), size(px(to - from), lh)), bg));
+                    }
+                }
+                for (idx, r) in find_matches.iter().enumerate().filter(|(_, r)| r.start.line <= l.line && l.line <= r.end.line) {
+                    let from = if l.line == r.start.line { l.x_at(r.start.column) } else { 0.0 };
+                    let to = if l.line == r.end.line { l.x_at(r.end.column) } else { l.x_at(col_len(&l.text)) };
+                    let rect = Bounds::new(point(text_x + px(from), y), size(px(to - from), lh));
+                    let (bg, border) = if Some(idx) == find_current { (find_cur_bg, find_cur_border) } else { (find_hl_bg, find_hl_border) };
+                    if let Some(bc) = border {
+                        window.paint_quad(quad(rect, 0.0, bg.unwrap_or_else(gpui::transparent_black), 1.0, bc, gpui::BorderStyle::Solid));
+                    } else if let Some(bg) = bg {
+                        window.paint_quad(fill(rect, bg));
                     }
                 }
                 for r in matches.iter().flat_map(|(a, b)| [a, b]).filter(|r| r.start.line == l.line && r.end.line == l.line) {

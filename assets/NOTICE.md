@@ -31,3 +31,4 @@ Values and strings below were read from Code-OSS 1.143.1 and are used as data, n
 - User-visible strings: the "not text" and "file too large" notices and the unsaved-changes prompt wording.
 - The default Explorer excludes (`DEFAULT_EXCLUDES`) and the editor's default option values.
 - Command titles and categories in `crates/workbench/src/commands.rs`, and quick input layout metrics and strings ("recently used", "other commands", placeholders) in `crates/workbench/src/quick_input.rs`.
+- Find widget layout metrics, tooltips, and strings ("{0} of {1}", "No results") in `crates/workbench/src/find_widget.rs` (from `findWidget.ts`, `findWidget.css`, `findInputToggles.ts`).

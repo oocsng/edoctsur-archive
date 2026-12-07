@@ -41,6 +41,18 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "editor.action.goToImplementation", title: "Go to Implementations", category: None },
     CommandInfo { id: "editor.action.goToReferences", title: "Go to References", category: None },
     CommandInfo { id: "references-view.findReferences", title: "Find All References", category: Some("References") },
+    CommandInfo { id: "actions.find", title: "Find", category: None },
+    CommandInfo { id: "editor.action.startFindReplaceAction", title: "Replace", category: None },
+    CommandInfo { id: "editor.action.nextMatchFindAction", title: "Find Next", category: None },
+    CommandInfo { id: "editor.action.previousMatchFindAction", title: "Find Previous", category: None },
+    CommandInfo { id: "toggleFindCaseSensitive", title: "Toggle Find Case Sensitive", category: None },
+    CommandInfo { id: "toggleFindWholeWord", title: "Toggle Find Whole Word", category: None },
+    CommandInfo { id: "toggleFindRegex", title: "Toggle Find Regex", category: None },
+    CommandInfo { id: "toggleFindInSelection", title: "Toggle Find in Selection", category: None },
+    CommandInfo { id: "editor.action.replaceOne", title: "Replace", category: None },
+    CommandInfo { id: "editor.action.replaceAll", title: "Replace All", category: None },
+    CommandInfo { id: "editor.action.selectAllMatches", title: "Select All Occurrences of Find Match", category: None },
+    CommandInfo { id: "closeFindWidget", title: "Close Find Widget", category: None },
 ];
 
 /// Formats a command as shown in the command palette: `"Category: Title"` or `"Title"`.
