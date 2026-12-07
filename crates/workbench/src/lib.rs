@@ -6,6 +6,7 @@ pub mod editor_area;
 pub mod editor_view;
 pub mod explorer;
 pub mod file_icons;
+pub mod folder_dialog;
 pub mod hover;
 pub mod icons;
 pub mod keymap;

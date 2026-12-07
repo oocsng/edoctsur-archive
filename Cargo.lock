@@ -1266,8 +1266,10 @@ dependencies = [
  "jsonc-parser",
  "lsp-types",
  "pulldown-cmark",
+ "raw-window-handle",
  "serde_json",
  "tempfile",
+ "windows 0.62.2",
  "windows-registry",
 ]
 

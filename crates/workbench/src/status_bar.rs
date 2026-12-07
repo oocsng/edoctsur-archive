@@ -88,7 +88,10 @@ impl Workbench {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.run_command("workbench.actions.view.problems", window, cx);
                             })),
-                    ),
+                    )
+                    .children(self.chord_message.clone().map(|m| {
+                        div().h_full().flex().items_center().mx(px(ITEM_MARGIN_X * s)).px(px(ITEM_PADDING_X * s)).child(m)
+                    })),
             )
             .child(
                 div()

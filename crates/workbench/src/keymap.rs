@@ -1,5 +1,6 @@
 //! Key bindings: (keystroke, VS Code command id). Windows defaults. Keystrokes are written the way
 //! `keystroke_name` in app.rs formats them: modifiers in the order ctrl, alt, shift, then the key.
+//! A chord is two keystrokes separated by a space, as in "ctrl-k ctrl-o".
 //! VS Code has no command id for Enter (it is typed text), so `enter` maps to our own "type.enter".
 use edoctsur_editor::Command;
 
@@ -10,6 +11,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-shift-e", "workbench.view.explorer"),
     ("ctrl-n", "workbench.action.files.newUntitledFile"),
     ("ctrl-o", "workbench.action.files.openFile"),
+    ("ctrl-k ctrl-o", "workbench.action.files.openFolder"),
     ("ctrl-s", "workbench.action.files.save"),
     ("ctrl-shift-s", "workbench.action.files.saveAs"),
     ("ctrl-f4", "workbench.action.closeActiveEditor"),
@@ -109,6 +111,25 @@ pub fn command_for(keystroke: &str) -> Option<&'static str> {
     KEYMAP.iter().find(|(k, _)| *k == keystroke).map(|(_, c)| *c)
 }
 
+/// Whether `keystroke` starts a chord, so the next keystroke completes it instead of running on its own.
+pub fn is_chord_prefix(keystroke: &str) -> bool {
+    KEYMAP.iter().any(|(k, _)| k.strip_prefix(keystroke).is_some_and(|rest| rest.starts_with(' ')))
+}
+
+/// "ctrl-shift-e" -> "Ctrl+Shift+E", "ctrl-k ctrl-o" -> "Ctrl+K Ctrl+O": how VS Code shows keys on Windows.
+pub fn key_label(keys: &str) -> String {
+    let part = |p: &str| {
+        p.split('-')
+            .map(|w| {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join("+")
+    };
+    keys.split(' ').map(part).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +165,15 @@ mod tests {
     fn looks_up_by_keystroke() {
         assert_eq!(command_for("ctrl-b"), Some("workbench.action.toggleSidebarVisibility"));
         assert_eq!(command_for("ctrl-f13"), None);
+    }
+
+    #[test]
+    fn chords() {
+        assert_eq!(command_for("ctrl-k ctrl-o"), Some("workbench.action.files.openFolder"));
+        assert!(is_chord_prefix("ctrl-k"));
+        assert!(!is_chord_prefix("ctrl-o"));
+        assert!(!is_chord_prefix("ctrl"));
+        assert_eq!(key_label("ctrl-k ctrl-o"), "Ctrl+K Ctrl+O");
+        assert_eq!(key_label("ctrl-shift-e"), "Ctrl+Shift+E");
     }
 }

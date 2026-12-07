@@ -2,13 +2,13 @@
 use crate::colors::{ThemeGlobal, color};
 use crate::editor_area::EditorArea;
 use crate::explorer::ExplorerState;
-use crate::keymap::command_for;
+use crate::keymap::{command_for, is_chord_prefix, key_label};
 use crate::layout::*;
 use crate::scale::{UiScale, system_scale, ui_scale};
 use edoctsur_theme::Theme;
 use gpui::{
     App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
-    PathPromptOptions, Render, Stateful, Styled, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+    Render, Stateful, Styled, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -50,6 +50,11 @@ pub struct Workbench {
     pub(crate) show_references: bool,
     sash: Option<Sash>,
     pub(crate) focus: FocusHandle,
+    /// The first keystroke of a chord, waiting for the second.
+    chord: Option<String>,
+    /// The chord message on the left of the status bar.
+    pub(crate) chord_message: Option<String>,
+    chord_message_hide: Option<gpui::Task<()>>,
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
@@ -97,6 +102,9 @@ impl Workbench {
             show_references: false,
             sash: None,
             focus,
+            chord: None,
+            chord_message: None,
+            chord_message_hide: None,
         }
     }
 
@@ -141,12 +149,19 @@ impl Workbench {
         true
     }
 
+/// Where VS Code starts the Open Folder dialog: the folder above the open one, else the active file's folder, else home.
+    fn folder_dialog_start(&self, cx: &App) -> Option<PathBuf> {
+        let file_dir = || self.area.active_view().and_then(|v| v.read(cx).path.as_deref()?.parent().map(PathBuf::from));
+        self.folder.as_deref().map(|f| f.parent().unwrap_or(f).to_path_buf()).or_else(file_dir).or_else(std::env::home_dir)
+    }
+
     fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("&Select folder".into()) });
+        let start = self.folder_dialog_start(cx);
+        let chosen = crate::folder_dialog::pick_folder(window, start, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await {
+            if let Some(folder) = chosen.await {
                 this.update_in(cx, |wb, _window, cx| {
-                    wb.folder = paths.into_iter().next();
+                    wb.folder = Some(folder);
                     wb.explorer = wb.folder.clone().map(|f| ExplorerState::new(f, cx));
                     if let Some(lsp) = cx.try_global::<crate::lsp::LanguageServersGlobal>() {
                         let lsp = lsp.0.clone();
@@ -159,6 +174,39 @@ impl Workbench {
             }
         })
         .detach();
+    }
+
+    /// Chords run before any view sees the keys, so the editor never handles either half (VS Code's keybinding service does the same).
+    fn on_key_capture(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = keystroke_name(&ev.keystroke);
+        if let Some(first) = self.chord.take() {
+            cx.stop_propagation();
+            self.chord_message = None;
+            self.chord_message_hide = None;
+            match command_for(&format!("{first} {key}")) {
+                Some(id) => {
+                    self.run_command(id, window, cx);
+                }
+                None => {
+                    self.chord_message = Some(format!("The key combination ({}, {}) is not a command.", key_label(&first), key_label(&key)));
+                    self.chord_message_hide = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(std::time::Duration::from_secs(10)).await;
+                        this.update(cx, |wb, cx| {
+                            wb.chord_message = None;
+                            cx.notify();
+                        })
+                        .ok();
+                    }));
+                }
+            }
+            cx.notify();
+        } else if is_chord_prefix(&key) {
+            cx.stop_propagation();
+            self.chord_message = Some(format!("({}) was pressed. Waiting for second key of chord...", key_label(&key)));
+            self.chord_message_hide = None;
+            self.chord = Some(key);
+            cx.notify();
+        }
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -246,6 +294,7 @@ impl Render for Workbench {
             .text_color(color(cx, "foreground"))
             .font_family("Segoe UI")
             .text_size(px(13. * s))
+            .capture_key_down(cx.listener(Self::on_key_capture))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(

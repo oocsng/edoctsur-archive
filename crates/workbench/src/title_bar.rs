@@ -1,7 +1,7 @@
 use crate::app::{Workbench, at};
 use crate::colors::color;
 use crate::icons::icon;
-use crate::keymap::KEYMAP;
+use crate::keymap::{KEYMAP, key_label};
 use crate::layout::*;
 use crate::scale::ui_scale;
 use gpui::{
@@ -64,16 +64,8 @@ const MENUS: &[(&str, &[Item])] = &[
 
 const COMMAND_CENTER_WIDTH: f32 = 480.0;
 
-/// "ctrl-shift-e" -> "Ctrl+Shift+E"
 fn shortcut_text(command: &str) -> String {
-    let Some((keys, _)) = KEYMAP.iter().find(|(_, c)| *c == command) else { return String::new() };
-    keys.split('-')
-        .map(|p| {
-            let mut c = p.chars();
-            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
-        })
-        .collect::<Vec<_>>()
-        .join("+")
+    KEYMAP.iter().find(|(_, c)| *c == command).map(|(keys, _)| key_label(keys)).unwrap_or_default()
 }
 
 fn control(id: &'static str, area: WindowControlArea, glyph: &'static str, fg: gpui::Hsla, hover: gpui::Hsla, s: f32) -> impl IntoElement {
