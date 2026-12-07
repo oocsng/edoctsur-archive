@@ -1,4 +1,5 @@
 //! Rendering for the Keyboard Shortcuts editor, following Code-OSS `keybindingsEditor.css` and `keybindings.css` layout data.
+use super::define::{DEFINE_MESSAGE, DefineWidget};
 use super::search::RowMatch;
 use super::{KeybindingsEditor, KeybindingsEditorEvent};
 use crate::colors::{color, hsla, rgba_or};
@@ -7,9 +8,9 @@ use crate::keybinding_rows::KeybindingRow;
 use crate::keymap::key_label;
 use crate::scale::ui_scale;
 use gpui::{
-    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    AnyElement, App, BoxShadow, Context, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, Window, div, font,
-    prelude::*, px, relative, transparent_black,
+    point, prelude::*, px, relative, transparent_black,
 };
 use std::ops::Range;
 
@@ -45,6 +46,14 @@ const COL_WEIGHT_SOURCE: f32 = 0.15;
 
 const FONT_SIZE: f32 = 13.0;
 const CHIP_FONT_SIZE: f32 = 11.0;
+
+const DEFINE_PAD: f32 = 10.0;
+const DEFINE_RADIUS: f32 = 8.0;
+const DEFINE_CONTENT_WIDTH: f32 = 400.0;
+const DEFINE_INPUT_MARGIN_TOP: f32 = 10.0;
+const DEFINE_INPUT_HEIGHT: f32 = 26.0;
+const DEFINE_CHIP_MARGIN_X: f32 = 4.0;
+const DEFINE_SHADOW_BLUR: f32 = 8.0;
 
 fn opt_color(cx: &App, key: &str) -> Hsla {
     rgba_or(cx, &[key]).map_or_else(transparent_black, hsla)
@@ -325,6 +334,7 @@ impl KeybindingsEditor {
 
         let is_bound = row.keys.is_some();
         let show_action = hovered || selected;
+        let row_for_action = row.clone();
         let action_icon = show_action.then(|| {
             let (codicon, tip) = if is_bound {
                 ("edit", "Change Keybinding")
@@ -341,6 +351,14 @@ impl KeybindingsEditor {
                 .justify_center()
                 .cursor_pointer()
                 .tooltip(tooltip(tip))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.select_row(visible_idx, cx);
+                        this.open_define(row_for_action.clone(), !is_bound, window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
                 .child(icon(codicon, ACTION_ICON_SIZE * s, fg))
         });
 
@@ -385,7 +403,22 @@ impl KeybindingsEditor {
                 .children(chips)
         };
 
-        let when_cell = {
+        let editing_when = self
+            .when_edit
+            .as_ref()
+            .filter(|we| selected && we.row == *row)
+            .map(|we| we.input.clone());
+
+        let when_cell = if let Some(input) = editing_when {
+            div()
+                .id(("kb-when-edit", visible_idx))
+                .debug_selector(|| "kb-when-input".into())
+                .w(relative(COL_WEIGHT_WHEN))
+                .min_w_0()
+                .pl(px(CELL_PAD_LEFT * s))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(input)
+        } else {
             let (when_el, when_tip) = match &row.when {
                 Some(w) if !w.is_empty() => (
                     highlight_text(w, &m.when_matches, fg, highlight_fg),
@@ -413,6 +446,7 @@ impl KeybindingsEditor {
             .overflow_hidden()
             .child(highlight_text(row.source.label(), &m.source_matches, fg, highlight_fg));
 
+        let row_for_dbl = row.clone();
         let row_clone = row.clone();
         div()
             .id(("kb-row", visible_idx))
@@ -440,9 +474,14 @@ impl KeybindingsEditor {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     this.select_row(visible_idx, cx);
-                    window.focus(&this.focus, cx);
+                    if ev.click_count == 2 {
+                        let add = row_for_dbl.keys.is_none();
+                        this.open_define(row_for_dbl.clone(), add, window, cx);
+                    } else {
+                        window.focus(&this.focus, cx);
+                    }
                     cx.stop_propagation();
                 }),
             )
@@ -480,6 +519,137 @@ impl KeybindingsEditor {
             )
             .into_any_element()
     }
+    fn render_define_widget(&self, w: &DefineWidget, cx: &mut Context<Self>) -> AnyElement {
+        let s = ui_scale(cx);
+        let bg = color(cx, "editorWidget.background");
+        let border = color(cx, "editorWidget.border");
+        let fg = color(cx, "foreground");
+        let shadow_color = color(cx, "widget.shadow");
+        let input_bg = color(cx, "input.background");
+        let input_fg = color(cx, "input.foreground");
+        let focus_border = color(cx, "focusBorder");
+        let link_fg = color(cx, "textLink.foreground");
+
+        let user_key = w.user_key().unwrap_or_default();
+
+        let chips_row = (!w.keys.is_empty()).then(|| {
+            let mut row = div()
+                .debug_selector(|| "kb-define-chips".into())
+                .mt(px(DEFINE_INPUT_MARGIN_TOP * s))
+                .w(px(DEFINE_CONTENT_WIDTH * s))
+                .flex()
+                .items_center()
+                .justify_center();
+            for (i, part) in w.keys.iter().enumerate() {
+                if i > 0 {
+                    row = row.child(
+                        div()
+                            .mx(px(DEFINE_CHIP_MARGIN_X * s))
+                            .text_size(px(FONT_SIZE * s))
+                            .text_color(fg)
+                            .child("chord to"),
+                    );
+                }
+                row = row.child(
+                    div()
+                        .mx(px(DEFINE_CHIP_MARGIN_X * s))
+                        .child(render_keybinding_chips(&key_label(part), s, cx)),
+                );
+            }
+            row
+        });
+
+        let existing_line = w.existing_message().map(|msg| {
+            let quoted = format!("\"{user_key}\"");
+            div()
+                .id("kb-define-existing")
+                .debug_selector(|| "kb-define-existing".into())
+                .mt(px(DEFINE_INPUT_MARGIN_TOP * s))
+                .w(px(DEFINE_CONTENT_WIDTH * s))
+                .flex()
+                .justify_center()
+                .text_size(px(FONT_SIZE * s))
+                .text_color(link_fg)
+                .underline()
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.close_define(window, cx);
+                        this.search(&quoted, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .child(msg)
+        });
+
+        let card = div()
+            .debug_selector(|| "kb-define-widget".into())
+            .p(px(DEFINE_PAD * s))
+            .rounded(px(DEFINE_RADIUS * s))
+            .bg(bg)
+            .text_color(fg)
+            .border_1()
+            .border_color(border)
+            .shadow(vec![BoxShadow {
+                color: shadow_color,
+                offset: point(px(0.0), px(0.0)),
+                blur_radius: px(DEFINE_SHADOW_BLUR * s),
+                spread_radius: px(0.0),
+                inset: false,
+            }])
+            .flex()
+            .flex_col()
+            .items_center()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .w(px(DEFINE_CONTENT_WIDTH * s))
+                    .text_size(px(FONT_SIZE * s))
+                    .flex()
+                    .justify_center()
+                    .child(DEFINE_MESSAGE),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "kb-define-input".into())
+                    .mt(px(DEFINE_INPUT_MARGIN_TOP * s))
+                    .w(px(DEFINE_CONTENT_WIDTH * s))
+                    .h(px(DEFINE_INPUT_HEIGHT * s))
+                    .px(px(6.0 * s))
+                    .bg(input_bg)
+                    .text_color(input_fg)
+                    .text_size(px(FONT_SIZE * s))
+                    .border_1()
+                    .border_color(focus_border)
+                    .rounded(px(2.0 * s))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(user_key),
+            )
+            .children(chips_row)
+            .children(existing_line);
+
+        div()
+            .id("kb-define-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.close_define(window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(card)
+            .into_any_element()
+    }
 }
 
 impl Render for KeybindingsEditor {
@@ -491,11 +661,13 @@ impl Render for KeybindingsEditor {
             .enumerate()
             .filter_map(|(vi, m)| self.rows.get(m.index).map(|row| self.render_data_row(vi, row, m, cx)))
             .collect();
+        let define_overlay = self.define.as_ref().map(|w| self.render_define_widget(w, cx));
 
         div()
             .id("keybindings-editor")
             .debug_selector(|| "keybindings-editor".into())
             .track_focus(&self.focus)
+            .relative()
             .size_full()
             .pt(px(EDITOR_PAD_TOP * s))
             .pl(px(EDITOR_PAD_LEFT * s))
@@ -519,5 +691,6 @@ impl Render for KeybindingsEditor {
                     .flex_col()
                     .children(rows),
             )
+            .children(define_overlay)
     }
 }

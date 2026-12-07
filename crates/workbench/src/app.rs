@@ -326,6 +326,24 @@ impl Workbench {
         file: UserFile,
         path: &[crate::json_edit::Seg<'_>],
         value: Option<&serde_json::Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.edit_user_file_with(
+            file,
+            |current_text| {
+                let fmt = crate::json_edit::detect_format(current_text);
+                crate::json_edit::set_property(current_text, path, value, fmt)
+            },
+            window,
+            cx,
+        )
+    }
+
+    pub(crate) fn edit_user_file_with(
+        &mut self,
+        file: UserFile,
+        transform: impl FnOnce(&str) -> Result<String, String>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
@@ -359,8 +377,7 @@ impl Workbench {
             }
         };
 
-        let fmt = crate::json_edit::detect_format(&current_text);
-        let updated = crate::json_edit::set_property(&current_text, path, value, fmt).map_err(|e| match file {
+        let updated = transform(&current_text).map_err(|e| match file {
             UserFile::Settings => INVALID_SETTINGS_JSON_ERROR.to_string(),
             UserFile::Keybindings => {
                 format!("Error '{e}' while editing the keybinding. Please open 'keybindings.json' file and check for errors.")
@@ -394,6 +411,29 @@ impl Workbench {
             edoctsur_text::save_atomic(&target, updated.as_bytes()).map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    pub(crate) fn edit_keybindings(
+        &mut self,
+        row: crate::keybinding_rows::KeybindingRow,
+        new_key: Option<&str>,
+        new_when: Option<Option<&str>>,
+        op: crate::keybindings_editor::define::Op,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match self.edit_user_file_with(
+            UserFile::Keybindings,
+            |text| crate::keybindings_editor::define::edit_ops(text, &row, new_key, new_when, op),
+            window,
+            cx,
+        ) {
+            Ok(()) => true,
+            Err(err) => {
+                self.show_error(err, String::new(), window, cx);
+                false
+            }
+        }
     }
 
     pub(crate) fn write_setting(
@@ -514,58 +554,106 @@ impl Workbench {
         at: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
-        use crate::context_menu::{ContextMenu, MenuAction, MenuEntry};
+        use crate::context_menu::{ContextMenu, MenuEntry};
         use crate::keybinding_rows::{Source, user_settings_label};
+        use crate::keybindings_editor::define::{Op, format_copy_json};
 
-        let noop: MenuAction = std::rc::Rc::new(|_, _, _| {});
         let is_bound = row.keys.is_some();
         let is_user = row.source == Source::User;
 
+        let copy_json = format_copy_json(&row);
+        let copy_id = row.command.clone();
+        let copy_title = row.label.clone();
+
         let mut entries = vec![
-            MenuEntry::Action { label: "Copy".into(), keys: Some("Ctrl+C".into()), enabled: true, run: noop.clone() },
-            MenuEntry::Action { label: "Copy Command ID".into(), keys: None, enabled: true, run: noop.clone() },
+            MenuEntry::Action {
+                label: "Copy".into(),
+                keys: Some("Ctrl+C".into()),
+                enabled: true,
+                run: std::rc::Rc::new(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_json.clone()));
+                }),
+            },
+            MenuEntry::Action {
+                label: "Copy Command ID".into(),
+                keys: None,
+                enabled: true,
+                run: std::rc::Rc::new(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_id.clone()));
+                }),
+            },
             MenuEntry::Action {
                 label: "Copy Command Title".into(),
                 keys: None,
-                enabled: row.label.is_some(),
-                run: noop.clone(),
+                enabled: copy_title.is_some(),
+                run: std::rc::Rc::new(move |_, _, cx| {
+                    if let Some(title) = &copy_title {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(title.clone()));
+                    }
+                }),
             },
             MenuEntry::Separator,
         ];
         if is_bound {
+            let ed = editor.clone();
+            let r = row.clone();
             entries.push(MenuEntry::Action {
                 label: "Change Keybinding...".into(),
                 keys: Some("Enter".into()),
                 enabled: true,
-                run: noop.clone(),
+                run: std::rc::Rc::new(move |_, window, cx| {
+                    ed.update(cx, |ed, cx| ed.open_define(r.clone(), false, window, cx));
+                }),
             });
         }
-        entries.push(MenuEntry::Action {
-            label: "Add Keybinding...".into(),
-            keys: Some("Ctrl+K Ctrl+A".into()),
-            enabled: true,
-            run: noop.clone(),
-        });
+        {
+            let ed = editor.clone();
+            let r = row.clone();
+            entries.push(MenuEntry::Action {
+                label: "Add Keybinding...".into(),
+                keys: Some("Ctrl+K Ctrl+A".into()),
+                enabled: true,
+                run: std::rc::Rc::new(move |_, window, cx| {
+                    ed.update(cx, |ed, cx| ed.open_define(r.clone(), true, window, cx));
+                }),
+            });
+        }
         entries.push(MenuEntry::Separator);
-        entries.push(MenuEntry::Action {
-            label: "Remove Keybinding".into(),
-            keys: Some("Delete".into()),
-            enabled: is_bound,
-            run: noop.clone(),
-        });
-        entries.push(MenuEntry::Action {
-            label: "Reset Keybinding".into(),
-            keys: None,
-            enabled: is_user,
-            run: noop.clone(),
-        });
+        {
+            let r = row.clone();
+            entries.push(MenuEntry::Action {
+                label: "Remove Keybinding".into(),
+                keys: Some("Delete".into()),
+                enabled: is_bound,
+                run: std::rc::Rc::new(move |wb, window, cx| {
+                    wb.edit_keybindings(r.clone(), None, None, Op::Remove, window, cx);
+                }),
+            });
+        }
+        {
+            let r = row.clone();
+            entries.push(MenuEntry::Action {
+                label: "Reset Keybinding".into(),
+                keys: None,
+                enabled: is_user,
+                run: std::rc::Rc::new(move |wb, window, cx| {
+                    wb.edit_keybindings(r.clone(), None, None, Op::Reset, window, cx);
+                }),
+            });
+        }
         entries.push(MenuEntry::Separator);
-        entries.push(MenuEntry::Action {
-            label: "Change When Expression".into(),
-            keys: Some("Ctrl+K Ctrl+E".into()),
-            enabled: is_bound,
-            run: noop.clone(),
-        });
+        {
+            let ed = editor.clone();
+            let r = row.clone();
+            entries.push(MenuEntry::Action {
+                label: "Change When Expression".into(),
+                keys: Some("Ctrl+K Ctrl+E".into()),
+                enabled: is_bound,
+                run: std::rc::Rc::new(move |_, window, cx| {
+                    ed.update(cx, |ed, cx| ed.start_when_edit(r.clone(), window, cx));
+                }),
+            });
+        }
         entries.push(MenuEntry::Separator);
         let same_key = row.keys.as_deref().map(|k| format!("\"{}\"", user_settings_label(k)));
         let editor_for_same = editor.clone();
@@ -647,11 +735,10 @@ impl Workbench {
 
     /// Chords and user keybindings run before any view sees the keys, so user overrides win over view defaults.
     fn on_key_capture(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // When the Keyboard Shortcuts editor is recording keys, let it capture every keystroke directly.
+        // When the Keyboard Shortcuts editor is defining or recording keys, let it capture every keystroke directly.
         if let Some(crate::editor_area::TabContent::Keybindings(ed)) =
             self.area.model.active().and_then(|id| self.area.content.get(&id))
-            && ed.read(cx).recording
-            && ed.read(cx).is_focused_within(window, cx)
+            && ed.read(cx).captures_all_keys(window, cx)
         {
             return;
         }
@@ -659,22 +746,42 @@ impl Workbench {
         if let Some(first) = self.chord.take() {
             cx.stop_propagation();
             self.leave_chord(cx);
+            let chord = format!("{first} {key}");
             let ctx = self.context_keys(window, cx);
-            let id = command_for(cx, &format!("{first} {key}"), &ctx).map(str::to_string);
+            let id = command_for(cx, &chord, &ctx).map(str::to_string);
             match id {
                 Some(id) => {
                     self.dispatch_command(&id, window, cx);
                 }
                 None => {
-                    self.chord_message = Some(format!("The key combination ({}, {}) is not a command.", key_label(&first), key_label(&key)));
-                    self.chord_message_hide = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(std::time::Duration::from_secs(10)).await;
-                        this.update(cx, |wb, cx| {
-                            wb.chord_message = None;
-                            cx.notify();
+                    let handled_by_kb = self
+                        .area
+                        .model
+                        .active()
+                        .and_then(|id| self.area.content.get(&id))
+                        .and_then(|c| match c {
+                            crate::editor_area::TabContent::Keybindings(ed) => Some(ed.clone()),
+                            _ => None,
                         })
-                        .ok();
-                    }));
+                        .is_some_and(|ed| {
+                            ed.read(cx).is_focused_within(window, cx)
+                                && ed.update(cx, |ed, cx| ed.handle_chord(&chord, window, cx))
+                        });
+                    if !handled_by_kb {
+                        self.chord_message = Some(format!(
+                            "The key combination ({}, {}) is not a command.",
+                            key_label(&first),
+                            key_label(&key)
+                        ));
+                        self.chord_message_hide = Some(cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(std::time::Duration::from_secs(10)).await;
+                            this.update(cx, |wb, cx| {
+                                wb.chord_message = None;
+                                cx.notify();
+                            })
+                            .ok();
+                        }));
+                    }
                 }
             }
             cx.notify();

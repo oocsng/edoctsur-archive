@@ -141,9 +141,19 @@ impl Workbench {
             return self.tabs_changed(true, window, cx);
         }
         let editor = cx.new(|cx| KeybindingsEditor::new(window, cx));
-        cx.subscribe_in(&editor, window, |wb, ed, ev: &KeybindingsEditorEvent, _window, cx| match ev {
+        cx.subscribe_in(&editor, window, |wb, ed, ev: &KeybindingsEditorEvent, window, cx| match ev {
             KeybindingsEditorEvent::OpenContextMenu { row, at } => {
                 wb.open_keybinding_context_menu(ed.clone(), row.clone(), *at, cx);
+            }
+            KeybindingsEditorEvent::Edit { row, new_key, new_when, op } => {
+                wb.edit_keybindings(
+                    row.clone(),
+                    new_key.as_deref(),
+                    new_when.as_ref().map(|w| w.as_deref()),
+                    *op,
+                    window,
+                    cx,
+                );
             }
         })
         .detach();

@@ -1,4 +1,5 @@
-//! Keyboard Shortcuts editor (view and search).
+//! Keyboard Shortcuts editor (view, search, and writes).
+pub(crate) mod define;
 mod render;
 pub mod search;
 
@@ -6,9 +7,10 @@ use crate::app::keystroke_name;
 use crate::keybinding_rows::{KeybindingRow, rows_by_precedence, rows_sorted, user_settings_label};
 use crate::keymap::Keymap;
 use crate::text_input::{TextInput, TextInputEvent};
+use define::{DefineWidget, Op, format_copy_json};
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Pixels, Point, ScrollHandle,
-    Window,
+    App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Pixels, Point,
+    ScrollHandle, Window,
 };
 use search::{RowMatch, search_rows};
 
@@ -18,6 +20,17 @@ pub(crate) const PLACEHOLDER_RECORDING: &str = "Recording Keys. Press Escape to 
 #[derive(Clone, Debug, PartialEq)]
 pub enum KeybindingsEditorEvent {
     OpenContextMenu { row: KeybindingRow, at: Point<Pixels> },
+    Edit {
+        row: KeybindingRow,
+        new_key: Option<String>,
+        new_when: Option<Option<String>>,
+        op: Op,
+    },
+}
+
+pub(crate) struct WhenEdit {
+    pub(crate) row: KeybindingRow,
+    pub(crate) input: Entity<TextInput>,
 }
 
 pub struct KeybindingsEditor {
@@ -29,7 +42,10 @@ pub struct KeybindingsEditor {
     pub(crate) filtered: Vec<RowMatch>,
     pub(crate) hovered_row: Option<usize>,
     pub(crate) scroll: ScrollHandle,
+    pub(crate) define: Option<DefineWidget>,
+    pub(crate) when_edit: Option<WhenEdit>,
     recorded_keys: Vec<String>,
+    pending_chord_k: bool,
     focus: FocusHandle,
 }
 
@@ -87,13 +103,91 @@ impl KeybindingsEditor {
             filtered,
             hovered_row: None,
             scroll: ScrollHandle::new(),
+            define: None,
+            when_edit: None,
             recorded_keys: Vec::new(),
+            pending_chord_k: false,
             focus,
         }
     }
 
     pub fn is_focused_within(&self, window: &Window, cx: &App) -> bool {
-        self.focus.is_focused(window) || self.query.focus_handle(cx).is_focused(window)
+        self.focus.is_focused(window)
+            || self.query.focus_handle(cx).is_focused(window)
+            || self.when_edit.as_ref().is_some_and(|w| w.input.focus_handle(cx).is_focused(window))
+    }
+
+    pub fn captures_all_keys(&self, window: &Window, cx: &App) -> bool {
+        self.define.is_some() || (self.recording && self.is_focused_within(window, cx))
+    }
+
+    pub fn selected_row(&self) -> Option<&KeybindingRow> {
+        self.filtered.get(self.selected).and_then(|m| self.rows.get(m.index))
+    }
+
+    pub(crate) fn open_define(&mut self, row: KeybindingRow, add: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_recording(false, cx);
+        self.when_edit = None;
+        self.pending_chord_k = false;
+        self.define = Some(DefineWidget::new(row, add));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_define(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.define.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn start_when_edit(&mut self, row: KeybindingRow, window: &mut Window, cx: &mut Context<Self>) {
+        if row.keys.is_none() {
+            return;
+        }
+        self.set_recording(false, cx);
+        self.define = None;
+        self.pending_chord_k = false;
+        let initial = row.when.clone().unwrap_or_default();
+        let input = cx.new(|cx| {
+            let mut ti = TextInput::new("", cx);
+            ti.set_text(&initial, cx);
+            ti
+        });
+        window.focus(&input.focus_handle(cx), cx);
+        self.when_edit = Some(WhenEdit { row, input });
+        cx.notify();
+    }
+
+    pub(crate) fn copy_row(&self, row: &KeybindingRow, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(format_copy_json(row)));
+    }
+
+    pub(crate) fn handle_chord(&mut self, chord: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.when_edit.is_some() {
+            return false;
+        }
+        let Some(row) = self.selected_row().cloned() else {
+            return false;
+        };
+        match chord {
+            "ctrl-k ctrl-k" => {
+                let add = row.keys.is_none();
+                self.open_define(row, add, window, cx);
+                true
+            }
+            "ctrl-k ctrl-a" => {
+                self.open_define(row, true, window, cx);
+                true
+            }
+            "ctrl-k ctrl-e" => {
+                if row.keys.is_some() {
+                    self.start_when_edit(row, window, cx);
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn refresh_rows(&mut self, cx: &mut Context<Self>) {
@@ -161,6 +255,65 @@ impl KeybindingsEditor {
 
     pub(crate) fn on_capture_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = keystroke_name(&ev.keystroke);
+        if self.define.is_some() {
+            cx.stop_propagation();
+            if key == "escape" {
+                self.close_define(window, cx);
+                return;
+            }
+            if key == "enter" {
+                if let Some(new_key) = self.define.as_ref().and_then(DefineWidget::user_key) {
+                    let w = self.define.take().unwrap();
+                    let op = if w.add { Op::Add } else { Op::Define };
+                    cx.emit(KeybindingsEditorEvent::Edit {
+                        row: w.row,
+                        new_key: Some(new_key),
+                        new_when: None,
+                        op,
+                    });
+                    window.focus(&self.focus, cx);
+                    cx.notify();
+                }
+                return;
+            }
+            if is_modifier_only(&ev.keystroke.key) {
+                return;
+            }
+            if let Some(w) = &mut self.define {
+                w.record_key(key, &self.rows);
+                cx.notify();
+            }
+            return;
+        }
+
+        if self.when_edit.is_some() {
+            if key == "enter" {
+                cx.stop_propagation();
+                if let Some(we) = self.when_edit.take() {
+                    let text = we.input.read(cx).text();
+                    let trimmed = text.trim();
+                    let new_when = (!trimmed.is_empty()).then(|| trimmed.to_string());
+                    cx.emit(KeybindingsEditorEvent::Edit {
+                        row: we.row,
+                        new_key: None,
+                        new_when: Some(new_when),
+                        op: Op::SetWhen,
+                    });
+                    window.focus(&self.focus, cx);
+                    cx.notify();
+                }
+                return;
+            }
+            if key == "escape" {
+                cx.stop_propagation();
+                self.when_edit = None;
+                window.focus(&self.focus, cx);
+                cx.notify();
+                return;
+            }
+            return;
+        }
+
         if self.recording {
             cx.stop_propagation();
             if key == "escape" || key == "alt-k" {
@@ -179,7 +332,20 @@ impl KeybindingsEditor {
             return;
         }
 
+        if self.pending_chord_k {
+            self.pending_chord_k = false;
+            if self.handle_chord(&format!("ctrl-k {key}"), window, cx) {
+                cx.stop_propagation();
+                return;
+            }
+        }
+
+        let query_focused = self.query.focus_handle(cx).is_focused(window);
         match key.as_str() {
+            "ctrl-k" => {
+                self.pending_chord_k = true;
+                cx.stop_propagation();
+            }
             "alt-k" => {
                 self.toggle_recording(window, cx);
                 cx.stop_propagation();
@@ -200,6 +366,32 @@ impl KeybindingsEditor {
             "down" if !self.filtered.is_empty() => {
                 self.select_row((self.selected + 1).min(self.filtered.len() - 1), cx);
                 cx.stop_propagation();
+            }
+            "enter" => {
+                if let Some(row) = self.selected_row().cloned() {
+                    let add = row.keys.is_none();
+                    self.open_define(row, add, window, cx);
+                    cx.stop_propagation();
+                }
+            }
+            "delete" if !query_focused => {
+                if let Some(row) = self.selected_row().cloned()
+                    && row.keys.is_some()
+                {
+                    cx.emit(KeybindingsEditorEvent::Edit {
+                        row,
+                        new_key: None,
+                        new_when: None,
+                        op: Op::Remove,
+                    });
+                    cx.stop_propagation();
+                }
+            }
+            "ctrl-c" if !query_focused => {
+                if let Some(row) = self.selected_row().cloned() {
+                    self.copy_row(&row, cx);
+                    cx.stop_propagation();
+                }
             }
             _ => {}
         }
@@ -433,5 +625,557 @@ mod tests {
             assert_eq!(row.when.as_deref(), Some("editorTextFocus"));
             assert_eq!(row.source, Source::User);
         });
+    }
+
+    fn temp_user_dir(tag: &str) -> std::path::PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("edoctsur-kb-test-{}-{tag}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn setup_workbench(
+        cx: &mut TestAppContext,
+        dir: std::path::PathBuf,
+    ) -> (Entity<Workbench>, &mut gpui::VisualTestContext) {
+        set_theme(cx);
+        let (wb, vcx) = cx.add_window_view(|window, cx| {
+            let mut wb = Workbench::new(None, window, cx);
+            wb.user_dir_override = Some(dir);
+            wb
+        });
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn open_kb_tab(wb: &Entity<Workbench>, vcx: &mut gpui::VisualTestContext) -> Entity<KeybindingsEditor> {
+        wb.update_in(vcx, |wb, window, cx| wb.open_keybindings(window, cx));
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            wb.area
+                .model
+                .active()
+                .and_then(|id| wb.area.content.get(&id))
+                .and_then(|c| match c {
+                    TabContent::Keybindings(ed) => Some(ed.clone()),
+                    _ => None,
+                })
+                .expect("Keyboard Shortcuts tab should be active")
+        })
+    }
+
+    fn parse_json(text: &str) -> serde_json::Value {
+        jsonc_parser::parse_to_serde_value(text, &Default::default()).unwrap()
+    }
+
+    fn sample_system_panel_row() -> KeybindingRow {
+        KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-j".into()),
+            when: None,
+            source: Source::System,
+        }
+    }
+
+    #[test]
+    fn define_system_row_appends_and_removes_default() {
+        let row = sample_system_panel_row();
+        let out = define::edit_ops("[\n]", &row, Some("ctrl+b"), None, Op::Define).unwrap();
+        let val = parse_json(&out);
+        assert_eq!(
+            val,
+            serde_json::json!([
+                { "key": "ctrl+b", "command": "workbench.action.togglePanel" },
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ])
+        );
+    }
+
+    #[test]
+    fn define_user_row_sets_key() {
+        let initial = "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]";
+        let row = KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-b".into()),
+            when: None,
+            source: Source::User,
+        };
+        let out = define::edit_ops(initial, &row, Some("ctrl+shift+j"), None, Op::Define).unwrap();
+        let val = parse_json(&out);
+        assert_eq!(
+            val,
+            serde_json::json!([
+                { "key": "ctrl+shift+j", "command": "workbench.action.togglePanel" }
+            ])
+        );
+    }
+
+    #[test]
+    fn add_keeps_existing() {
+        let initial = "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]";
+        let row = KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-b".into()),
+            when: None,
+            source: Source::User,
+        };
+        let out = define::edit_ops(initial, &row, Some("ctrl+alt+p"), None, Op::Add).unwrap();
+        let val = parse_json(&out);
+        assert_eq!(
+            val,
+            serde_json::json!([
+                { "key": "ctrl+b", "command": "workbench.action.togglePanel" },
+                { "key": "ctrl+alt+p", "command": "workbench.action.togglePanel" }
+            ])
+        );
+    }
+
+    #[test]
+    fn remove_system_and_user() {
+        let sys = sample_system_panel_row();
+        let after_sys = define::edit_ops("[\n]", &sys, None, None, Op::Remove).unwrap();
+        let val_sys = parse_json(&after_sys);
+        assert_eq!(
+            val_sys,
+            serde_json::json!([
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ])
+        );
+
+        let user_row = KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-b".into()),
+            when: None,
+            source: Source::User,
+        };
+        let initial_user = "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]";
+        let after_user = define::edit_ops(initial_user, &user_row, None, None, Op::Remove).unwrap();
+        assert_eq!(after_user, "[]");
+    }
+
+    #[test]
+    fn reset_user_row_deletes_removals() {
+        let initial = "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    },\n    {\n        \"key\": \"ctrl+j\",\n        \"command\": \"-workbench.action.togglePanel\"\n    },\n    {\n        \"key\": \"ctrl+alt+z\",\n        \"command\": \"workbench.action.quit\"\n    }\n]";
+        let user_row = KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-b".into()),
+            when: None,
+            source: Source::User,
+        };
+        let out = define::edit_ops(initial, &user_row, None, None, Op::Reset).unwrap();
+        let val = parse_json(&out);
+        assert_eq!(
+            val,
+            serde_json::json!([
+                { "key": "ctrl+alt+z", "command": "workbench.action.quit" }
+            ])
+        );
+    }
+
+    #[test]
+    fn set_when_and_clear_when() {
+        let sys = sample_system_panel_row();
+        let with_when = define::edit_ops("[\n]", &sys, None, Some(Some("editorTextFocus")), Op::SetWhen).unwrap();
+        let val1 = parse_json(&with_when);
+        assert_eq!(
+            val1,
+            serde_json::json!([
+                { "key": "ctrl+j", "command": "workbench.action.togglePanel", "when": "editorTextFocus" },
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ])
+        );
+
+        let user_row = KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-j".into()),
+            when: Some("editorTextFocus".into()),
+            source: Source::User,
+        };
+        let cleared = define::edit_ops(&with_when, &user_row, None, Some(Some("")), Op::SetWhen).unwrap();
+        let val2 = parse_json(&cleared);
+        assert_eq!(
+            val2,
+            serde_json::json!([
+                { "key": "ctrl+j", "command": "workbench.action.togglePanel" },
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ])
+        );
+    }
+
+    #[test]
+    fn copy_formats() {
+        let row = KeybindingRow {
+            command: "workbench.action.togglePanel".into(),
+            label: Some("View: Toggle Panel Visibility".into()),
+            keys: Some("ctrl-j".into()),
+            when: Some("editorTextFocus".into()),
+            source: Source::User,
+        };
+        assert_eq!(
+            define::format_copy_json(&row),
+            "{\n  \"key\": \"ctrl+j\",\n  \"command\": \"workbench.action.togglePanel\",\n  \"when\": \"editorTextFocus\"\n}"
+        );
+        let no_when = KeybindingRow { when: None, ..row.clone() };
+        assert_eq!(
+            define::format_copy_json(&no_when),
+            "{\n  \"key\": \"ctrl+j\",\n  \"command\": \"workbench.action.togglePanel\"\n}"
+        );
+    }
+
+    #[gpui::test]
+    fn define_widget(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("define_widget");
+        let kb_path = dir.join("keybindings.json");
+        std::fs::write(&kb_path, "[\n]").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_kb_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+
+        // Enter opens the define widget.
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("kb-define-widget").is_some());
+        ed.read_with(vcx, |ed, _| {
+            assert!(ed.define.is_some());
+            assert_eq!(define::DEFINE_MESSAGE, "Press desired key combination and then press ENTER.");
+        });
+
+        // Ctrl+K then Ctrl+X records a chord without starting a workbench chord.
+        vcx.simulate_keystrokes("ctrl-k");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.chord_message.is_none()));
+        vcx.simulate_keystrokes("ctrl-x");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("kb-define-chips").is_some());
+        ed.read_with(vcx, |ed, _| {
+            let w = ed.define.as_ref().unwrap();
+            assert_eq!(w.keys, vec!["ctrl-k", "ctrl-x"]);
+            assert_eq!(w.user_key().as_deref(), Some("ctrl+k ctrl+x"));
+        });
+
+        // Escape cancels and writes nothing.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(ed.read_with(vcx, |ed, _| ed.define.is_none()));
+        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), "[\n]");
+
+        // Open again; pressing a key used by 1 command (ctrl-j) shows "1 existing command has this keybinding".
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("ctrl-j");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("kb-define-existing").is_some());
+        ed.read_with(vcx, |ed, _| {
+            let w = ed.define.as_ref().unwrap();
+            assert_eq!(w.existing, 1);
+            assert_eq!(w.existing_message().as_deref(), Some("1 existing command has this keybinding"));
+        });
+
+        // Press ctrl-k ctrl-x and Enter to write.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("ctrl-k");
+        vcx.simulate_keystrokes("ctrl-x");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert!(ed.read_with(vcx, |ed, _| ed.define.is_none()));
+        let text = std::fs::read_to_string(&kb_path).unwrap();
+        let val = parse_json(&text);
+        assert_eq!(
+            val,
+            serde_json::json!([
+                { "key": "ctrl+k ctrl+x", "command": "workbench.action.togglePanel" },
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn context_menu_entries(cx: &mut TestAppContext) {
+        use crate::context_menu::MenuEntry;
+
+        let dir = temp_user_dir("ctx_menu");
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_kb_tab(&wb, vcx);
+
+        let describe = |entries: &[MenuEntry]| -> Vec<(&'static str, String, bool)> {
+            entries
+                .iter()
+                .map(|e| match e {
+                    MenuEntry::Separator => ("sep", String::new(), true),
+                    MenuEntry::Action { label, enabled, .. } => ("act", label.clone(), *enabled),
+                })
+                .collect()
+        };
+
+        // 1. Bound System row.
+        let sys_row = sample_system_panel_row();
+        wb.update(vcx, |wb, cx| {
+            wb.open_keybinding_context_menu(ed.clone(), sys_row.clone(), gpui::Point::default(), cx);
+        });
+        let sys_items = wb.read_with(vcx, |wb, _| describe(&wb.context_menu.as_ref().unwrap().entries));
+        assert_eq!(
+            sys_items,
+            vec![
+                ("act", "Copy".into(), true),
+                ("act", "Copy Command ID".into(), true),
+                ("act", "Copy Command Title".into(), true),
+                ("sep", String::new(), true),
+                ("act", "Change Keybinding...".into(), true),
+                ("act", "Add Keybinding...".into(), true),
+                ("sep", String::new(), true),
+                ("act", "Remove Keybinding".into(), true),
+                ("act", "Reset Keybinding".into(), false),
+                ("sep", String::new(), true),
+                ("act", "Change When Expression".into(), true),
+                ("sep", String::new(), true),
+                ("act", "Show Same Keybindings".into(), true),
+            ]
+        );
+
+        // 2. Bound User row: Reset Keybinding is enabled.
+        let user_row = KeybindingRow { source: Source::User, ..sys_row.clone() };
+        wb.update(vcx, |wb, cx| {
+            wb.open_keybinding_context_menu(ed.clone(), user_row, gpui::Point::default(), cx);
+        });
+        let user_items = wb.read_with(vcx, |wb, _| describe(&wb.context_menu.as_ref().unwrap().entries));
+        assert_eq!(user_items[8], ("act", "Reset Keybinding".into(), true));
+
+        // 3. Unbound row: only "Add Keybinding...", Remove/Reset/ChangeWhen/ShowSame disabled.
+        let unbound_row = KeybindingRow {
+            command: "workbench.action.quit".into(),
+            label: Some("Quit".into()),
+            keys: None,
+            when: None,
+            source: Source::System,
+        };
+        wb.update(vcx, |wb, cx| {
+            wb.open_keybinding_context_menu(ed.clone(), unbound_row, gpui::Point::default(), cx);
+        });
+        let unbound_items = wb.read_with(vcx, |wb, _| describe(&wb.context_menu.as_ref().unwrap().entries));
+        assert_eq!(
+            unbound_items,
+            vec![
+                ("act", "Copy".into(), true),
+                ("act", "Copy Command ID".into(), true),
+                ("act", "Copy Command Title".into(), true),
+                ("sep", String::new(), true),
+                ("act", "Add Keybinding...".into(), true),
+                ("sep", String::new(), true),
+                ("act", "Remove Keybinding".into(), false),
+                ("act", "Reset Keybinding".into(), false),
+                ("sep", String::new(), true),
+                ("act", "Change When Expression".into(), false),
+                ("sep", String::new(), true),
+                ("act", "Show Same Keybindings".into(), false),
+            ]
+        );
+
+        // Copy Command ID & Copy Command Title write to clipboard.
+        wb.update(vcx, |wb, cx| {
+            wb.open_keybinding_context_menu(ed.clone(), sys_row.clone(), gpui::Point::default(), cx);
+        });
+        let copy_id_run = wb.read_with(vcx, |wb, _| match &wb.context_menu.as_ref().unwrap().entries[1] {
+            MenuEntry::Action { run, .. } => run.clone(),
+            _ => panic!("expected action"),
+        });
+        wb.update_in(vcx, |wb, window, cx| copy_id_run(wb, window, cx));
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()),
+            Some("workbench.action.togglePanel".to_string())
+        );
+
+        let copy_title_run = wb.read_with(vcx, |wb, _| match &wb.context_menu.as_ref().unwrap().entries[2] {
+            MenuEntry::Action { run, .. } => run.clone(),
+            _ => panic!("expected action"),
+        });
+        wb.update_in(vcx, |wb, window, cx| copy_title_run(wb, window, cx));
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()),
+            Some("View: Toggle Panel Visibility".to_string())
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn keyboard_shortcuts_for_rows(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("row_shortcuts");
+        let kb_path = dir.join("keybindings.json");
+        std::fs::write(&kb_path, "[\n]").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_kb_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+        // Focus the row list (not the search input) as if clicking the row.
+        let row_bounds = vcx.debug_bounds("kb-row-0").expect("row 0");
+        vcx.simulate_click(row_bounds.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+
+        // Ctrl+K Ctrl+K -> Define.
+        vcx.simulate_keystrokes("ctrl-k ctrl-k");
+        vcx.run_until_parked();
+        ed.read_with(vcx, |ed, _| {
+            let w = ed.define.as_ref().expect("define widget should open on Ctrl+K Ctrl+K");
+            assert!(!w.add);
+        });
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+
+        // Ctrl+K Ctrl+A -> Add.
+        vcx.simulate_keystrokes("ctrl-k ctrl-a");
+        vcx.run_until_parked();
+        ed.read_with(vcx, |ed, _| {
+            let w = ed.define.as_ref().expect("define widget should open on Ctrl+K Ctrl+A");
+            assert!(w.add);
+        });
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+
+        // Ctrl+K Ctrl+E -> Change When.
+        vcx.simulate_keystrokes("ctrl-k ctrl-e");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("kb-when-input").is_some());
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(ed.read_with(vcx, |ed, _| ed.when_edit.is_none()));
+
+        // Ctrl+C -> Copy.
+        vcx.simulate_keystrokes("ctrl-c");
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()),
+            Some("{\n  \"key\": \"ctrl+j\",\n  \"command\": \"workbench.action.togglePanel\"\n}".to_string())
+        );
+
+        // Delete -> Remove.
+        vcx.simulate_keystrokes("delete");
+        vcx.run_until_parked();
+        let text = std::fs::read_to_string(&kb_path).unwrap();
+        let val = parse_json(&text);
+        assert_eq!(
+            val,
+            serde_json::json!([
+                { "key": "ctrl+j", "command": "-workbench.action.togglePanel" }
+            ])
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn invalid_keybindings_json_is_not_touched(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("invalid_kb_json");
+        let kb_path = dir.join("keybindings.json");
+        let broken = "[ { \"key\": \"ctrl+b\" \"command\": \"x\" } ]";
+        std::fs::write(&kb_path, broken).unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_kb_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_keystrokes("ctrl-b");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), broken);
+        let prompt = vcx.pending_prompt().expect("error prompt should be shown");
+        assert!(
+            prompt.0.starts_with("Error '")
+                && prompt
+                    .0
+                    .ends_with("' while editing the keybinding. Please open 'keybindings.json' file and check for errors."),
+            "unexpected error prompt: {:?}",
+            prompt.0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn missing_keybindings_json_is_created(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("missing_kb_json");
+        let kb_path = dir.join("keybindings.json");
+        assert!(!kb_path.exists());
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_kb_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+        // Use Add (Ctrl+K Ctrl+A) to append a single entry and compare with golden `kbAppendEmpty`.
+        let row_bounds = vcx.debug_bounds("kb-row-0").expect("row 0");
+        vcx.simulate_click(row_bounds.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("ctrl-k ctrl-a");
+        vcx.simulate_keystrokes("ctrl-b");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        let expected = "// Place your key bindings in this file to override the defaults\n[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]";
+        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), expected);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn dirty_keybindings_json_is_refused(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("dirty_kb_json");
+        let kb_path = dir.join("keybindings.json");
+        std::fs::write(&kb_path, "[\n]").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+
+        // Open keybindings.json and make an unsaved edit.
+        wb.update_in(vcx, |wb, window, cx| wb.open_path(kb_path.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let kb_view = wb.read_with(vcx, |wb, _| wb.area.active_view().cloned().unwrap());
+        kb_view.update(vcx, |v, cx| {
+            let full = edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            };
+            v.apply_server_edits(
+                &[edoctsur_text::Edit { range: full, text: "[\n    // dirty\n]".to_string() }],
+                false,
+                cx,
+            );
+        });
+        assert!(kb_view.read_with(vcx, |v, _| v.state.buffer.is_dirty()));
+
+        let ed = open_kb_tab(&wb, vcx);
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_keystrokes("ctrl-b");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        let prompt = vcx.pending_prompt().expect("dirty error prompt should be shown");
+        assert_eq!(
+            prompt.0,
+            "Unable to write because the keybindings configuration file has unsaved changes. Please save it first and then try again."
+        );
+        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), "[\n]");
+        let buf_text = kb_view.read_with(vcx, |v, _| {
+            v.state.buffer.text_in(edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            })
+        });
+        assert_eq!(buf_text, "[\n    // dirty\n]");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
