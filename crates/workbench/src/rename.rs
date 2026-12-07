@@ -1,21 +1,21 @@
 //! LSP rename: the box over the symbol (F2) and what an editor does with it: requests, keys, closing.
 use crate::colors::color;
 use crate::editor_view::{EditorFont, EditorView};
-use crate::keymap::{command_for, editor_command};
+use crate::keymap::command_for;
 use crate::lsp::LanguageServersGlobal;
 use crate::lsp::apply::apply_workspace_edit;
 use crate::references::Stamp;
 use crate::scale::ui_scale;
-use edoctsur_editor::{Command, EditorState, Selection, col_to_byte, word_at};
+use crate::text_input::LineModel;
+use edoctsur_editor::{col_to_byte, word_at};
 use edoctsur_lsp::client::RpcError;
 use edoctsur_lsp::uri::path_to_uri;
-use edoctsur_text::{Buffer, Position, Range as TextRange};
+use edoctsur_text::{Position, Range as TextRange};
 use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled, Task, UTF16Selection, div, px,
+    AnyElement, App, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled, Task, div, px,
 };
 use lsp_types::request::{PrepareRenameRequest, Rename as RenameRequest};
 use lsp_types::{OneOf, PrepareRenameResponse, RenameParams, TextDocumentIdentifier, TextDocumentPositionParams};
-use std::ops::Range;
 
 // source: .cache/code-oss/src/vs/editor/contrib/rename/browser/renameWidget.css and renameWidget.ts (_updateStyles, minWidth)
 const RADIUS: f32 = 4.0;
@@ -26,103 +26,6 @@ const MESSAGE_FONT_SIZE: f32 = 13.0;
 const CARET_WIDTH: f32 = 1.0;
 const NOT_RENAMEABLE: &str = "The element can't be renamed.";
 
-/// The one-line text field of the box: an editor state over a single line, and the IME composition in it.
-pub(crate) struct RenameInput {
-    state: EditorState,
-    marked: Option<TextRange>,
-}
-
-impl RenameInput {
-    /// With all of the text selected.
-    fn new(text: &str) -> Self {
-        let mut state = EditorState::new(Buffer::from_bytes(strip(text).as_bytes()).unwrap_or_default());
-        state.exec(Command::SelectAll);
-        RenameInput { state, marked: None }
-    }
-
-    pub(crate) fn text(&self) -> String {
-        self.state.buffer.line(0)
-    }
-
-    fn cols(&self, r: &Range<usize>) -> TextRange {
-        let len = self.state.buffer.line_len(0) as usize;
-        let (a, z) = (r.start.min(len) as u32, r.end.min(len) as u32);
-        TextRange { start: Position { line: 0, column: a.min(z) }, end: Position { line: 0, column: a.max(z) } }
-    }
-
-    /// What an input call replaces: its range, else the composition, else the selection.
-    fn target(&self, range: Option<Range<usize>>) -> TextRange {
-        range.map(|r| self.cols(&r)).or(self.marked).unwrap_or_else(|| self.state.primary().range())
-    }
-
-    pub(crate) fn text_for_range(&self, range: Range<usize>, adjusted: &mut Option<Range<usize>>) -> String {
-        let r = self.cols(&range);
-        *adjusted = Some(r.start.column as usize..r.end.column as usize);
-        self.state.buffer.text_in(r)
-    }
-
-    pub(crate) fn selection(&self) -> UTF16Selection {
-        let s = self.state.primary();
-        UTF16Selection { range: s.start().column as usize..s.end().column as usize, reversed: s.head < s.anchor }
-    }
-
-    pub(crate) fn marked(&self) -> Option<Range<usize>> {
-        self.marked.map(|m| m.start.column as usize..m.end.column as usize)
-    }
-
-    pub(crate) fn unmark(&mut self) {
-        self.marked = None;
-    }
-
-    pub(crate) fn replace(&mut self, range: Option<Range<usize>>, text: &str) {
-        let target = self.target(range);
-        self.state.replace(target, &strip(text), self.marked.is_some());
-        self.marked = None;
-    }
-
-    pub(crate) fn replace_and_mark(&mut self, range: Option<Range<usize>>, text: &str, selected: Option<Range<usize>>) {
-        let (target, text) = (self.target(range), strip(text));
-        self.state.replace(target, &text, self.marked.is_some());
-        self.marked = None;
-        if text.is_empty() {
-            return;
-        }
-        self.marked = Some(TextRange { start: target.start, end: self.state.primary().head });
-        if let Some(sel) = selected {
-            let at = |o: usize| Position { line: 0, column: target.start.column + o as u32 };
-            self.state.exec(Command::SetCursors(vec![Selection { anchor: at(sel.start), head: at(sel.end) }]));
-        }
-    }
-
-    /// Moving, selecting all and deleting; anything else is not the field's.
-    fn key(&mut self, key: &str) -> bool {
-        let Some(cmd) = command_for(key).and_then(|id| editor_command(id, 1)) else { return false };
-        if !matches!(
-            cmd,
-            Command::CursorLeft { .. }
-                | Command::CursorRight { .. }
-                | Command::CursorWordStartLeft { .. }
-                | Command::CursorWordEndRight { .. }
-                | Command::CursorHome { .. }
-                | Command::CursorEnd { .. }
-                | Command::SelectAll
-                | Command::DeleteLeft
-                | Command::DeleteRight
-                | Command::DeleteWordLeft
-                | Command::DeleteWordRight
-        ) {
-            return false;
-        }
-        self.state.exec(cmd);
-        self.marked = None;
-        true
-    }
-}
-
-fn strip(text: &str) -> String {
-    text.replace(['\r', '\n'], "")
-}
-
 /// A rename being asked for or typed: no input yet while prepareRename is out, and no input with a message when it failed.
 pub(crate) struct Rename {
     /// Where the symbol starts: the box covers it.
@@ -130,7 +33,7 @@ pub(crate) struct Rename {
     /// The cursor when F2 was pressed: where the rename is asked for.
     pos: Position,
     old: String,
-    pub(crate) input: Option<RenameInput>,
+    pub(crate) input: Option<LineModel>,
     pub(crate) message: Option<String>,
     stamp: Stamp,
     /// The running request; dropping it cancels it.
@@ -167,7 +70,7 @@ impl Rename {
         if let Some(input) = &self.input {
             let text = input.text();
             let at = |col: u32| measure(&text[..col_to_byte(&text, col)]);
-            let s = input.state.primary();
+            let s = input.primary();
             let (from, to, caret) = (at(s.start().column), at(s.end().column), at(s.head.column));
             widget = widget.child(
                 div()
@@ -213,11 +116,11 @@ impl Rename {
 type Prepared = Result<Option<PrepareRenameResponse>, RpcError>;
 
 impl EditorView {
-    pub(crate) fn rename_input(&self) -> Option<&RenameInput> {
+    pub(crate) fn rename_input(&self) -> Option<&LineModel> {
         self.rename.as_ref()?.input.as_ref()
     }
 
-    pub(crate) fn rename_input_mut(&mut self) -> Option<&mut RenameInput> {
+    pub(crate) fn rename_input_mut(&mut self) -> Option<&mut LineModel> {
         self.rename.as_mut()?.input.as_mut()
     }
 
@@ -281,7 +184,7 @@ impl EditorView {
         match found {
             Ok((at, old)) => {
                 rename.at = at;
-                rename.input = Some(RenameInput::new(&old));
+                rename.input = Some(LineModel::new(&old));
                 rename.old = old;
             }
             Err(message) => rename.message = Some(message),
@@ -292,7 +195,7 @@ impl EditorView {
     /// Enter: asks for the rename and applies what comes back; an error or an empty answer shows under the box.
     fn rename_commit(&mut self, cx: &mut Context<Self>) {
         let Some(rename) = self.rename.as_mut() else { return };
-        let Some(name) = rename.input.as_ref().map(RenameInput::text) else { return };
+        let Some(name) = rename.input.as_ref().map(LineModel::text) else { return };
         if rename.task.is_some() {
             return;
         }
