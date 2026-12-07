@@ -88,7 +88,12 @@ Found, small:
   - Alt+Tab away and back leaves no stuck Alt;
   - Win+. opens the emoji panel.
 - **Win+J was recorded as a bare "j".** Saving it bound `j` to Toggle Panel. Fixed: key names now keep Win, so a Win combo never runs a binding meant for the bare key. The widget ignores Win combos, because `keybindings.json` does not accept `win+` yet (VS Code does).
-- **Not compared with VS Code:** with Telex on, typing "aa" in the widget records a Backspace, because UniKey sends one to build "â".
+- **Win keys after the fix:**
+  - Win+J in the widget records nothing and saves nothing;
+  - `"key": "win+j"` in `keybindings.json` is skipped, with a warning on stderr only and no notice in the window, and Ctrl+J still works;
+  - Win+J in the editor types "j", as a plain Windows text box does;
+  - record-keys search showed `"win-j"` and now shows `"win+j"`.
+- **Not compared with VS Code:** with Telex on, typing "aa" in the widget records a Backspace, because UniKey sends one to build "â". VS Code may record the "â" as well. Pressing Ctrl+Shift alone records nothing in edoctsur; VS Code may show it.
 
 ## Needs a person
 

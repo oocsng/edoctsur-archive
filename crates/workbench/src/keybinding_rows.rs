@@ -147,18 +147,12 @@ pub fn user_settings_label(keys: &str) -> String {
     let part = |mut p: &str| {
         let mut tokens = Vec::new();
         loop {
-            if let Some(rest) = p.strip_prefix("ctrl-").filter(|r| !r.is_empty()) {
-                tokens.push("ctrl");
-                p = rest;
-            } else if let Some(rest) = p.strip_prefix("alt-").filter(|r| !r.is_empty()) {
-                tokens.push("alt");
-                p = rest;
-            } else if let Some(rest) = p.strip_prefix("shift-").filter(|r| !r.is_empty()) {
-                tokens.push("shift");
-                p = rest;
-            } else {
-                break;
-            }
+            let found = ["ctrl", "alt", "shift", "win"].into_iter().find_map(|m| {
+                p.strip_prefix(m).and_then(|r| r.strip_prefix('-')).filter(|r| !r.is_empty()).map(|r| (m, r))
+            });
+            let Some((m, rest)) = found else { break };
+            tokens.push(m);
+            p = rest;
         }
         tokens.push(p);
         tokens.join("+")
@@ -170,6 +164,12 @@ pub fn user_settings_label(keys: &str) -> String {
 mod tests {
     use super::*;
     use crate::keybindings::parse;
+
+    #[test]
+    fn user_settings_label_spells_win() {
+        assert_eq!(user_settings_label("win-j"), "win+j");
+        assert_eq!(user_settings_label("ctrl-shift-win-j ctrl-k"), "ctrl+shift+win+j ctrl+k");
+    }
 
     #[test]
     fn rows_include_unbound_commands() {
