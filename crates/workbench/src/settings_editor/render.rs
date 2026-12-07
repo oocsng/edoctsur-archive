@@ -2,7 +2,7 @@
 use super::{
     ListRow, NARROW_TOTAL_WIDTH, SettingsEditor, SettingsEditorEvent, TOC_MIN_WIDTH, effective_value,
 };
-use crate::colors::{color, hsla, rgba_or};
+use crate::colors::{color, color_or, hsla, rgba_or};
 use crate::controls::checkbox;
 use crate::editor_view::EditorFont;
 use crate::icons::icon;
@@ -11,9 +11,9 @@ use crate::scale::ui_scale;
 use crate::settings_editor::search::count_text;
 use crate::settings_schema::{Control, SettingDef, def};
 use gpui::{
-    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseMoveEvent,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, canvas, div, prelude::*, px,
-    transparent_black,
+    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, MouseButton,
+    MouseMoveEvent, ParentElement, Render, StatefulInteractiveElement, Styled, StyledText, TextRun, Window, canvas,
+    div, font, prelude::*, px, transparent_black,
 };
 
 // Code-OSS layout metrics (logical px, from settingsEditor2.css / settingsEditor2.js).
@@ -88,24 +88,25 @@ fn render_inline_nodes(
     row_idx: usize,
     cx: &mut Context<SettingsEditor>,
 ) -> AnyElement {
-    let s = ui_scale(cx);
     let fg = color(cx, "foreground");
     let link_fg = color(cx, "textLink.foreground");
-    let link_active = color(cx, "textLink.activeForeground");
     let pre_fg = color(cx, "textPreformat.foreground");
     let pre_bg = opt_color(cx, "textPreformat.background");
-    let pre_border = opt_color(cx, "textPreformat.border");
-    let code_family = cx
+    let ui_font = font("Segoe UI");
+    let code_font = cx
         .try_global::<EditorFont>()
-        .map(|f| f.font.family.clone())
-        .unwrap_or_else(|| "Consolas".into());
+        .map(|f| f.font.clone())
+        .unwrap_or_else(|| font("Consolas"));
 
-    let mut children: Vec<AnyElement> = Vec::new();
-    for (si, span) in inlines.iter().enumerate() {
+    let mut text = String::new();
+    let mut runs = Vec::with_capacity(inlines.len());
+    let mut clickable_ranges = Vec::new();
+    let mut targets: Vec<&'static str> = Vec::new();
+
+    for span in inlines {
         if span.text.is_empty() {
             continue;
         }
-        // `#setting.key#` links inside backticks or text
         if span.code
             && span.text.starts_with('#')
             && span.text.ends_with('#')
@@ -114,83 +115,85 @@ fn render_inline_nodes(
             let target_key = &span.text[1..span.text.len() - 1];
             if let Some(target_def) = def(target_key) {
                 let label = format!("{}: {}", target_def.category, target_def.label);
-                let target = target_def.key.as_str();
-                children.push(
-                    div()
-                        .id(("setting-ref", row_idx * 100 + si))
-                        .flex()
-                        .text_color(link_fg)
-                        .cursor_pointer()
-                        .hover(move |st| st.text_color(link_active).underline())
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.reveal_setting(target, cx);
-                        }))
-                        .child(label)
-                        .into_any_element(),
-                );
+                let start = text.len();
+                text.push_str(&label);
+                let end = text.len();
+                clickable_ranges.push(start..end);
+                targets.push(target_def.key.as_str());
+                runs.push(TextRun {
+                    len: label.len(),
+                    font: ui_font.clone(),
+                    color: link_fg,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                });
             } else {
-                children.push(
-                    div()
-                        .flex()
-                        .text_color(link_fg)
-                        .child(target_key.to_string())
-                        .into_any_element(),
-                );
+                text.push_str(target_key);
+                runs.push(TextRun {
+                    len: target_key.len(),
+                    font: ui_font.clone(),
+                    color: link_fg,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                });
             }
             continue;
         }
 
         if span.code {
-            let mut pill = div()
-                .flex()
-                .items_center()
-                .font_family(code_family.clone())
-                .text_size(px(CODE_FONT * s))
-                .py(px(CODE_PAD_Y * s))
-                .px(px(CODE_PAD_X * s))
-                .rounded(px(CODE_RADIUS * s))
-                .text_color(pre_fg)
-                .bg(pre_bg)
-                .child(span.text.clone());
-            if pre_border.a > 0.0 {
-                pill = pill.border_1().border_color(pre_border);
-            }
-            children.push(pill.into_any_element());
+            text.push_str(&span.text);
+            runs.push(TextRun {
+                len: span.text.len(),
+                font: code_font.clone(),
+                color: pre_fg,
+                background_color: (pre_bg.a > 0.0).then_some(pre_bg),
+                underline: None,
+                strikethrough: None,
+            });
             continue;
         }
 
-        if span.link {
-            children.push(
-                div()
-                    .id(("setting-link", row_idx * 100 + si))
-                    .flex()
-                    .text_color(link_fg)
-                    .hover(move |st| st.text_color(link_active).underline())
-                    .child(span.text.clone())
-                    .into_any_element(),
-            );
-            continue;
-        }
-
-        let mut el = div().text_color(fg).child(span.text.clone());
+        let mut f = ui_font.clone();
         if base_bold || span.bold {
-            el = el.font_weight(FontWeight::BOLD);
+            f.weight = FontWeight::BOLD;
         }
         if span.italic {
-            el = el.italic();
+            f.style = gpui::FontStyle::Italic;
         }
-        children.push(el.into_any_element());
+        let color = if span.link { link_fg } else { fg };
+        text.push_str(&span.text);
+        runs.push(TextRun {
+            len: span.text.len(),
+            font: f,
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
     }
 
-    div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .items_baseline()
-        .gap_x(px(0.0))
-        .children(children)
-        .into_any_element()
+    let styled = StyledText::new(text).with_runs(runs);
+    if clickable_ranges.is_empty() {
+        div().w_full().min_w_0().child(styled).into_any_element()
+    } else {
+        let entity = cx.entity().downgrade();
+        div()
+            .w_full()
+            .min_w_0()
+            .child(
+                InteractiveText::new(("setting-md", row_idx), styled).on_click(
+                    clickable_ranges,
+                    move |range_ix, _, cx| {
+                        if let Some(&target) = targets.get(range_ix) {
+                            let _ = entity.update(cx, |this, cx| this.reveal_setting(target, cx));
+                        }
+                    },
+                ),
+            )
+            .into_any_element()
+    }
 }
 
 fn render_markdown_blocks(blocks: &[Block], row_idx: usize, cx: &mut Context<SettingsEditor>) -> AnyElement {
@@ -244,7 +247,7 @@ fn render_markdown_blocks(blocks: &[Block], row_idx: usize, cx: &mut Context<Set
         })
         .collect();
 
-    div().w_full().flex().flex_col().gap(px(4.0 * s)).children(children).into_any_element()
+    div().w_full().min_w_0().flex().flex_col().gap(px(4.0 * s)).children(children).into_any_element()
 }
 
 impl SettingsEditor {
@@ -253,7 +256,7 @@ impl SettingsEditor {
             let blocks = markdown::parse(&sdef.description);
             render_markdown_blocks(&blocks, row_idx, cx)
         } else {
-            div().w_full().child(sdef.description.clone()).into_any_element()
+            div().w_full().min_w_0().child(sdef.description.clone()).into_any_element()
         }
     }
 
@@ -426,26 +429,71 @@ impl SettingsEditor {
             .child(div().text_color(header_fg).child(sdef.label.clone()));
 
         let desc = self.render_description(sdef, row_idx, cx);
+        let desc_sel = if commonly_used { format!("setting-desc-cu-{key}") } else { format!("setting-desc-{key}") };
+        let validation_err = self.validation_errors.get(key).cloned();
+        let err_bg = color(cx, "inputValidation.errorBackground");
+        let err_border = color(cx, "inputValidation.errorBorder");
+        let err_fg = color_or(cx, &["inputValidation.errorForeground", "foreground"]);
+        let render_error = |msg: String| {
+            div()
+                .debug_selector(move || format!("setting-error-{key}"))
+                .mt(px(4.0 * s))
+                .px(px(6.0 * s))
+                .py(px(4.0 * s))
+                .bg(err_bg)
+                .border_1()
+                .border_color(err_border)
+                .text_color(err_fg)
+                .text_size(px(12.0 * s))
+                .child(msg)
+        };
 
         let body: AnyElement = match &sdef.control {
             Control::Bool => {
                 let checked = effective_value(sdef, &self.user).as_bool().unwrap_or(false);
+                let bool_sel = if commonly_used { format!("setting-bool-cu-{key}") } else { format!("setting-bool-{key}") };
                 div()
                     .w_full()
+                    .min_w_0()
                     .mt(px(DESC_MARGIN_TOP * s))
                     .flex()
                     .items_start()
-                    .child(checkbox(("setting-bool", row_idx), checked, cx))
-                    .child(div().flex_1().min_w_0().text_color(fg).opacity(0.9).child(desc))
+                    .child(
+                        checkbox(("setting-bool", row_idx), checked, cx)
+                            .debug_selector(move || bool_sel.clone())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_bool(key, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || desc_sel.clone())
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(fg)
+                            .opacity(0.9)
+                            .child(desc),
+                    )
                     .into_any_element()
             }
             Control::Number { .. } => {
                 let control = self.text_inputs.get(&(commonly_used, key)).cloned();
                 div()
                     .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                    .child(
+                        div()
+                            .debug_selector(move || desc_sel.clone())
+                            .w_full()
+                            .min_w_0()
+                            .mt(px(DESC_MARGIN_TOP * s))
+                            .text_color(fg)
+                            .opacity(0.9)
+                            .child(desc),
+                    )
                     .child(
                         div()
                             .mt(px(VALUE_MARGIN_TOP * s))
@@ -453,49 +501,88 @@ impl SettingsEditor {
                             .min_w(px(NUMBER_MIN_WIDTH * s))
                             .children(control),
                     )
+                    .children(validation_err.map(render_error))
                     .into_any_element()
             }
             Control::Text => {
                 let control = self.text_inputs.get(&(commonly_used, key)).cloned();
                 div()
                     .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                    .child(
+                        div()
+                            .debug_selector(move || desc_sel.clone())
+                            .w_full()
+                            .min_w_0()
+                            .mt(px(DESC_MARGIN_TOP * s))
+                            .text_color(fg)
+                            .opacity(0.9)
+                            .child(desc),
+                    )
                     .child(div().mt(px(VALUE_MARGIN_TOP * s)).w(px(TEXT_WIDTH * s)).children(control))
+                    .children(validation_err.map(render_error))
                     .into_any_element()
             }
             Control::Enum { .. } | Control::ColorTheme | Control::IconTheme => {
                 let control = self.select_boxes.get(&(commonly_used, key)).cloned();
                 div()
                     .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
+                    .child(
+                        div()
+                            .debug_selector(move || desc_sel.clone())
+                            .w_full()
+                            .min_w_0()
+                            .mt(px(DESC_MARGIN_TOP * s))
+                            .text_color(fg)
+                            .opacity(0.9)
+                            .child(desc),
+                    )
                     .child(div().mt(px(VALUE_MARGIN_TOP * s)).children(control))
                     .into_any_element()
             }
-            Control::Complex => div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(div().w_full().mt(px(DESC_MARGIN_TOP * s)).text_color(fg).opacity(0.9).child(desc))
-                .child(
-                    div()
-                        .id(("setting-edit-json", row_idx))
-                        .debug_selector(move || format!("setting-edit-json-{key}"))
-                        .mt(px(VALUE_MARGIN_TOP * s))
-                        .text_color(link_fg)
-                        .opacity(0.9)
-                        .cursor_pointer()
-                        .hover(move |st| st.text_color(link_active).underline())
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(SettingsEditorEvent::OpenSettingsJson);
-                        }))
-                        .child("Edit in settings.json"),
-                )
-                .into_any_element(),
+            Control::Complex => {
+                let edit_sel = if commonly_used {
+                    format!("setting-edit-json-cu-{key}")
+                } else {
+                    format!("setting-edit-json-{key}")
+                };
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .debug_selector(move || desc_sel.clone())
+                            .w_full()
+                            .min_w_0()
+                            .mt(px(DESC_MARGIN_TOP * s))
+                            .text_color(fg)
+                            .opacity(0.9)
+                            .child(desc),
+                    )
+                    .child(
+                        div()
+                            .id(("setting-edit-json", row_idx))
+                            .debug_selector(move || edit_sel.clone())
+                            .mt(px(VALUE_MARGIN_TOP * s))
+                            .text_color(link_fg)
+                            .opacity(0.9)
+                            .cursor_pointer()
+                            .hover(move |st| st.text_color(link_active).underline())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(SettingsEditorEvent::EditInSettingsJson { key });
+                            }))
+                            .child("Edit in settings.json"),
+                    )
+                    .into_any_element()
+            }
         };
 
         let mod_bar = is_modified.then(|| {
@@ -510,9 +597,10 @@ impl SettingsEditor {
                 .bg(mod_color)
         });
 
+        let gear_sel = if commonly_used { format!("setting-gear-cu-{key}") } else { format!("setting-gear-{key}") };
         let gear = div()
             .id(("setting-gear", row_idx))
-            .debug_selector(move || format!("setting-gear-{key}"))
+            .debug_selector(move || gear_sel.clone())
             .absolute()
             .left(px(GEAR_LEFT * s))
             .top(px(GEAR_TOP * s))
@@ -525,6 +613,10 @@ impl SettingsEditor {
             .cursor_pointer()
             .opacity(if show_gear { 1.0 } else { 0.0 })
             .hover(move |st| st.bg(toolbar_hover))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |_, ev: &gpui::ClickEvent, _, cx| {
+                cx.emit(SettingsEditorEvent::OpenGearMenu { key, at: ev.position() });
+            }))
             .child(icon("gear", GEAR_ICON_SIZE * s, fg));
 
         let pad_bottom = if is_bool { ITEM_BOOL_PAD_BOTTOM } else { ITEM_PAD_BOTTOM };
@@ -536,11 +628,13 @@ impl SettingsEditor {
             transparent_black()
         };
 
+        let row_sel = if commonly_used { format!("setting-row-cu-{key}") } else { format!("setting-row-{key}") };
         div()
             .id(("setting-row", row_idx))
-            .debug_selector(move || format!("setting-row-{key}"))
+            .debug_selector(move || row_sel.clone())
             .relative()
             .w_full()
+            .min_w_0()
             .pt(px(ITEM_PAD_TOP * s))
             .px(px(ITEM_PAD_X * s))
             .pb(px(pad_bottom * s))
@@ -614,6 +708,7 @@ impl SettingsEditor {
 
 impl Render for SettingsEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_focused_input(window, cx);
         let s = ui_scale(cx);
         let fg = color(cx, "foreground");
         let sash_border = color(cx, "settings.sashBorder");

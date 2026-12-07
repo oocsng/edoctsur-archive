@@ -80,6 +80,31 @@ pub struct Workbench {
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
     pub(crate) command_history: crate::quick_input::CommandHistory,
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
+    #[cfg(test)]
+    pub(crate) user_dir_override: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UserFile {
+    Settings,
+    Keybindings,
+}
+
+const INVALID_SETTINGS_JSON_ERROR: &str =
+    "Unable to write into user settings. Please open the user settings to correct errors/warnings in it and try again.";
+const DIRTY_KEYBINDINGS_ERROR: &str =
+    "Unable to write because the keybindings configuration file has unsaved changes. Please save it first and then try again.";
+
+fn find_json_key_line(text: &str, key: &str) -> Option<u32> {
+    if let Ok(parsed) = jsonc_parser::parse_to_ast(text, &Default::default(), &Default::default())
+        && let Some(jsonc_parser::ast::Value::Object(obj)) = parsed.value
+        && let Some(prop) = obj.properties.iter().find(|p| p.name.as_str() == key)
+    {
+        let start = prop.range.start.min(text.len());
+        return Some(text[..start].bytes().filter(|&b| b == b'\n').count() as u32);
+    }
+    let needle = format!("\"{key}\"");
+    text.lines().position(|l| l.contains(&needle)).map(|i| i as u32)
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
@@ -145,6 +170,8 @@ impl Workbench {
                 cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
             ),
             context_menu: None,
+            #[cfg(test)]
+            user_dir_override: None,
         }
     }
 
@@ -185,7 +212,7 @@ impl Workbench {
             "workbench.action.files.openFolder" => self.pick_folder(window, cx),
             "workbench.action.openGlobalKeybindingsFile" => {
                 self.open_user_json(
-                    crate::settings::user_keybindings_path(),
+                    self.user_file_path(UserFile::Keybindings),
                     crate::keybindings::INITIAL_KEYBINDINGS_JSON,
                     window,
                     cx,
@@ -193,7 +220,7 @@ impl Workbench {
             }
             "workbench.action.openSettingsJson" => {
                 self.open_user_json(
-                    crate::settings::user_settings_path(),
+                    self.user_file_path(UserFile::Settings),
                     crate::keybindings::INITIAL_SETTINGS_JSON,
                     window,
                     cx,
@@ -255,6 +282,226 @@ impl Workbench {
             }
         }
         self.open_path(path, false, window, cx);
+    }
+
+    pub(crate) fn user_file_path(&self, file: UserFile) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(dir) = &self.user_dir_override {
+            let name = match file {
+                UserFile::Settings => "settings.json",
+                UserFile::Keybindings => "keybindings.json",
+            };
+            return Some(dir.join(name));
+        }
+        match file {
+            UserFile::Settings => crate::settings::user_settings_path(),
+            UserFile::Keybindings => crate::settings::user_keybindings_path(),
+        }
+    }
+
+    fn find_open_text_tab(&self, target: &std::path::Path, cx: &App) -> Option<(u64, gpui::Entity<crate::editor_view::EditorView>)> {
+        self.area.content.iter().find_map(|(&id, c)| match c {
+            crate::editor_area::TabContent::Text(v) if v.read(cx).path.as_deref() == Some(target) => Some((id, v.clone())),
+            _ => None,
+        })
+    }
+
+    fn read_user_file_text(&self, file: UserFile, cx: &App) -> Option<String> {
+        let target = self.user_file_path(file)?;
+        if let Some((_, view)) = self.find_open_text_tab(&target, cx) {
+            let buf = &view.read(cx).state.buffer;
+            return Some(buf.text_in(edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            }));
+        }
+        std::fs::read_to_string(&target).ok()
+    }
+
+    pub(crate) fn edit_user_file(
+        &mut self,
+        file: UserFile,
+        path: &[crate::json_edit::Seg<'_>],
+        value: Option<&serde_json::Value>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let target = self
+            .user_file_path(file)
+            .ok_or_else(|| "Unable to resolve user configuration path.".to_string())?;
+        self.sync_dirty(cx);
+
+        let open_tab = self.find_open_text_tab(&target, cx);
+        if let Some((_, ref view)) = open_tab
+            && view.read(cx).state.buffer.is_dirty()
+            && file == UserFile::Keybindings
+        {
+            return Err(DIRTY_KEYBINDINGS_ERROR.to_string());
+        }
+
+        let current_text = if let Some((_, ref view)) = open_tab {
+            let buf = &view.read(cx).state.buffer;
+            buf.text_in(edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            })
+        } else {
+            match std::fs::read_to_string(&target) {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => match file {
+                    UserFile::Settings => crate::keybindings::INITIAL_SETTINGS_JSON.to_string(),
+                    UserFile::Keybindings => crate::keybindings::INITIAL_KEYBINDINGS_JSON.to_string(),
+                },
+                Err(e) => return Err(e.to_string()),
+            }
+        };
+
+        let fmt = crate::json_edit::detect_format(&current_text);
+        let updated = crate::json_edit::set_property(&current_text, path, value, fmt).map_err(|e| match file {
+            UserFile::Settings => INVALID_SETTINGS_JSON_ERROR.to_string(),
+            UserFile::Keybindings => {
+                format!("Error '{e}' while editing the keybinding. Please open 'keybindings.json' file and check for errors.")
+            }
+        })?;
+
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+
+        if let Some((tab_id, view)) = open_tab {
+            if updated != current_text {
+                let full = edoctsur_text::Range {
+                    start: edoctsur_text::Position { line: 0, column: 0 },
+                    end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+                };
+                view.update(cx, |v, cx| {
+                    v.apply_server_edits(&[edoctsur_text::Edit { range: full, text: updated }], false, cx);
+                });
+            }
+            let bytes = view.read(cx).state.buffer.to_bytes();
+            edoctsur_text::save_atomic(&target, &bytes).map_err(|e| e.to_string())?;
+            view.update(cx, |v, cx| {
+                v.state.buffer.mark_saved();
+                v.on_saved(target.clone(), cx);
+                cx.notify();
+            });
+            self.area.model.set_dirty(tab_id, false);
+            cx.notify();
+        } else {
+            edoctsur_text::save_atomic(&target, updated.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn write_setting(
+        &mut self,
+        editor: Option<gpui::Entity<crate::settings_editor::SettingsEditor>>,
+        key: &'static str,
+        value: Option<&serde_json::Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match self.edit_user_file(UserFile::Settings, &[crate::json_edit::Seg::Key(key)], value, window, cx) {
+            Ok(()) => true,
+            Err(err) => {
+                self.show_error(err, String::new(), window, cx);
+                if let Some(ed) = editor {
+                    let fallback = cx
+                        .try_global::<UserSettingsJson>()
+                        .map(|g| g.0.clone())
+                        .or_else(|| {
+                            self.read_user_file_text(UserFile::Settings, cx)
+                                .and_then(|t| crate::settings::parse_settings_json(&t).as_object().cloned())
+                        })
+                        .unwrap_or_default();
+                    ed.update(cx, |ed, cx| ed.set_user_values(fallback, cx));
+                }
+                false
+            }
+        }
+    }
+
+    pub(crate) fn edit_setting_in_json(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let already_present = self
+            .read_user_file_text(UserFile::Settings, cx)
+            .and_then(|t| crate::settings::parse_settings_json(&t).as_object().map(|m| m.contains_key(key)))
+            .unwrap_or(false);
+        if !already_present
+            && let Some(sdef) = crate::settings_schema::def(key)
+            && let Err(err) = self.edit_user_file(
+                UserFile::Settings,
+                &[crate::json_edit::Seg::Key(key)],
+                Some(&sdef.default),
+                window,
+                cx,
+            )
+        {
+            self.show_error(err, String::new(), window, cx);
+        }
+        self.open_user_json(
+            self.user_file_path(UserFile::Settings),
+            crate::keybindings::INITIAL_SETTINGS_JSON,
+            window,
+            cx,
+        );
+        if let Some(view) = self.area.active_view().cloned() {
+            let text = view.read(cx).state.buffer.text_in(edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            });
+            if let Some(line) = find_json_key_line(&text, key) {
+                view.update(cx, |v, cx| v.reveal_position(edoctsur_text::Position { line, column: 0 }, cx));
+            }
+        }
+    }
+
+    pub(crate) fn open_setting_gear_menu(
+        &mut self,
+        editor: gpui::Entity<crate::settings_editor::SettingsEditor>,
+        key: &'static str,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(sdef) = crate::settings_schema::def(key) else {
+            return;
+        };
+        let (is_modified, effective_val) = editor.read_with(cx, |ed, _| {
+            let modified = ed.user.contains_key(key);
+            let val = ed.user.get(key).unwrap_or(&sdef.default).clone();
+            (modified, val)
+        });
+        let editor_for_reset = editor.clone();
+        let entries = vec![
+            crate::context_menu::MenuEntry::Action {
+                label: "Reset Setting".to_string(),
+                keys: None,
+                enabled: is_modified,
+                run: std::rc::Rc::new(move |wb, window, cx| {
+                    editor_for_reset.update(cx, |ed, _| ed.cancel_pending_for(key));
+                    if wb.write_setting(Some(editor_for_reset.clone()), key, None, window, cx) {
+                        editor_for_reset.update(cx, |ed, cx| ed.apply_reset_local(key, cx));
+                    }
+                }),
+            },
+            crate::context_menu::MenuEntry::Action {
+                label: "Copy Setting ID".to_string(),
+                keys: None,
+                enabled: true,
+                run: std::rc::Rc::new(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(key.to_string()));
+                }),
+            },
+            crate::context_menu::MenuEntry::Action {
+                label: "Copy Setting as JSON".to_string(),
+                keys: None,
+                enabled: true,
+                run: std::rc::Rc::new(move |_, _, cx| {
+                    let json = serde_json::to_string_pretty(&effective_val).unwrap_or_else(|_| effective_val.to_string());
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("\"{key}\": {json}")));
+                }),
+            },
+        ];
+        self.show_context_menu(crate::context_menu::ContextMenu { at, entries, above: false }, cx);
     }
 
     pub(crate) fn context_keys(&self, window: &Window, cx: &App) -> ContextKeys {

@@ -103,9 +103,27 @@ impl Workbench {
             return self.tabs_changed(true, window, cx);
         }
         let editor = cx.new(|cx| SettingsEditor::new(window, cx));
-        cx.subscribe_in(&editor, window, |wb, _, ev: &SettingsEditorEvent, window, cx| match ev {
+        #[cfg(test)]
+        if self.user_dir_override.is_some() {
+            let map = self
+                .user_file_path(crate::app::UserFile::Settings)
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .and_then(|t| crate::settings::parse_settings_json(&t).as_object().cloned())
+                .unwrap_or_default();
+            editor.update(cx, |ed, cx| ed.set_user_values(map, cx));
+        }
+        cx.subscribe_in(&editor, window, |wb, ed, ev: &SettingsEditorEvent, window, cx| match ev {
             SettingsEditorEvent::OpenSettingsJson => {
                 wb.run_command("workbench.action.openSettingsJson", window, cx);
+            }
+            SettingsEditorEvent::WriteSetting { key, value } => {
+                wb.write_setting(Some(ed.clone()), key, value.as_ref(), window, cx);
+            }
+            SettingsEditorEvent::EditInSettingsJson { key } => {
+                wb.edit_setting_in_json(key, window, cx);
+            }
+            SettingsEditorEvent::OpenGearMenu { key, at } => {
+                wb.open_setting_gear_menu(ed.clone(), key, *at, cx);
             }
         })
         .detach();
@@ -127,19 +145,25 @@ impl Workbench {
     /// The tab list changed: drop what no tab shows any more and hand focus to the active tab if asked.
     pub(crate) fn tabs_changed(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let model = &self.area.model;
-        let removed: Vec<gpui::Entity<EditorView>> = self
-            .area
-            .content
-            .iter()
-            .filter(|(id, _)| model.get(**id).is_none())
-            .filter_map(|(_, c)| match c {
-                TabContent::Text(v) => Some(v.clone()),
-                TabContent::Settings(_) | TabContent::Notice { .. } => None,
-            })
-            .collect();
+        let mut removed_views: Vec<gpui::Entity<EditorView>> = Vec::new();
+        let mut removed_settings: Vec<gpui::Entity<SettingsEditor>> = Vec::new();
+        for (id, c) in &self.area.content {
+            if model.get(*id).is_none() {
+                match c {
+                    TabContent::Text(v) => removed_views.push(v.clone()),
+                    TabContent::Settings(ed) => removed_settings.push(ed.clone()),
+                    TabContent::Notice { .. } => {}
+                }
+            }
+        }
         self.area.content.retain(|id, _| model.get(*id).is_some());
-        for v in removed {
+        for v in removed_views {
             v.update(cx, |v, cx| v.close_lsp(cx));
+        }
+        for ed in removed_settings {
+            if let Some(pending) = ed.update(cx, |ed, _| ed.take_pending_write()) {
+                self.write_setting(None, pending.key, pending.value.as_ref(), window, cx);
+            }
         }
         if let Some(path) = self.area.model.active().and_then(|id| self.area.model.get(id)).and_then(|t| t.path.clone()) {
             self.area.record_history(path);
@@ -147,7 +171,7 @@ impl Workbench {
         if focus {
             match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
                 Some(TabContent::Text(v)) => window.focus(&v.focus_handle(cx), cx),
-                Some(TabContent::Settings(ed)) => window.focus(&ed.focus_handle(cx), cx),
+                Some(TabContent::Settings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
                 _ => window.focus(&self.focus, cx),
             }
         }

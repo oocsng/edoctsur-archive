@@ -3,12 +3,13 @@ mod render;
 pub mod search;
 
 use crate::app::{ContributionsGlobal, UserSettingsJson};
-use crate::controls::{SelectBox, SelectOption};
+use crate::controls::{SelectBox, SelectBoxEvent, SelectOption};
 use crate::settings::load_user_settings_json;
 use crate::settings_schema::{Control, SettingDef, TocNode, def, schema};
 use crate::text_input::{TextInput, TextInputEvent};
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, ScrollHandle, Task, Window,
+    App, AppContext, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point, ScrollHandle, Task,
+    Window,
 };
 use search::{search_settings, search_settings_with_user};
 use serde_json::{Map, Value};
@@ -18,13 +19,24 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub(crate) const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
+pub(crate) const SETTING_UPDATE_FAST_DEBOUNCE: Duration = Duration::from_millis(200);
+pub(crate) const SETTING_UPDATE_SLOW_DEBOUNCE: Duration = Duration::from_millis(1000);
 pub(crate) const TOC_DEFAULT_WIDTH: f32 = 200.0;
 pub(crate) const TOC_MIN_WIDTH: f32 = 100.0;
 pub(crate) const NARROW_TOTAL_WIDTH: f32 = 200.0 + 500.0;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SettingsEditorEvent {
     OpenSettingsJson,
+    WriteSetting { key: &'static str, value: Option<Value> },
+    EditInSettingsJson { key: &'static str },
+    OpenGearMenu { key: &'static str, at: Point<Pixels> },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PendingWrite {
+    pub key: &'static str,
+    pub value: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +68,10 @@ pub struct SettingsEditor {
     pub(crate) focused_row: Option<usize>,
     pub(crate) text_inputs: HashMap<(bool, &'static str), Entity<TextInput>>,
     pub(crate) select_boxes: HashMap<(bool, &'static str), Entity<SelectBox>>,
+    pub(crate) validation_errors: HashMap<&'static str, String>,
+    focused_input: Option<(bool, &'static str)>,
+    pending_write: Option<PendingWrite>,
+    write_task: Option<Task<()>>,
     focus: FocusHandle,
     search_task: Option<Task<()>>,
 }
@@ -145,6 +161,79 @@ pub(crate) fn format_enum_value(val: &Value) -> String {
     }
 }
 
+fn format_bound(n: f64) -> String {
+    if n.fract() == 0.0 && n.is_finite() {
+        format!("{}", n as i64)
+    } else {
+        n.to_string()
+    }
+}
+
+fn values_equal(a: &Value, b: &Value) -> bool {
+    if a == b {
+        return true;
+    }
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+pub(crate) fn validate(def: &SettingDef, text: &str) -> Result<Value, String> {
+    match &def.control {
+        Control::Number { integer, min, max } => {
+            let trimmed = text.trim();
+            let n: f64 = trimmed
+                .parse()
+                .ok()
+                .filter(|v: &f64| v.is_finite())
+                .ok_or_else(|| "Value must be a number.".to_string())?;
+            if *integer && n.fract() != 0.0 {
+                return Err("Value must be an integer.".to_string());
+            }
+            if let Some(lo) = min
+                && n < *lo
+            {
+                return Err(format!("Value must be greater than or equal to {}.", format_bound(*lo)));
+            }
+            if let Some(hi) = max
+                && n > *hi
+            {
+                return Err(format!("Value must be less than or equal to {}.", format_bound(*hi)));
+            }
+            if n.fract() == 0.0 && n >= i64::MIN as f64 && n <= i64::MAX as f64 {
+                Ok(Value::Number(serde_json::Number::from(n as i64)))
+            } else {
+                serde_json::Number::from_f64(n)
+                    .map(Value::Number)
+                    .ok_or_else(|| "Value must be a number.".to_string())
+            }
+        }
+        Control::Text => Ok(Value::String(text.to_string())),
+        _ => Ok(Value::String(text.to_string())),
+    }
+}
+
+fn select_value_at(def: &SettingDef, idx: usize, cx: &App) -> Option<Value> {
+    match &def.control {
+        Control::Enum { values, .. } => values.get(idx).cloned(),
+        Control::ColorTheme => cx.try_global::<ContributionsGlobal>().and_then(|c| {
+            c.0.themes.get(idx).map(|t| {
+                Value::String(if t.id.is_empty() { t.label.clone() } else { t.id.clone() })
+            })
+        }),
+        Control::IconTheme => {
+            if idx == 0 {
+                Some(Value::Null)
+            } else {
+                cx.try_global::<ContributionsGlobal>()
+                    .and_then(|c| c.0.icon_themes.get(idx - 1).map(|t| Value::String(t.id.clone())))
+            }
+        }
+        _ => None,
+    }
+}
+
 fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<SelectOption>, usize) {
     match &def.control {
         Control::Enum { values, descriptions, .. } => {
@@ -227,7 +316,8 @@ impl SettingsEditor {
         })
         .detach();
 
-        cx.observe_global::<UserSettingsJson>(|this, cx| {
+        cx.observe_global_in::<UserSettingsJson>(window, |this, window, cx| {
+            this.refresh_focused_input(window, cx);
             let map = cx.global::<UserSettingsJson>().0.clone();
             this.set_user_values(map, cx);
         })
@@ -254,6 +344,13 @@ impl SettingsEditor {
                             ti.set_text_at_end(&init, cx);
                             ti
                         });
+                        cx.subscribe(&input, move |this, input, ev: &TextInputEvent, cx| {
+                            if *ev == TextInputEvent::Changed {
+                                let text = input.read(cx).text();
+                                this.on_text_changed(cu, key, &text, cx);
+                            }
+                        })
+                        .detach();
                         text_inputs.insert((cu, key), input);
                     }
                 }
@@ -262,6 +359,11 @@ impl SettingsEditor {
                     for &cu in slots {
                         let opts = options.clone();
                         let sb = cx.new(|cx| SelectBox::new(opts, selected, cx));
+                        cx.subscribe(&sb, move |this, _, ev: &SelectBoxEvent, cx| {
+                            let SelectBoxEvent::Changed(idx) = *ev;
+                            this.on_select_changed(cu, key, idx, cx);
+                        })
+                        .detach();
                         select_boxes.insert((cu, key), sb);
                     }
                 }
@@ -288,6 +390,10 @@ impl SettingsEditor {
             focused_row: None,
             text_inputs,
             select_boxes,
+            validation_errors: HashMap::new(),
+            focused_input: None,
+            pending_write: None,
+            write_task: None,
             focus,
             search_task: None,
         }
@@ -295,6 +401,13 @@ impl SettingsEditor {
 
     pub fn is_searching(&self) -> bool {
         !self.active_query.trim().is_empty()
+    }
+
+    pub(crate) fn refresh_focused_input(&mut self, window: &Window, cx: &App) {
+        self.focused_input = self
+            .text_inputs
+            .iter()
+            .find_map(|(&slot, input)| input.focus_handle(cx).is_focused(window).then_some(slot));
     }
 
     pub fn set_user_values(&mut self, user: Map<String, Value>, cx: &mut Context<Self>) {
@@ -309,7 +422,10 @@ impl SettingsEditor {
     }
 
     fn sync_controls(&self, cx: &mut Context<Self>) {
-        for (&(_, key), input) in &self.text_inputs {
+        for (&slot @ (_, key), input) in &self.text_inputs {
+            if self.focused_input == Some(slot) {
+                continue;
+            }
             if let Some(sdef) = def(key) {
                 let text = format_text_or_number(sdef, effective_value(sdef, &self.user));
                 input.update(cx, |ti, cx| {
@@ -325,6 +441,114 @@ impl SettingsEditor {
                 sb.update(cx, |s, cx| s.set_selected(selected, cx));
             }
         }
+    }
+
+    pub(crate) fn toggle_bool(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let Some(sdef) = def(key) else { return };
+        let current = effective_value(sdef, &self.user).as_bool().unwrap_or(false);
+        self.schedule_write(key, Value::Bool(!current), SETTING_UPDATE_FAST_DEBOUNCE, cx);
+    }
+
+    fn on_text_changed(&mut self, source_cu: bool, key: &'static str, text: &str, cx: &mut Context<Self>) {
+        let Some(sdef) = def(key) else { return };
+        match validate(sdef, text) {
+            Ok(val) => {
+                self.validation_errors.remove(key);
+                for &cu in &[false, true] {
+                    if let Some(input) = self.text_inputs.get(&(cu, key)) {
+                        input.update(cx, |ti, cx| {
+                            ti.set_error(false, cx);
+                            if cu != source_cu && ti.text() != text {
+                                ti.set_text_at_end(text, cx);
+                            }
+                        });
+                    }
+                }
+                self.schedule_write(key, val, SETTING_UPDATE_SLOW_DEBOUNCE, cx);
+            }
+            Err(msg) => {
+                self.validation_errors.insert(key, msg);
+                self.cancel_pending_for(key);
+                for &cu in &[false, true] {
+                    if let Some(input) = self.text_inputs.get(&(cu, key)) {
+                        input.update(cx, |ti, cx| ti.set_error(true, cx));
+                    }
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn on_select_changed(&mut self, source_cu: bool, key: &'static str, idx: usize, cx: &mut Context<Self>) {
+        let Some(sdef) = def(key) else { return };
+        let Some(val) = select_value_at(sdef, idx, cx) else { return };
+        if let Some(other) = self.select_boxes.get(&(!source_cu, key)) {
+            other.update(cx, |sb, cx| sb.set_selected(idx, cx));
+        }
+        self.schedule_write(key, val, SETTING_UPDATE_FAST_DEBOUNCE, cx);
+    }
+
+    fn schedule_write(&mut self, key: &'static str, new_value: Value, delay: Duration, cx: &mut Context<Self>) {
+        let Some(sdef) = def(key) else { return };
+        if self.pending_write.as_ref().is_some_and(|p| p.key != key) {
+            self.flush_pending_write(cx);
+        }
+        let write_val = if values_equal(&new_value, &sdef.default) { None } else { Some(new_value) };
+        match &write_val {
+            Some(v) => {
+                self.user.insert(key.to_string(), v.clone());
+            }
+            None => {
+                self.user.remove(key);
+            }
+        }
+        self.pending_write = Some(PendingWrite { key, value: write_val });
+        self.write_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            this.update(cx, |ed, cx| ed.flush_pending_write(cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn flush_pending_write(&mut self, cx: &mut Context<Self>) {
+        self.write_task = None;
+        if let Some(pending) = self.pending_write.take() {
+            cx.emit(SettingsEditorEvent::WriteSetting { key: pending.key, value: pending.value });
+        }
+    }
+
+    pub(crate) fn take_pending_write(&mut self) -> Option<PendingWrite> {
+        self.write_task = None;
+        self.pending_write.take()
+    }
+
+    pub(crate) fn cancel_pending_for(&mut self, key: &'static str) {
+        if self.pending_write.as_ref().is_some_and(|p| p.key == key) {
+            self.pending_write = None;
+            self.write_task = None;
+        }
+    }
+
+    pub(crate) fn apply_reset_local(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        self.user.remove(key);
+        self.validation_errors.remove(key);
+        if let Some(sdef) = def(key) {
+            let val = effective_value(sdef, &self.user);
+            let text = format_text_or_number(sdef, val);
+            for &cu in &[false, true] {
+                if let Some(input) = self.text_inputs.get(&(cu, key)) {
+                    input.update(cx, |ti, cx| {
+                        ti.set_error(false, cx);
+                        ti.set_text_at_end(&text, cx);
+                    });
+                }
+                if let Some(sb) = self.select_boxes.get(&(cu, key)) {
+                    let (_, selected) = select_options_and_index(sdef, val, cx);
+                    sb.update(cx, |s, cx| s.set_selected(selected, cx));
+                }
+            }
+        }
+        cx.notify();
     }
 
     /// Runs search immediately (cancelling any pending debounce) and syncs the search box.
@@ -512,5 +736,462 @@ mod tests {
         assert!(vcx.debug_bounds("settings-no-results").is_some());
         assert!(vcx.debug_bounds("settings-toc").is_none());
         assert!(vcx.debug_bounds("settings-list").is_none());
+    }
+
+    fn temp_user_dir(tag: &str) -> std::path::PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("edoctsur-settings-test-{}-{tag}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn setup_workbench(
+        cx: &mut TestAppContext,
+        dir: std::path::PathBuf,
+    ) -> (Entity<Workbench>, &mut gpui::VisualTestContext) {
+        set_theme(cx);
+        let (wb, vcx) = cx.add_window_view(|window, cx| {
+            let mut wb = Workbench::new(None, window, cx);
+            wb.user_dir_override = Some(dir);
+            wb
+        });
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn open_settings_tab(wb: &Entity<Workbench>, vcx: &mut gpui::VisualTestContext) -> Entity<SettingsEditor> {
+        wb.update_in(vcx, |wb, window, cx| wb.open_settings(window, cx));
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            wb.area
+                .model
+                .active()
+                .and_then(|id| wb.area.content.get(&id))
+                .and_then(|c| match c {
+                    TabContent::Settings(ed) => Some(ed.clone()),
+                    _ => None,
+                })
+                .expect("Settings tab should be active")
+        })
+    }
+
+    #[gpui::test]
+    fn long_markdown_description_stays_within_row_width(cx: &mut TestAppContext) {
+        set_theme(cx);
+        let (_ed, vcx) = cx.add_window_view(SettingsEditor::new);
+        vcx.run_until_parked();
+
+        let list = vcx.debug_bounds("settings-list").expect("settings list");
+        // Bool setting with long markdown description + inline code + #key# ref (Commonly Used).
+        let row_bool = vcx.debug_bounds("setting-row-cu-editor.formatOnSave").expect("formatOnSave row");
+        let desc_bool = vcx.debug_bounds("setting-desc-cu-editor.formatOnSave").expect("formatOnSave desc");
+        assert!(
+            row_bool.right() <= list.right()
+                && desc_bool.right() <= row_bool.right()
+                && desc_bool.size.width <= row_bool.size.width,
+            "bool markdown desc {desc_bool:?} must stay inside row {row_bool:?} and list {list:?}"
+        );
+
+        // Complex setting with very long markdown description + links + #key# refs.
+        let row_complex = vcx.debug_bounds("setting-row-cu-files.exclude").expect("files.exclude row");
+        let desc_complex = vcx.debug_bounds("setting-desc-cu-files.exclude").expect("files.exclude desc");
+        assert!(
+            row_complex.right() <= list.right()
+                && desc_complex.right() <= row_complex.right()
+                && desc_complex.size.width <= row_complex.size.width,
+            "complex markdown desc {desc_complex:?} must stay inside row {row_complex:?} and list {list:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn open_settings_focuses_search_box(cx: &mut TestAppContext) {
+        set_theme(cx);
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+        vcx.run_until_parked();
+
+        vcx.simulate_keystrokes("ctrl-,");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("l o o p");
+        vcx.run_until_parked();
+
+        let query = wb.read_with(vcx, |wb, cx| {
+            wb.area
+                .model
+                .active()
+                .and_then(|id| wb.area.content.get(&id))
+                .and_then(|c| match c {
+                    TabContent::Settings(ed) => Some(ed.read(cx).query.read(cx).text()),
+                    _ => None,
+                })
+                .expect("Settings tab should be active")
+        });
+        assert_eq!(query, "loop");
+    }
+
+    #[gpui::test]
+    fn toggle_bool_writes_file(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("toggle_bool");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_settings_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.search("@id:editor.find.loop", cx));
+        vcx.run_until_parked();
+
+        let cb = vcx.debug_bounds("setting-bool-editor.find.loop").expect("editor.find.loop checkbox");
+        vcx.simulate_click(cb.center(), Modifiers::none());
+        vcx.background_executor.advance_clock(SETTING_UPDATE_FAST_DEBOUNCE);
+        vcx.run_until_parked();
+
+        let text = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(text.contains("\"editor.find.loop\": false"), "expected false written, got: {text:?}");
+
+        // Clicking again sets it back to default (true), which removes the key.
+        vcx.simulate_click(cb.center(), Modifiers::none());
+        vcx.background_executor.advance_clock(SETTING_UPDATE_FAST_DEBOUNCE);
+        vcx.run_until_parked();
+
+        let text2 = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(!text2.contains("editor.find.loop"), "default value must remove key, got: {text2:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn number_validation(cx: &mut TestAppContext) {
+        let font_size = def("editor.fontSize").unwrap();
+        let delay = def("editor.quickSuggestionsDelay").unwrap();
+
+        assert_eq!(validate(font_size, "abc"), Err("Value must be a number.".to_string()));
+        assert_eq!(validate(delay, "1.5"), Err("Value must be an integer.".to_string()));
+        assert_eq!(validate(font_size, "2"), Err("Value must be greater than or equal to 6.".to_string()));
+        assert_eq!(validate(font_size, "200"), Err("Value must be less than or equal to 100.".to_string()));
+        assert_eq!(validate(font_size, "16"), Ok(serde_json::json!(16)));
+
+        // Typing an invalid value into Font Size shows the error and does not write to disk.
+        let dir = temp_user_dir("number_validation");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_settings_tab(&wb, vcx);
+
+        let input = ed.read_with(vcx, |ed, _| ed.text_inputs[&(true, "editor.fontSize")].clone());
+        vcx.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            input.update(cx, |ti, cx| ti.select_all(cx));
+        });
+        vcx.simulate_keystrokes("a b c");
+        vcx.background_executor.advance_clock(SETTING_UPDATE_SLOW_DEBOUNCE);
+        vcx.run_until_parked();
+
+        assert_eq!(
+            ed.read_with(vcx, |ed, _| ed.validation_errors.get("editor.fontSize").cloned()),
+            Some("Value must be a number.".to_string())
+        );
+        assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), "{\n}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn text_debounce(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("text_debounce");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_settings_tab(&wb, vcx);
+
+        let input = ed.read_with(vcx, |ed, _| ed.text_inputs[&(true, "editor.fontSize")].clone());
+        vcx.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            input.update(cx, |ti, cx| ti.select_all(cx));
+        });
+        vcx.simulate_keystrokes("1");
+        vcx.background_executor.advance_clock(Duration::from_millis(500));
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), "{\n}", "must not write before 1000ms");
+
+        vcx.simulate_keystrokes("6");
+        vcx.background_executor.advance_clock(Duration::from_millis(500));
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), "{\n}", "debounce resets on last key");
+
+        vcx.background_executor.advance_clock(Duration::from_millis(500));
+        vcx.run_until_parked();
+        let after_num = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(after_num.contains("\"editor.fontSize\": 16"), "expected 16 written at 1000ms, got: {after_num:?}");
+
+        // Bool writes after 200ms (fast debounce).
+        ed.update(vcx, |ed, cx| ed.toggle_bool("editor.formatOnSave", cx));
+        vcx.background_executor.advance_clock(Duration::from_millis(100));
+        vcx.run_until_parked();
+        assert!(!std::fs::read_to_string(&settings_path).unwrap().contains("editor.formatOnSave"));
+
+        vcx.background_executor.advance_clock(Duration::from_millis(100));
+        vcx.run_until_parked();
+        assert!(std::fs::read_to_string(&settings_path).unwrap().contains("\"editor.formatOnSave\": true"));
+
+        // Enum writes after 200ms (fast debounce).
+        let sb = ed.read_with(vcx, |ed, _| ed.select_boxes[&(false, "editor.acceptSuggestionOnEnter")].clone());
+        vcx.update(|window, cx| window.focus(&sb.focus_handle(cx), cx));
+        vcx.simulate_keystrokes("enter down down enter");
+        vcx.background_executor.advance_clock(Duration::from_millis(100));
+        vcx.run_until_parked();
+        assert!(!std::fs::read_to_string(&settings_path).unwrap().contains("editor.acceptSuggestionOnEnter"));
+
+        vcx.background_executor.advance_clock(Duration::from_millis(100));
+        vcx.run_until_parked();
+        assert!(
+            std::fs::read_to_string(&settings_path)
+                .unwrap()
+                .contains("\"editor.acceptSuggestionOnEnter\": \"off\"")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn pending_write_flushes(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("pending_flush");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_settings_tab(&wb, vcx);
+
+        // Start a slow-debounced write on editor.fontSize, then immediately change another key.
+        let input = ed.read_with(vcx, |ed, _| ed.text_inputs[&(true, "editor.fontSize")].clone());
+        vcx.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            input.update(cx, |ti, cx| ti.select_all(cx));
+        });
+        vcx.simulate_keystrokes("1 8");
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), "{\n}");
+
+        // Changing another key flushes editor.fontSize immediately.
+        ed.update(vcx, |ed, cx| ed.toggle_bool("editor.formatOnSave", cx));
+        vcx.run_until_parked();
+        let text = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(text.contains("\"editor.fontSize\": 18"), "fontSize should flush immediately, got: {text:?}");
+        assert!(!text.contains("editor.formatOnSave"), "new key is still pending");
+
+        // Closing the Settings tab flushes editor.formatOnSave immediately.
+        let tab_id = wb.read_with(vcx, |wb, _| wb.area.model.active().unwrap());
+        wb.update_in(vcx, |wb, window, cx| wb.close_tab(tab_id, window, cx));
+        vcx.run_until_parked();
+        let text2 = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(text2.contains("\"editor.formatOnSave\": true"), "formatOnSave should flush on close, got: {text2:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn invalid_settings_json_is_not_touched(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("invalid_json");
+        let settings_path = dir.join("settings.json");
+        let broken = "{ \"a\": 1 \"b\": 2 }";
+        std::fs::write(&settings_path, broken).unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_settings_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.toggle_bool("editor.find.loop", cx));
+        vcx.background_executor.advance_clock(SETTING_UPDATE_FAST_DEBOUNCE);
+        vcx.run_until_parked();
+
+        assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), broken);
+        let prompt = vcx.pending_prompt().expect("error prompt should be shown");
+        assert_eq!(
+            prompt.0,
+            "Unable to write into user settings. Please open the user settings to correct errors/warnings in it and try again."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn dirty_open_settings_json_is_edited_in_buffer(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("dirty_buffer");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+
+        // Open settings.json in a tab and make an unsaved edit adding a comment.
+        wb.update_in(vcx, |wb, window, cx| wb.open_path(settings_path.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |wb, _| wb.area.active_view().cloned().unwrap());
+        view.update(vcx, |v, cx| {
+            let full = edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            };
+            v.apply_server_edits(
+                &[edoctsur_text::Edit { range: full, text: "{\n    // keep me\n}".to_string() }],
+                false,
+                cx,
+            );
+        });
+        assert!(view.read_with(vcx, |v, _| v.state.buffer.is_dirty()));
+
+        // Toggle a setting in the Settings editor.
+        let ed = open_settings_tab(&wb, vcx);
+        ed.update(vcx, |ed, cx| ed.toggle_bool("editor.find.loop", cx));
+        vcx.background_executor.advance_clock(SETTING_UPDATE_FAST_DEBOUNCE);
+        vcx.run_until_parked();
+
+        let disk = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(disk.contains("// keep me"), "unsaved comment must be preserved, got: {disk:?}");
+        assert!(disk.contains("\"editor.find.loop\": false"), "setting must be written, got: {disk:?}");
+        assert!(!view.read_with(vcx, |v, _| v.state.buffer.is_dirty()), "buffer should be saved");
+
+        // Also verify dirty keybindings.json is refused.
+        let kb_path = dir.join("keybindings.json");
+        std::fs::write(&kb_path, "[\n]").unwrap();
+        wb.update_in(vcx, |wb, window, cx| wb.open_path(kb_path.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let kb_view = wb.read_with(vcx, |wb, _| wb.area.active_view().cloned().unwrap());
+        kb_view.update(vcx, |v, cx| {
+            let full = edoctsur_text::Range {
+                start: edoctsur_text::Position { line: 0, column: 0 },
+                end: edoctsur_text::Position { line: u32::MAX, column: u32::MAX },
+            };
+            v.apply_server_edits(
+                &[edoctsur_text::Edit { range: full, text: "[\n    // dirty\n]".to_string() }],
+                false,
+                cx,
+            );
+        });
+        let err = wb.update_in(vcx, |wb, window, cx| {
+            wb.edit_user_file(
+                crate::app::UserFile::Keybindings,
+                &[crate::json_edit::Seg::Index(-1)],
+                Some(&serde_json::json!({"key": "ctrl+k", "command": "test"})),
+                window,
+                cx,
+            )
+        });
+        assert_eq!(
+            err,
+            Err("Unable to write because the keybindings configuration file has unsaved changes. Please save it first and then try again.".to_string())
+        );
+        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), "[\n]");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn missing_settings_json_is_created(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("missing_file");
+        let settings_path = dir.join("settings.json");
+        assert!(!settings_path.exists());
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let ed = open_settings_tab(&wb, vcx);
+
+        ed.update(vcx, |ed, cx| ed.toggle_bool("editor.find.loop", cx));
+        vcx.background_executor.advance_clock(SETTING_UPDATE_FAST_DEBOUNCE);
+        vcx.run_until_parked();
+
+        assert!(settings_path.exists());
+        let text = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(text.contains("\"editor.find.loop\": false"), "expected created file with setting, got: {text:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn reload_updates_values_but_keeps_focused_input(cx: &mut TestAppContext) {
+        set_theme(cx);
+        let (ed, vcx) = cx.add_window_view(SettingsEditor::new);
+        vcx.run_until_parked();
+
+        // Focus Font Size input and type "1" (invalid/in-progress typing).
+        let input = ed.read_with(vcx, |ed, _| ed.text_inputs[&(true, "editor.fontSize")].clone());
+        vcx.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            input.update(cx, |ti, cx| ti.select_all(cx));
+        });
+        vcx.simulate_keystrokes("1");
+        vcx.run_until_parked();
+        assert_eq!(input.read_with(vcx, |ti, _| ti.text()), "1");
+
+        // Simulate external settings.json reload changing both editor.find.loop and editor.fontSize.
+        let mut reloaded = Map::new();
+        reloaded.insert("editor.find.loop".into(), serde_json::json!(false));
+        reloaded.insert("editor.fontSize".into(), serde_json::json!(20));
+        vcx.update(|_, cx| cx.set_global(UserSettingsJson(reloaded)));
+        vcx.run_until_parked();
+
+        // Checkbox value updated, unfocused duplicate Font Size updated, focused Font Size kept "1".
+        ed.read_with(vcx, |ed, cx| {
+            assert_eq!(ed.user.get("editor.find.loop"), Some(&serde_json::json!(false)));
+            assert_eq!(ed.text_inputs[&(true, "editor.fontSize")].read(cx).text(), "1");
+            assert_eq!(ed.text_inputs[&(false, "editor.fontSize")].read(cx).text(), "20");
+        });
+    }
+
+    #[gpui::test]
+    fn gear_menu(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("gear_menu");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n    \"editor.fontSize\": 16\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let _ed = open_settings_tab(&wb, vcx);
+
+        let gear = vcx.debug_bounds("setting-gear-cu-editor.fontSize").expect("fontSize gear");
+
+        // Copy Setting ID
+        vcx.simulate_click(gear.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let copy_id = vcx.debug_bounds("context-menu-item-1").expect("Copy Setting ID item");
+        vcx.simulate_click(copy_id.center(), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()),
+            Some("editor.fontSize".to_string())
+        );
+
+        // Copy Setting as JSON
+        vcx.simulate_click(gear.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let copy_json = vcx.debug_bounds("context-menu-item-2").expect("Copy Setting as JSON item");
+        vcx.simulate_click(copy_json.center(), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()),
+            Some("\"editor.fontSize\": 16".to_string())
+        );
+
+        // Reset Setting removes the key
+        vcx.simulate_click(gear.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let reset = vcx.debug_bounds("context-menu-item-0").expect("Reset Setting item");
+        vcx.simulate_click(reset.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let text = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(!text.contains("editor.fontSize"), "Reset Setting must remove key, got: {text:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn edit_in_settings_json(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("edit_in_json");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n}").unwrap();
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        let _ed = open_settings_tab(&wb, vcx);
+
+        let link = vcx.debug_bounds("setting-edit-json-cu-files.exclude").expect("Edit in settings.json link");
+        vcx.simulate_click(link.center(), Modifiers::none());
+        vcx.run_until_parked();
+
+        let text = std::fs::read_to_string(&settings_path).unwrap();
+        assert!(text.contains("\"files.exclude\""), "missing key default must be written, got: {text:?}");
+
+        let (active_path, cursor_line, line_text) = wb.read_with(vcx, |wb, cx| {
+            let v = wb.area.active_view().expect("settings.json tab should be active").read(cx);
+            let line = v.state.primary().head.line;
+            (v.path.clone(), line, v.state.buffer.line(line))
+        });
+        assert_eq!(active_path, Some(settings_path));
+        assert!(
+            line_text.contains("\"files.exclude\""),
+            "cursor on line {cursor_line} should be on files.exclude, got: {line_text:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
