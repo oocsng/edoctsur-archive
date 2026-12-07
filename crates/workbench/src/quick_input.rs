@@ -2,19 +2,33 @@
 use crate::app::Workbench;
 use crate::colors::{color, color_or};
 use crate::commands::{COMMANDS, palette_label};
+use crate::editor_view::EditorView;
+use crate::file_icons;
 use crate::icons::icon;
 use crate::keymap::{KEYMAP, key_label};
 use crate::layout::{LIST_ROW_HEIGHT, TITLE_BAR_HEIGHT};
 use crate::scale::ui_scale;
+use crate::settings::SearchSettings;
 use crate::text_input::{TextInput, TextInputEvent};
-use edoctsur_editor::{col_to_byte, filters::matches_words_or_substring};
+use edoctsur_editor::{
+    col_from_visible, col_len, col_to_byte,
+    filters::matches_words_or_substring,
+    fuzzy_scorer::{ItemScore, compare_items, prepare_query, score_item},
+    visible_col,
+};
+use edoctsur_search::list_files;
 use edoctsur_text::{Position, Range};
 use gpui::{
     AnyElement, App, BoxShadow, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, Pixels, SharedString, Size, StatefulInteractiveElement, Styled, StyledText, Subscription, TextRun, Window, div, font,
-    point, prelude::*, px,
+    MouseButton, ParentElement, Pixels, SharedString, Size, StatefulInteractiveElement, Styled, StyledText, Subscription, Task, TextRun, Window, div,
+    font, point, prelude::*, px,
 };
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 // source: .cache/code-oss/src/vs/platform/quickinput/browser/quickInputController.ts & media/quickInput.css
 const MAX_WIDTH: f32 = 600.0;
@@ -30,6 +44,8 @@ const ROW_RADIUS: f32 = 3.0;
 // source: Modern UI --vscode-cornerRadius-xLarge (12px) and --vscode-shadow-xl (0 0 20px)
 const CORNER_RADIUS: f32 = 12.0;
 const SHADOW_BLUR: f32 = 20.0;
+// source: AnythingQuickAccessProvider.MAX_RESULTS
+const MAX_FILE_RESULTS: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuickAction {
@@ -136,11 +152,223 @@ impl QuickProvider for CommandsProvider {
     }
 }
 
-struct EmptyProvider;
+#[derive(Clone)]
+struct FileCandidate {
+    full_path: PathBuf,
+    label: String,
+    description: String,
+    path_str: String,
+}
 
-impl QuickProvider for EmptyProvider {
-    fn items(&mut self, _filter: &str, _cx: &mut App) -> Vec<QuickItem> {
-        Vec::new()
+impl FileCandidate {
+    fn from_rel(root: &Path, rel: &Path) -> Self {
+        let full_path = root.join(rel);
+        let label = rel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let description = rel
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let path_str = rel.to_string_lossy().into_owned();
+        Self { full_path, label, description, path_str }
+    }
+
+    fn from_full(folder: Option<&Path>, full: &Path) -> Self {
+        if let Some(root) = folder
+            && let Ok(rel) = full.strip_prefix(root)
+        {
+            return Self::from_rel(root, rel);
+        }
+        let label = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let description = full
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let path_str = full.to_string_lossy().into_owned();
+        Self { full_path: full.to_path_buf(), label, description, path_str }
+    }
+}
+
+/// Splits a Quick Open file query into `(file_query, optional_line_suffix)` at the first `:`.
+fn split_file_query(raw: &str) -> (&str, Option<&str>) {
+    match raw.split_once(':') {
+        Some((file, rest)) => (file.trim(), Some(rest)),
+        None => (raw.trim(), None),
+    }
+}
+
+/// Parses a Go to Line specification (`line`, `line:col`, `line,col`, `line#col`, negative numbers).
+/// Returns `Some((raw_line, optional_raw_col, had_separator))` when the line number parses.
+fn parse_goto_spec(raw: &str) -> Option<(i64, Option<i64>, bool)> {
+    let mut parts = raw.trim().split([':', ',', '#']);
+    let line_part = parts.next().unwrap_or("").trim();
+    if line_part.is_empty() {
+        return None;
+    }
+    let raw_line = line_part.parse::<i64>().ok()?;
+    let col_part = parts.next().map(str::trim);
+    let has_sep = col_part.is_some();
+    let raw_col = col_part.and_then(|s| (!s.is_empty()).then(|| s.parse::<i64>().ok()).flatten());
+    Some((raw_line, raw_col, has_sep))
+}
+
+struct FilesProvider<'a> {
+    recent: Vec<FileCandidate>,
+    files: &'a [FileCandidate],
+}
+
+impl QuickProvider for FilesProvider<'_> {
+    fn items(&mut self, filter: &str, _cx: &mut App) -> Vec<QuickItem> {
+        let (file_query, line_suffix) = split_file_query(filter);
+        let target_pos = line_suffix.and_then(parse_goto_spec).map(|(line, col, _)| Position {
+            line: (line.max(1) - 1) as u32,
+            column: col.map_or(0, |c| (c.max(1) - 1) as u32),
+        });
+
+        let to_item = |c: &FileCandidate, s: Option<&ItemScore>, sep: Option<&'static str>| QuickItem {
+            label: c.label.clone(),
+            label_hits: s.map_or_else(Vec::new, |s| s.label_match.clone()),
+            description: (!c.description.is_empty()).then(|| c.description.clone()),
+            description_hits: s.map_or_else(Vec::new, |s| s.description_match.clone()),
+            keybinding: None,
+            icon: None,
+            action: QuickAction::Open(c.full_path.clone(), target_pos),
+            separator: sep.map(Into::into),
+        };
+
+        if file_query.is_empty() {
+            return self
+                .recent
+                .iter()
+                .take(MAX_FILE_RESULTS)
+                .enumerate()
+                .map(|(i, c)| to_item(c, None, (i == 0).then_some("recently opened")))
+                .collect();
+        }
+
+        let pq = prepare_query(file_query);
+        let mut seen = HashSet::new();
+        let mut recent_hits: Vec<(&FileCandidate, ItemScore)> = self
+            .recent
+            .iter()
+            .filter_map(|c| {
+                let s = score_item(&pq, &c.label, &c.description, &c.path_str, true);
+                if s.score > 0 {
+                    seen.insert(c.full_path.clone());
+                    Some((c, s))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        recent_hits.sort_by(|(ca, sa), (cb, sb)| {
+            compare_items(
+                (sa, &ca.label, &ca.description, &ca.path_str),
+                (sb, &cb.label, &cb.description, &cb.path_str),
+                &pq,
+            )
+        });
+
+        let mut file_hits: Vec<(&FileCandidate, ItemScore)> = self
+            .files
+            .iter()
+            .filter(|c| !seen.contains(&c.full_path))
+            .filter_map(|c| {
+                let s = score_item(&pq, &c.label, &c.description, &c.path_str, true);
+                (s.score > 0).then_some((c, s))
+            })
+            .collect();
+        file_hits.sort_by(|(ca, sa), (cb, sb)| {
+            compare_items(
+                (sa, &ca.label, &ca.description, &ca.path_str),
+                (sb, &cb.label, &cb.description, &cb.path_str),
+                &pq,
+            )
+        });
+
+        let mut out = Vec::with_capacity((recent_hits.len() + file_hits.len()).min(MAX_FILE_RESULTS));
+        for (i, (c, s)) in recent_hits.into_iter().enumerate() {
+            if out.len() >= MAX_FILE_RESULTS {
+                break;
+            }
+            out.push(to_item(c, Some(&s), (i == 0).then_some("recently opened")));
+        }
+        for (i, (c, s)) in file_hits.into_iter().enumerate() {
+            if out.len() >= MAX_FILE_RESULTS {
+                break;
+            }
+            out.push(to_item(c, Some(&s), (i == 0).then_some("file results")));
+        }
+        out
+    }
+}
+
+struct GotoLineProvider {
+    active_view: Option<Entity<EditorView>>,
+    prompt: Option<String>,
+}
+
+impl QuickProvider for GotoLineProvider {
+    fn items(&mut self, filter: &str, cx: &mut App) -> Vec<QuickItem> {
+        let Some(view) = &self.active_view else {
+            self.prompt = Some("Open a text editor first to go to a line or an offset.".to_string());
+            return Vec::new();
+        };
+        let (line_count, tab_size) = {
+            let v = view.read(cx);
+            (v.state.buffer.line_count().max(1), v.state.options.tab_size)
+        };
+        let Some((raw_line, raw_col, has_sep)) = parse_goto_spec(filter) else {
+            self.prompt = Some(format!("Type a line number to go to (from 1 to {line_count})."));
+            return Vec::new();
+        };
+
+        let line_count_i = line_count as i64;
+        let line_1 = if raw_line < 0 {
+            (line_count_i + 1 + raw_line).clamp(1, line_count_i) as u32
+        } else {
+            raw_line.clamp(1, line_count_i) as u32
+        };
+
+        let line_text = view.read(cx).state.buffer.line(line_1 - 1);
+        let max_vis_col = visible_col(&line_text, col_len(&line_text), tab_size) + 1;
+
+        let (label, action) = match raw_col {
+            Some(rc) => {
+                let max_i = max_vis_col as i64;
+                let vis_col_1 = if rc < 0 {
+                    (max_i + 1 + rc).clamp(1, max_i) as u32
+                } else {
+                    rc.clamp(1, max_i) as u32
+                };
+                let real_col_1 = col_from_visible(&line_text, vis_col_1 - 1, tab_size) + 1;
+                (
+                    format!("Press 'Enter' to go to line {line_1} at column {vis_col_1}."),
+                    QuickAction::GotoLine(line_1, Some(real_col_1)),
+                )
+            }
+            None if has_sep => (
+                format!("Press 'Enter' to go to line {line_1} or enter a column number (from 1 to {max_vis_col})."),
+                QuickAction::GotoLine(line_1, None),
+            ),
+            None => (
+                format!("Press 'Enter' to go to line {line_1} or enter colon : to add a column number."),
+                QuickAction::GotoLine(line_1, None),
+            ),
+        };
+
+        self.prompt = None;
+        vec![QuickItem {
+            label,
+            label_hits: Vec::new(),
+            description: None,
+            description_hits: Vec::new(),
+            keybinding: None,
+            icon: None,
+            action,
+            separator: None,
+        }]
     }
 }
 
@@ -175,10 +403,14 @@ impl QuickMode {
 pub(crate) struct QuickInput {
     pub(crate) input: Entity<TextInput>,
     pub(crate) items: Vec<QuickItem>,
+    pub(crate) empty_message: Option<String>,
     pub(crate) focus: usize,
     scroll: usize,
     visible_rows: usize,
     prev_focus: Option<FocusHandle>,
+    files: Vec<FileCandidate>,
+    files_cancel: Arc<AtomicBool>,
+    _files_task: Option<Task<()>>,
     _sub: Subscription,
 }
 
@@ -285,6 +517,7 @@ impl Workbench {
                 i.set_text_at_end(prefix, cx);
             });
             window.focus(&input.focus_handle(cx), cx);
+            self.start_quick_file_walk(cx);
             self.quick_refresh(cx);
             return;
         }
@@ -299,13 +532,42 @@ impl Workbench {
         self.quick = Some(QuickInput {
             input,
             items: Vec::new(),
+            empty_message: None,
             focus: 0,
             scroll: 0,
             visible_rows: 16,
             prev_focus,
+            files: Vec::new(),
+            files_cancel: Arc::new(AtomicBool::new(false)),
+            _files_task: None,
             _sub: sub,
         });
+        self.start_quick_file_walk(cx);
         self.quick_refresh(cx);
+    }
+
+    fn start_quick_file_walk(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.folder.clone() else { return };
+        let Some(q) = &mut self.quick else { return };
+        q.files_cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        q.files_cancel = cancel.clone();
+        let opts = cx.try_global::<SearchSettings>().cloned().unwrap_or_default().search_options();
+        let task = cx.spawn(async move |this, cx| {
+            let root_for_walk = root.clone();
+            let rels = cx
+                .background_spawn(async move { list_files(&root_for_walk, &opts, &cancel) })
+                .await;
+            let candidates: Vec<FileCandidate> = rels.iter().map(|rel| FileCandidate::from_rel(&root, rel)).collect();
+            this.update(cx, |wb, cx| {
+                if let Some(q) = &mut wb.quick {
+                    q.files = candidates;
+                    wb.quick_refresh(cx);
+                }
+            })
+            .ok();
+        });
+        q._files_task = Some(task);
     }
 
     #[cfg(test)]
@@ -324,15 +586,30 @@ impl Workbench {
         let (mode, filter) = QuickMode::parse(&raw);
         let placeholder = mode.placeholder();
         q.input.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
-        let items = match mode {
+        let (items, empty_message) = match mode {
             QuickMode::Commands => {
                 let mut provider = CommandsProvider { recent: self.command_history.recent().to_vec() };
-                provider.items(filter, cx)
+                let items = provider.items(filter, cx);
+                let msg = (items.is_empty() && !filter.trim().is_empty()).then(|| "No matching results".to_string());
+                (items, msg)
             }
-            QuickMode::Files | QuickMode::GotoLine => EmptyProvider.items(filter, cx),
+            QuickMode::Files => {
+                let folder = self.folder.as_deref();
+                let recent: Vec<FileCandidate> = self.area.history().iter().map(|p| FileCandidate::from_full(folder, p)).collect();
+                let mut provider = FilesProvider { recent, files: &q.files };
+                let items = provider.items(filter, cx);
+                let msg = (items.is_empty() && !filter.trim().is_empty()).then(|| "No matching results".to_string());
+                (items, msg)
+            }
+            QuickMode::GotoLine => {
+                let mut provider = GotoLineProvider { active_view: self.area.active_view().cloned(), prompt: None };
+                let items = provider.items(filter, cx);
+                (items, provider.prompt)
+            }
         };
         if let Some(q) = &mut self.quick {
             q.items = items;
+            q.empty_message = empty_message;
             q.focus = 0;
             q.scroll = 0;
         }
@@ -340,43 +617,45 @@ impl Workbench {
     }
 
     fn quick_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(q) = self.quick.take()
-            && let Some(prev) = q.prev_focus
-        {
-            window.focus(&prev, cx);
+        if let Some(q) = self.quick.take() {
+            q.files_cancel.store(true, Ordering::Relaxed);
+            if let Some(prev) = q.prev_focus {
+                window.focus(&prev, cx);
+            }
         }
         cx.notify();
     }
 
     fn quick_accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(action) = self.quick.as_ref().and_then(|q| q.items.get(index)).map(|i| i.action.clone()) else {
+            return;
+        };
         let Some(q) = self.quick.take() else { return };
-        let action = q.items.get(index).map(|i| i.action.clone());
+        q.files_cancel.store(true, Ordering::Relaxed);
         if let Some(prev) = q.prev_focus {
             window.focus(&prev, cx);
         }
-        if let Some(action) = action {
-            match action {
-                QuickAction::Run(id) => {
-                    self.command_history.record(id);
-                    if !self.run_command(id, window, cx)
-                        && let Some(view) = self.area.active_view().cloned()
-                    {
-                        window.focus(&view.focus_handle(cx), cx);
-                        view.update(cx, |v, cx| v.run_command(id, window, cx));
-                    }
+        match action {
+            QuickAction::Run(id) => {
+                self.command_history.record(id);
+                if !self.run_command(id, window, cx)
+                    && let Some(view) = self.area.active_view().cloned()
+                {
+                    window.focus(&view.focus_handle(cx), cx);
+                    view.update(cx, |v, cx| v.run_command(id, window, cx));
                 }
-                QuickAction::Open(path, pos) => {
-                    if let Some(pos) = pos {
-                        self.open_at(path, Range { start: pos, end: pos }, window, cx);
-                    } else {
-                        self.open_path(path, false, window, cx);
-                    }
+            }
+            QuickAction::Open(path, pos) => {
+                if let Some(pos) = pos {
+                    self.open_at(path, Range { start: pos, end: pos }, window, cx);
+                } else {
+                    self.open_path(path, false, window, cx);
                 }
-                QuickAction::GotoLine(line, col) => {
-                    if let Some(view) = self.area.active_view().cloned() {
-                        let pos = Position { line: line.saturating_sub(1), column: col.unwrap_or(1).saturating_sub(1) };
-                        view.update(cx, |v, cx| v.select_range(Range { start: pos, end: pos }, cx));
-                    }
+            }
+            QuickAction::GotoLine(line, col) => {
+                if let Some(view) = self.area.active_view().cloned() {
+                    let pos = Position { line: line.saturating_sub(1), column: col.unwrap_or(1).saturating_sub(1) };
+                    view.update(cx, |v, cx| v.select_range(Range { start: pos, end: pos }, cx));
                 }
             }
         }
@@ -478,6 +757,12 @@ impl Workbench {
                 let desc = item.description.clone();
                 let desc_runs = desc.as_deref().map(|d| highlighted_runs(d, &item.description_hits, row_fg, row_hi));
                 let glyph = item.icon.clone();
+                let f_icon = if glyph.is_none() && matches!(item.action, QuickAction::Open(..)) {
+                    let ic_fg = if focused { focus_icon_fg } else { fg };
+                    file_icons::file_icon(cx, &item.label, ic_fg)
+                } else {
+                    None
+                };
 
                 div()
                     .id(("quick-row", i))
@@ -496,6 +781,7 @@ impl Workbench {
                         let ic_fg = if focused { focus_icon_fg } else { fg };
                         d.child(div().flex_none().mr(px(6.0 * s)).child(icon(&g, 16.0 * s, ic_fg)))
                     })
+                    .when_some(f_icon, |d, el| d.child(div().flex_none().mr(px(6.0 * s)).child(el)))
                     .child(
                         div()
                             .flex()
@@ -520,6 +806,27 @@ impl Workbench {
             .collect();
 
         let input = q.input.clone();
+        let empty_msg = q.empty_message.clone();
+        let rows = if rows.is_empty() {
+            if let Some(msg) = empty_msg {
+                vec![
+                    div()
+                        .w_full()
+                        .h(px(row_h))
+                        .px(px(ROW_PAD_X * s))
+                        .flex()
+                        .items_center()
+                        .text_color(fg)
+                        .opacity(0.75)
+                        .child(msg)
+                        .into_any_element(),
+                ]
+            } else {
+                rows
+            }
+        } else {
+            rows
+        };
         let has_rows = !rows.is_empty();
         let list_h = rows.len() as f32 * row_h;
 
@@ -720,5 +1027,122 @@ mod tests {
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert_eq!(text(vcx), "hello\nworld");
+    }
+
+    fn boot_in(folder: std::path::PathBuf, cx: &mut TestAppContext) -> (Entity<Workbench>, &mut VisualTestContext) {
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(Some(folder), window, cx));
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    #[gpui::test]
+    fn empty_query_shows_recently_opened(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.rs");
+        let b = dir.path().join("b.rs");
+        std::fs::write(&a, "fn a() {}\n").unwrap();
+        std::fs::write(&b, "fn b() {}\n").unwrap();
+
+        let (wb, vcx) = boot_in(dir.path().to_path_buf(), cx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.open_path(b.clone(), false, window, cx);
+            wb.open_path(a.clone(), false, window, cx);
+            wb.open_quick("", window, cx);
+        });
+        vcx.run_until_parked();
+
+        let items: Vec<(String, Option<String>)> = wb.read_with(vcx, |wb, _| {
+            wb.quick_items()
+                .iter()
+                .map(|i| (i.label.clone(), i.separator.as_ref().map(|s| s.to_string())))
+                .collect()
+        });
+        assert!(items.len() >= 2, "expected at least 2 items, got {items:?}");
+        assert_eq!(items[0].0, "a.rs");
+        assert_eq!(items[0].1.as_deref(), Some("recently opened"));
+        assert_eq!(items[1].0, "b.rs");
+    }
+
+    #[gpui::test]
+    fn file_with_line_suffix_opens_at_line(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let main_c = dir.path().join("main.c");
+        std::fs::write(&main_c, "line 1\nline 2\nline 3 here\nline 4\n").unwrap();
+
+        let (wb, vcx) = boot_in(dir.path().to_path_buf(), cx);
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick("", window, cx));
+        vcx.run_until_parked();
+
+        vcx.simulate_keystrokes("m a i n . c : 3 : 5");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        let (open_path, head) = wb.read_with(vcx, |wb, cx| {
+            let v = wb.area.active_view().expect("main.c should be open");
+            let v = v.read(cx);
+            (v.path.clone(), v.state.primary().head)
+        });
+        assert_eq!(open_path, Some(main_c));
+        assert_eq!(head, edoctsur_text::Position { line: 2, column: 4 });
+    }
+
+    #[gpui::test]
+    fn go_to_line(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lines.txt");
+        let content: String = (1..=15).map(|i| format!("line {i:02} abcdef\n")).collect();
+        std::fs::write(&path, &content).unwrap();
+
+        let (wb, vcx) = boot_in(dir.path().to_path_buf(), cx);
+        wb.update_in(vcx, |wb, window, cx| wb.open_path(path.clone(), false, window, cx));
+        vcx.run_until_parked();
+
+        // ":12" -> line 12 (0-based 11)
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick(":", window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("1 2");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let head = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).state.primary().head);
+        assert_eq!(head, edoctsur_text::Position { line: 11, column: 0 });
+
+        // ":12:4" -> line 12, column 4 (0-based line 11, col 3)
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick(":", window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("1 2 : 4");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let head = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).state.primary().head);
+        assert_eq!(head, edoctsur_text::Position { line: 11, column: 3 });
+
+        // 10-line file: ":999" -> line 10 (0-based 9); ":-1" -> last line (0-based 9)
+        let ten_path = dir.path().join("ten.txt");
+        let ten_content = (1..=10).map(|i| format!("row {i}")).collect::<Vec<_>>().join("\n");
+        std::fs::write(&ten_path, &ten_content).unwrap();
+        wb.update_in(vcx, |wb, window, cx| wb.open_path(ten_path.clone(), false, window, cx));
+        vcx.run_until_parked();
+
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick(":", window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("9 9 9");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let head = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).state.primary().head);
+        assert_eq!(head.line, 9);
+
+        wb.update_in(vcx, |wb, window, cx| wb.open_quick(":", window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("- 1");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let head = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).state.primary().head);
+        assert_eq!(head.line, 9);
     }
 }

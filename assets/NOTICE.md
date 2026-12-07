@@ -30,5 +30,5 @@ Values and strings below were read from Code-OSS 1.143.1 and are used as data, n
 - Layout sizes in `crates/workbench/src/layout.rs` (title bar 35, activity bar 48, status bar 22, side bar and panel defaults and minimums, editor minimum).
 - User-visible strings: the "not text" and "file too large" notices and the unsaved-changes prompt wording.
 - The default Explorer excludes (`DEFAULT_EXCLUDES`) and the editor's default option values.
-- Command titles and categories in `crates/workbench/src/commands.rs`, and quick input layout metrics and strings ("recently used", "other commands", placeholders) in `crates/workbench/src/quick_input.rs`.
+- Command titles and categories in `crates/workbench/src/commands.rs`, and quick input layout metrics and strings ("recently used", "other commands", "recently opened", "file results", "No matching results", Go to Line prompt strings from `gotoLineQuickAccess.ts`, placeholders) in `crates/workbench/src/quick_input.rs`.
 - Find widget layout metrics, tooltips, and strings ("{0} of {1}", "No results") in `crates/workbench/src/find_widget.rs` (from `findWidget.ts`, `findWidget.css`, `findInputToggles.ts`).

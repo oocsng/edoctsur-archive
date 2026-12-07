@@ -23,6 +23,8 @@ pub struct EditorArea {
     pub model: EditorGroupModel,
     pub content: HashMap<u64, TabContent>,
     pub(crate) hover_tab: Option<u64>,
+    /// Opened file paths in most-recently-active order (index 0 is most recent).
+    history: Vec<PathBuf>,
     /// The user has settled every unsaved tab; the window may now close without asking again.
     exit_confirmed: bool,
 }
@@ -33,6 +35,15 @@ impl EditorArea {
             Some(TabContent::Text(v)) => Some(v),
             _ => None,
         }
+    }
+
+    pub fn history(&self) -> &[PathBuf] {
+        &self.history
+    }
+
+    pub(crate) fn record_history(&mut self, path: PathBuf) {
+        self.history.retain(|p| p != &path);
+        self.history.insert(0, path);
     }
 }
 
@@ -109,6 +120,9 @@ impl Workbench {
         self.area.content.retain(|id, _| model.get(*id).is_some());
         for v in removed {
             v.update(cx, |v, cx| v.close_lsp(cx));
+        }
+        if let Some(path) = self.area.model.active().and_then(|id| self.area.model.get(id)).and_then(|t| t.path.clone()) {
+            self.area.record_history(path);
         }
         if focus {
             match self.area.active_view() {
@@ -297,6 +311,7 @@ async fn save_tab(this: &WeakEntity<Workbench>, id: u64, as_new: bool, cx: &mut 
                     cx.notify();
                 });
                 wb.area.model.set_path(id, target.clone());
+                wb.area.record_history(target);
                 wb.area.model.set_dirty(id, false);
                 cx.notify();
                 true

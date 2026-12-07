@@ -244,6 +244,74 @@ pub fn find_settings_from_json(json: &Value) -> FindSettings {
     s
 }
 
+/// Default `files.exclude` globs (VS Code defaults).
+pub const DEFAULT_FILES_EXCLUDE: &[&str] = &["**/.git", "**/.svn", "**/.hg", "**/.jj", "**/.DS_Store", "**/Thumbs.db"];
+
+/// Default `search.exclude` globs (VS Code defaults).
+pub const DEFAULT_SEARCH_EXCLUDE: &[&str] = &["**/node_modules", "**/bower_components", "**/*.code-search"];
+
+/// Search & file-exclusion keys of `settings.json`. `Default` is VS Code's default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchSettings {
+    pub default_excludes: Vec<String>,
+    pub use_ignore_files: bool,
+    pub max_results: usize,
+}
+
+impl gpui::Global for SearchSettings {}
+
+impl Default for SearchSettings {
+    fn default() -> Self {
+        Self {
+            default_excludes: DEFAULT_FILES_EXCLUDE
+                .iter()
+                .chain(DEFAULT_SEARCH_EXCLUDE.iter())
+                .map(|s| (*s).to_string())
+                .collect(),
+            use_ignore_files: true,
+            max_results: 20_000,
+        }
+    }
+}
+
+impl SearchSettings {
+    pub fn search_options(&self) -> edoctsur_search::SearchOptions {
+        edoctsur_search::SearchOptions {
+            includes: Vec::new(),
+            excludes: Vec::new(),
+            default_excludes: self.default_excludes.clone(),
+            use_ignore_files: self.use_ignore_files,
+            max_results: self.max_results,
+        }
+    }
+}
+
+/// Reads `files.exclude`, `search.exclude`, `search.useIgnoreFiles`, and `search.maxResults` from settings JSON.
+pub fn search_settings_from_json(json: &Value) -> SearchSettings {
+    let mut map: std::collections::BTreeMap<String, bool> = DEFAULT_FILES_EXCLUDE
+        .iter()
+        .chain(DEFAULT_SEARCH_EXCLUDE.iter())
+        .map(|s| ((*s).to_string(), true))
+        .collect();
+    for key in ["files.exclude", "search.exclude"] {
+        if let Some(obj) = json.get(key).and_then(Value::as_object) {
+            for (glob, val) in obj {
+                if let Some(enabled) = val.as_bool() {
+                    map.insert(glob.clone(), enabled);
+                }
+            }
+        }
+    }
+    let default_excludes = map.into_iter().filter_map(|(g, on)| on.then_some(g)).collect();
+    let use_ignore_files = json.get("search.useIgnoreFiles").and_then(Value::as_bool).unwrap_or(true);
+    let max_results = json.get("search.maxResults").and_then(Value::as_u64).map_or(20_000, |n| n as usize);
+    SearchSettings {
+        default_excludes,
+        use_ignore_files,
+        max_results,
+    }
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
