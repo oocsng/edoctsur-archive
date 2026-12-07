@@ -9,6 +9,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-j", "workbench.action.togglePanel"),
     ("ctrl-shift-m", "workbench.actions.view.problems"),
     ("ctrl-shift-e", "workbench.view.explorer"),
+    ("ctrl-shift-f", "workbench.action.findInFiles"),
     ("ctrl-n", "workbench.action.files.newUntitledFile"),
     ("ctrl-o", "workbench.action.files.openFile"),
     ("ctrl-k ctrl-o", "workbench.action.files.openFolder"),

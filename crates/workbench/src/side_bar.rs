@@ -31,9 +31,11 @@ impl Workbench {
                     .text_size(px(12. * s))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color(cx, "sideBarTitle.foreground"))
-                    .child(title),
+                    .child(title)
+                    .when(!self.show_references && self.activity == 1, |d| d.child(self.render_search_title_actions(cx))),
             )
             .when(self.show_references, |d| d.child(div().flex_1().min_h_0().child(self.render_references(cx))))
             .when(!self.show_references && self.activity == 0, |d| d.child(div().flex_1().min_h_0().child(self.render_explorer(cx))))
+            .when(!self.show_references && self.activity == 1, |d| d.child(div().flex_1().min_h_0().child(self.render_search_view(cx))))
     }
 }

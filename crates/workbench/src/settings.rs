@@ -256,6 +256,9 @@ pub struct SearchSettings {
     pub default_excludes: Vec<String>,
     pub use_ignore_files: bool,
     pub max_results: usize,
+    pub search_on_type: bool,
+    pub search_on_type_debounce: u64,
+    pub smart_case: bool,
 }
 
 impl gpui::Global for SearchSettings {}
@@ -270,6 +273,9 @@ impl Default for SearchSettings {
                 .collect(),
             use_ignore_files: true,
             max_results: 20_000,
+            search_on_type: true,
+            search_on_type_debounce: 300,
+            smart_case: false,
         }
     }
 }
@@ -286,7 +292,8 @@ impl SearchSettings {
     }
 }
 
-/// Reads `files.exclude`, `search.exclude`, `search.useIgnoreFiles`, and `search.maxResults` from settings JSON.
+/// Reads `files.exclude`, `search.exclude`, `search.useIgnoreFiles`, `search.maxResults`,
+/// `search.searchOnType`, `search.searchOnTypeDebounce`, and `search.smartCase` from settings JSON.
 pub fn search_settings_from_json(json: &Value) -> SearchSettings {
     let mut map: std::collections::BTreeMap<String, bool> = DEFAULT_FILES_EXCLUDE
         .iter()
@@ -305,10 +312,16 @@ pub fn search_settings_from_json(json: &Value) -> SearchSettings {
     let default_excludes = map.into_iter().filter_map(|(g, on)| on.then_some(g)).collect();
     let use_ignore_files = json.get("search.useIgnoreFiles").and_then(Value::as_bool).unwrap_or(true);
     let max_results = json.get("search.maxResults").and_then(Value::as_u64).map_or(20_000, |n| n as usize);
+    let search_on_type = json.get("search.searchOnType").and_then(Value::as_bool).unwrap_or(true);
+    let search_on_type_debounce = json.get("search.searchOnTypeDebounce").and_then(Value::as_u64).unwrap_or(300);
+    let smart_case = json.get("search.smartCase").and_then(Value::as_bool).unwrap_or(false);
     SearchSettings {
         default_excludes,
         use_ignore_files,
         max_results,
+        search_on_type,
+        search_on_type_debounce,
+        smart_case,
     }
 }
 
@@ -700,5 +713,23 @@ mod tests {
             })),
             def
         );
+    }
+
+    #[test]
+    fn search_settings_default_and_parse() {
+        let def = SearchSettings::default();
+        assert_eq!((def.use_ignore_files, def.max_results, def.search_on_type, def.search_on_type_debounce, def.smart_case), (true, 20_000, true, 300, false));
+        let empty = search_settings_from_json(&serde_json::json!({}));
+        assert_eq!((empty.use_ignore_files, empty.max_results, empty.search_on_type, empty.search_on_type_debounce, empty.smart_case), (true, 20_000, true, 300, false));
+        assert_eq!(empty.default_excludes.len(), def.default_excludes.len());
+
+        let custom = search_settings_from_json(&serde_json::json!({
+            "search.useIgnoreFiles": false,
+            "search.maxResults": 500,
+            "search.searchOnType": false,
+            "search.searchOnTypeDebounce": 150,
+            "search.smartCase": true,
+        }));
+        assert_eq!((custom.use_ignore_files, custom.max_results, custom.search_on_type, custom.search_on_type_debounce, custom.smart_case), (false, 500, false, 150, true));
     }
 }

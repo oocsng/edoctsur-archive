@@ -56,6 +56,7 @@ pub struct Workbench {
     pub(crate) last_output_rev: u64,
     pub(crate) problems: crate::problems::ProblemsState,
     pub(crate) references: crate::references::ReferencesState,
+    pub search: crate::search_view::SearchViewState,
     /// The side bar shows the References view instead of the activity's.
     pub(crate) show_references: bool,
     sash: Option<Sash>,
@@ -121,6 +122,7 @@ impl Workbench {
             last_output_rev: 0,
             problems: crate::problems::ProblemsState::default(),
             references: crate::references::ReferencesState::default(),
+            search: crate::search_view::SearchViewState::new(cx),
             show_references: false,
             sash: None,
             focus,
@@ -164,6 +166,7 @@ impl Workbench {
                 self.show_references = false;
                 self.layout.sidebar_visible = true;
             }
+            "workbench.action.findInFiles" => self.focus_search(false, window, cx),
             "workbench.action.showCommands" => self.open_quick(">", window, cx),
             "workbench.action.quickOpen" => self.open_quick("", window, cx),
             "workbench.action.gotoLine" => self.open_quick(":", window, cx),

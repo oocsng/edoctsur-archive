@@ -13,6 +13,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.action.togglePanel", title: "Toggle Panel Visibility", category: Some("View") },
     CommandInfo { id: "workbench.actions.view.problems", title: "Show Problems", category: Some("View") },
     CommandInfo { id: "workbench.view.explorer", title: "Show Explorer", category: Some("View") },
+    CommandInfo { id: "workbench.action.findInFiles", title: "Find in Files", category: Some("Search") },
     CommandInfo { id: "workbench.action.files.newUntitledFile", title: "New Untitled Text File", category: Some("File") },
     CommandInfo { id: "workbench.action.files.openFile", title: "Open File...", category: Some("File") },
     CommandInfo { id: "workbench.action.files.openFolder", title: "Open Folder...", category: Some("File") },

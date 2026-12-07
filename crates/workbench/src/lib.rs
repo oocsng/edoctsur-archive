@@ -24,6 +24,7 @@ pub mod rename;
 pub mod reload;
 pub mod resources;
 pub mod scale;
+pub mod search_view;
 pub mod settings;
 pub mod side_bar;
 pub mod status_bar;
