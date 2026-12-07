@@ -3,6 +3,8 @@ pub mod app;
 pub mod code_actions;
 pub mod colors;
 pub mod commands;
+pub mod context_menu;
+pub mod controls;
 pub mod editor_area;
 pub mod editor_view;
 pub mod explorer;

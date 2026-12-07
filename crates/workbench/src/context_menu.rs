@@ -1,0 +1,201 @@
+//! Pop-up context menu positioned at a window point, shared by editors and the Manage gear.
+use crate::app::Workbench;
+use crate::colors::{color, color_or};
+use crate::scale::ui_scale;
+use gpui::{
+    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Size, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use std::rc::Rc;
+
+pub type MenuAction = Rc<dyn Fn(&mut Workbench, &mut Window, &mut Context<Workbench>)>;
+
+pub enum MenuEntry {
+    Action { label: String, keys: Option<String>, enabled: bool, run: MenuAction },
+    Separator,
+}
+
+pub struct ContextMenu {
+    pub at: Point<Pixels>,
+    pub entries: Vec<MenuEntry>,
+    pub above: bool,
+}
+
+const MIN_WIDTH: f32 = 220.0;
+const ROW_HEIGHT: f32 = 26.0;
+const PAD_X: f32 = 26.0;
+const PAD_Y: f32 = 4.0;
+const SEP_MARGIN_Y: f32 = 4.0;
+const GAP: f32 = 32.0;
+const RADIUS: f32 = 5.0;
+
+impl Workbench {
+    pub fn show_context_menu(&mut self, menu: ContextMenu, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        self.context_menu = Some(menu);
+        cx.notify();
+    }
+
+    pub(crate) fn render_context_menu(&self, view: Size<Pixels>, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let menu = self.context_menu.as_ref()?;
+        let s = ui_scale(cx);
+        let bg = color(cx, "menu.background");
+        let fg = color(cx, "menu.foreground");
+        let sel_bg = color(cx, "menu.selectionBackground");
+        let sel_fg = color(cx, "menu.selectionForeground");
+        let border = color(cx, "menu.border");
+        let sep_bg = color_or(cx, &["menu.separatorBackground", "menu.border"]);
+
+        let rows: Vec<_> = menu
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| match entry {
+                MenuEntry::Separator => div().h(px(1.0)).my(px(SEP_MARGIN_Y * s)).bg(sep_bg).into_any_element(),
+                MenuEntry::Action { label, keys, enabled, run } => {
+                    let row = div()
+                        .id(("context-menu-item", i))
+                        .debug_selector(move || format!("context-menu-item-{i}"))
+                        .h(px(ROW_HEIGHT * s))
+                        .px(px(PAD_X * s))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(GAP * s))
+                        .child(label.clone())
+                        .children(keys.clone().map(|k| div().opacity(0.8).child(k)));
+                    if *enabled {
+                        let run = run.clone();
+                        row.cursor_pointer()
+                            .hover(move |st| st.bg(sel_bg).text_color(sel_fg))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.context_menu = None;
+                                run(this, window, cx);
+                                cx.notify();
+                            }))
+                            .into_any_element()
+                    } else {
+                        row.opacity(0.4).into_any_element()
+                    }
+                }
+            })
+            .collect();
+
+        let est_h: f32 = PAD_Y * 2.0 * s
+            + 2.0
+            + menu
+                .entries
+                .iter()
+                .map(|e| match e {
+                    MenuEntry::Action { .. } => ROW_HEIGHT * s,
+                    MenuEntry::Separator => 1.0 + SEP_MARGIN_Y * 2.0 * s,
+                })
+                .sum::<f32>();
+
+        let view_w = f32::from(view.width);
+        let view_h = f32::from(view.height);
+        let left = f32::from(menu.at.x).min((view_w - MIN_WIDTH * s).max(0.0)).max(0.0);
+        let open_above = menu.above || (f32::from(menu.at.y) + est_h > view_h && f32::from(menu.at.y) >= est_h);
+
+        let mut container = div()
+            .id("context-menu")
+            .debug_selector(|| "context-menu".into())
+            .absolute()
+            .left(px(left))
+            .min_w(px(MIN_WIDTH * s))
+            .py(px(PAD_Y * s))
+            .bg(bg)
+            .text_color(fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(RADIUS * s))
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.context_menu = None;
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(rows);
+
+        container = if open_above {
+            container.bottom(px((view_h - f32::from(menu.at.y)).max(0.0)))
+        } else {
+            container.top(px(f32::from(menu.at.y).max(0.0)))
+        };
+
+        Some(container)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colors::ThemeGlobal;
+    use edoctsur_theme::Theme;
+    use gpui::{Modifiers, TestAppContext, point};
+    use std::cell::Cell;
+
+    #[gpui::test]
+    fn context_menu_runs_action_and_closes(cx: &mut TestAppContext) {
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| cx.set_global(ThemeGlobal(theme)));
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+
+        let enabled_hits = Rc::new(Cell::new(0u32));
+        let disabled_hits = Rc::new(Cell::new(0u32));
+        let make_menu = {
+            let enabled_hits = enabled_hits.clone();
+            let disabled_hits = disabled_hits.clone();
+            move || ContextMenu {
+                at: point(px(120.0), px(120.0)),
+                above: false,
+                entries: vec![
+                    MenuEntry::Action {
+                        label: "Reset Setting".into(),
+                        keys: None,
+                        enabled: true,
+                        run: Rc::new({
+                            let hits = enabled_hits.clone();
+                            move |_, _, _| hits.set(hits.get() + 1)
+                        }),
+                    },
+                    MenuEntry::Separator,
+                    MenuEntry::Action {
+                        label: "Disabled Action".into(),
+                        keys: Some("Ctrl+X".into()),
+                        enabled: false,
+                        run: Rc::new({
+                            let hits = disabled_hits.clone();
+                            move |_, _, _| hits.set(hits.get() + 1)
+                        }),
+                    },
+                ],
+            }
+        };
+
+        wb.update(vcx, |wb, cx| wb.show_context_menu(make_menu(), cx));
+        vcx.run_until_parked();
+
+        // Clicking a disabled entry does not run it.
+        let disabled_bounds = vcx.debug_bounds("context-menu-item-2").expect("disabled item should render");
+        vcx.simulate_click(disabled_bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(disabled_hits.get(), 0, "disabled entry must not run");
+        assert!(wb.read_with(vcx, |wb, _| wb.context_menu.is_some()), "menu stays open on disabled click");
+
+        // Clicking an enabled entry runs it once and closes the menu.
+        let enabled_bounds = vcx.debug_bounds("context-menu-item-0").expect("enabled item should render");
+        vcx.simulate_click(enabled_bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(enabled_hits.get(), 1);
+        assert!(wb.read_with(vcx, |wb, _| wb.context_menu.is_none()));
+
+        // Re-open and click outside to close without running anything.
+        wb.update(vcx, |wb, cx| wb.show_context_menu(make_menu(), cx));
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.context_menu.is_some()));
+        vcx.simulate_click(point(px(10.0), px(10.0)), Modifiers::none());
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.context_menu.is_none()));
+        assert_eq!(enabled_hits.get(), 1);
+    }
+}

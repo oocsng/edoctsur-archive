@@ -73,6 +73,7 @@ pub struct Workbench {
     chord_timeout: Option<gpui::Task<()>>,
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
     pub(crate) command_history: crate::quick_input::CommandHistory,
+    pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
 }
 
 /// Modifiers in the order ctrl, alt, shift, then the key: the spelling KEYMAP uses.
@@ -137,6 +138,7 @@ impl Workbench {
             command_history: crate::quick_input::CommandHistory::new(
                 cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
             ),
+            context_menu: None,
         }
     }
 
@@ -370,7 +372,7 @@ impl Workbench {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if ev.keystroke.key == "escape" && self.open_menu.take().is_some() {
+        if ev.keystroke.key == "escape" && (self.context_menu.take().is_some() || self.open_menu.take().is_some()) {
             cx.notify();
             return cx.stop_propagation();
         }
@@ -475,6 +477,7 @@ impl Render for Workbench {
             .children(panel_sash)
             .child(self.render_title_bar(parts.title_bar, window, cx))
             .children(self.render_quick_input(view, cx))
+            .children(self.render_context_menu(view, cx))
     }
 }
 
