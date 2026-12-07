@@ -50,7 +50,8 @@ fn resolve_runnable(language_id: &str, probe_args: &[&str]) -> Option<ServerComm
         probe.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let ok = probe.status().is_ok_and(|s| s.success());
+    // An empty probe means "on PATH is enough": basedpyright-langserver has no --version and exits non-zero without --stdio.
+    let ok = probe_args.is_empty() || probe.status().is_ok_and(|s| s.success());
     ok.then_some(cmd)
 }
 
@@ -578,7 +579,7 @@ fn gopls_definition(cx: &mut TestAppContext) {
 #[gpui::test]
 #[ignore]
 fn basedpyright_completion(cx: &mut TestAppContext) {
-    if resolve_runnable("python", &["--version"]).is_none() {
+    if resolve_runnable("python", &[]).is_none() {
         eprintln!("skipping basedpyright_completion: basedpyright-langserver not available on PATH");
         return;
     }

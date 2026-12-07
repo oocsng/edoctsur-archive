@@ -5,7 +5,7 @@ Date: 2026-12-07 · Plan: `docs/superpowers/plans/2026-12-06-languages.md` · Wi
 ## Gates
 
 - `cargo test --workspace --offline`: 428 passed, 0 failed, 7 ignored (2 release-only benchmarks and 5 real-server smoke tests).
-- `cargo test -p edoctsur-workbench --offline --test real_servers -- --ignored`: 5 passed (4 ran live, 1 skipped cleanly).
+- `cargo test -p edoctsur-workbench --offline --test real_servers -- --ignored`: 5 passed (all ran live).
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: clean.
 
 ## Real-server smoke tests
@@ -17,8 +17,8 @@ Smoke tests live in `crates/workbench/tests/real_servers.rs` (`#[ignore]`). Each
 | `clangd` | Ran live | `clangd_diagnostics` and `clangd_features` on a temp C project (`main.c`) |
 | `gopls` | Ran live | `gopls_definition` on a temp Go module (`go.mod` + `main.go`) |
 | `rust-analyzer` | Ran live | `rust_analyzer_diagnostics_and_hover` on a temp Cargo project |
-| `basedpyright` | Skipped cleanly | `basedpyright-langserver` not on `PATH`; `basedpyright_completion` printed a skip line and passed |
-| `vscode-json-language-server`, `vscode-css-language-server`, `vscode-html-language-server` | Not installed | Covered by `edoctsur-lsp` resolver tests and fake-server tests only |
+| `basedpyright` | Ran live | `basedpyright_completion` on a temp Python file |
+| `vscode-json-language-server`, `vscode-css-language-server`, `vscode-html-language-server` | Installed, not smoke-tested | Covered by `edoctsur-lsp` resolver tests and fake-server tests only |
 
 ## Features checked live against clangd
 
@@ -50,7 +50,7 @@ Checked end to end through `LanguageServers` (`initialize`, `initialized`, `text
 
 ## Open items
 
-- **PENDING OWNER:** install `basedpyright` and the JSON/CSS/HTML servers (`npm i -g basedpyright vscode-langservers-extracted`), then re-run `cargo test -p edoctsur-workbench --offline --test real_servers -- --ignored`.
+- JSON/CSS/HTML servers (`vscode-langservers-extracted`) are installed but have no smoke test yet.
 - Checked by eye in the edoctsur window with clangd: squiggles and Problems counts, hover, completion with match highlights, parameter hints, F2 rename, light bulb and quick fix, semantic colours (Dark+, on against off).
 - **PENDING OWNER:** side-by-side visual checks against VS Code for diagnostics, hover, completion and semantic highlighting (Tasks 3, 5, 7 and 11).
 - **PENDING OWNER:** a day of Rust and C++ editing in edoctsur.
