@@ -73,8 +73,12 @@ At every scale these match VS Code:
 - the context menu opens at the click;
 - the Keyboard Shortcuts rows and column weights are the same (0.3 / 0.2 / 0.35 / 0.15).
 
-Found, outside B1:
-- **Title bar at a narrow logical width:** the menu bar runs under the command center. At 100% this cuts off "Help". At 1.875 the command center also covers "Edit" and the window buttons. VS Code moves the extra menus into "…", or shows a single ☰ menu.
+Found, outside B1, then fixed:
+- **Title bar at a narrow logical width:** the menu bar ran under the command center. At 100% this cut off "Help". At 1.875 the command center also covered "Edit" and the window buttons. Now, as in Code-OSS:
+  - the command center is 38% of the width, at most 600 px, and shrinks to keep clear of the window buttons;
+  - menus that do not fit move into a "…" button (menubar `updateOverflowAction`);
+  - when a quarter or fewer of the menus would fit, a single ☰ button holds them all.
+  - Difference: clicking a menu name in the "…" or ☰ list shows its entries in place of the list. Code-OSS opens a fly-out submenu. edoctsur also switches to "…" later than VS Code, because its title bar has no app icon, back and forward buttons or layout buttons.
 
 Found, small:
 - **Hover tooltip:** the tooltip on a Keyboard Shortcuts row could stay on screen while its context menu was open. Fixed: the rows attach no tooltips while a context menu is open. gpui keeps a tooltip whose element is covered after it shows (a TODO in its `div.rs`).

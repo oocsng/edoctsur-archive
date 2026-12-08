@@ -10,9 +10,12 @@ use gpui::{
     WindowControlArea, div, prelude::*, px, rgba,
 };
 
+#[derive(Clone, Copy)]
 enum Item {
     Cmd(&'static str, &'static str),
     Heading(&'static str),
+    /// A hidden menu in the overflow list: clicking shows that menu's entries in its place.
+    Sub(&'static str, usize),
     Sep,
 }
 use Item::*;
@@ -68,7 +71,37 @@ const MENUS: &[(&str, &[Item])] = &[
     ("Help", &[]),
 ];
 
-const COMMAND_CENTER_WIDTH: f32 = 480.0;
+/// Code-OSS `.command-center-center`: 38vw, at most 600px; the centre region keeps 10px + 6px margins.
+const COMMAND_CENTER_VW: f32 = 0.38;
+const COMMAND_CENTER_MAX: f32 = 600.0;
+const CENTER_MARGIN: f32 = 16.0;
+const CONTROL_WIDTH: f32 = 46.0;
+const MENU_PAD_X: f32 = 8.0;
+/// Code-OSS `.menubar.overflow-menu-only` width, also the "…" button's.
+const MORE_WIDTH: f32 = 38.0;
+/// `open_menu` value for the overflow ("…" or ☰) menu.
+const OVERFLOW: usize = usize::MAX;
+
+/// How many menus fit in `avail` before the overflow button, after Code-OSS menubar
+/// `updateOverflowAction`: when a quarter or fewer would fit, none show and the button becomes ☰.
+fn menus_shown(widths: &[f32], avail: f32, more_w: f32) -> usize {
+    let (mut used, mut n) = (0.0, 0);
+    while n < widths.len() && used + widths[n] <= avail {
+        used += widths[n];
+        n += 1;
+    }
+    let full = n < widths.len();
+    if (n as f32) - 1.0 <= widths.len() as f32 / 4.0 {
+        return 0;
+    }
+    if full {
+        while n > 0 && used + more_w > avail {
+            n -= 1;
+            used -= widths[n];
+        }
+    }
+    n
+}
 
 #[cfg(test)]
 pub(crate) fn menu_command_ids() -> Vec<&'static str> {
@@ -77,7 +110,7 @@ pub(crate) fn menu_command_ids() -> Vec<&'static str> {
         .flat_map(|(_, items)| items.iter())
         .filter_map(|item| match item {
             Cmd(_, id) => Some(*id),
-            Heading(_) | Sep => None,
+            Heading(_) | Sub(..) | Sep => None,
         })
         .collect()
 }
@@ -105,29 +138,65 @@ impl Workbench {
     pub(crate) fn render_title_bar(&self, r: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let hover = color(cx, "menubar.selectionBackground");
-        let menus: Vec<_> = MENUS.iter().enumerate().map(|(i, (name, items))| {
-            let open = self.open_menu == Some(i);
-            let button: Stateful<gpui::Div> = div()
+        // Code-OSS title bar: the command center takes 38vw (at most 600px) between the menus and the
+        // window buttons, and the menus keep what is left of it.
+        let controls_w = 3.0 * CONTROL_WIDTH * s;
+        let cc_w = (COMMAND_CENTER_VW * r.w).min(COMMAND_CENTER_MAX * s).min(r.w - 2.0 * (controls_w + CENTER_MARGIN * s)).max(0.0);
+        let cc_left = (r.w - cc_w) / 2.0;
+        let font = window.text_style().font();
+        let widths: Vec<f32> = MENUS
+            .iter()
+            .map(|(name, _)| {
+                let run = gpui::TextRun { len: name.len(), font: font.clone(), color: gpui::Hsla::default(), background_color: None, underline: None, strikethrough: None };
+                f32::from(window.text_system().shape_line((*name).into(), px(13. * s), &[run], None).width) + 2.0 * MENU_PAD_X * s
+            })
+            .collect();
+        let shown = menus_shown(&widths, cc_left - CENTER_MARGIN * s - MENU_PAD_X * s, MORE_WIDTH * s);
+        let menu_button = |i: usize, label: gpui::AnyElement, cx: &mut Context<Self>| -> Stateful<gpui::Div> {
+            // the overflow button also owns the hidden menus it opens
+            let owns = move |open: Option<usize>| open.is_some_and(|j| j == i || (i == OVERFLOW && j >= shown));
+            let open = owns(self.open_menu);
+            div()
                 .id(("menu", i))
                 .h_full()
-                .px(px(8. * s))
+                .px(px(MENU_PAD_X * s))
                 .flex()
                 .items_center()
                 .when(open, |d| d.bg(hover))
                 .hover(move |s| s.bg(hover))
-                .child(*name)
+                .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_menu = (this.open_menu != Some(i)).then_some(i);
+                    this.open_menu = (!owns(this.open_menu)).then_some(i);
                     cx.notify();
                 }))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.open_menu.is_some() && this.open_menu != Some(i) {
+                    if *over && this.open_menu.is_some() && !owns(this.open_menu) {
                         this.open_menu = Some(i);
                         cx.notify();
                     }
-                }));
-            div().relative().h_full().child(button).when(open && !items.is_empty(), |d| d.child(self.render_menu(items, cx)))
-        }).collect();
+                }))
+        };
+        let mut menus: Vec<_> = MENUS[..shown]
+            .iter()
+            .enumerate()
+            .map(|(i, (name, items))| {
+                let open = self.open_menu == Some(i);
+                let button = menu_button(i, (*name).into_any_element(), cx);
+                div().relative().h_full().child(button).when(open && !items.is_empty(), |d| d.child(self.render_menu(items, cx)))
+            })
+            .collect();
+        if shown < MENUS.len() {
+            // shortcut: a hidden menu's entries replace the overflow list instead of flying out beside it.
+            let list: Vec<Item> = MENUS.iter().enumerate().skip(shown).map(|(i, (name, _))| Sub(name, i)).collect();
+            let panel = match self.open_menu {
+                Some(OVERFLOW) => Some(self.render_menu(&list, cx).into_any_element()),
+                Some(i) if i >= shown && i < MENUS.len() => Some(self.render_menu(MENUS[i].1, cx).into_any_element()),
+                _ => None,
+            };
+            let glyph = if shown == 0 { "menu" } else { "more" };
+            let button = menu_button(OVERFLOW, icon(glyph, 16. * s, color(cx, "titleBar.activeForeground")).into_any_element(), cx);
+            menus.push(div().relative().h_full().child(button).children(panel));
+        }
         let close_hover = rgba(0xe81123e6).into();
         let ctl = color(cx, "titleBar.activeForeground");
         let maximize = if window.is_maximized() { "chrome-restore" } else { "chrome-maximize" };
@@ -149,9 +218,10 @@ impl Workbench {
                     // Without this the drag area under it wins the hit test and Windows eats the click as a title-bar drag.
                     .occlude()
                     .absolute()
-                    .left(px((r.w - COMMAND_CENTER_WIDTH * s) / 2.0))
+                    .left(px(cc_left))
                     .top(px((TITLE_BAR_HEIGHT - 22.0) * s / 2.0))
-                    .w(px(COMMAND_CENTER_WIDTH * s))
+                    .w(px(cc_w))
+                    .overflow_hidden()
                     .h(px(22. * s))
                     .flex()
                     .items_center()
@@ -181,16 +251,34 @@ impl Workbench {
             )
     }
 
-    fn render_menu(&self, items: &'static [Item], cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_menu(&self, items: &[Item], cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let (fg, sel_bg, sel_fg, border) =
             (color(cx, "menu.foreground"), color(cx, "menu.selectionBackground"), color(cx, "menu.selectionForeground"), color(cx, "menu.border"));
-        let rows: Vec<_> = items.iter().enumerate().map(|(i, item)| match item {
+        let rows: Vec<_> = items.iter().enumerate().map(|(i, item)| match *item {
             Sep => div().h(px(1.)).my(px(4. * s)).bg(border).into_any_element(),
-            Heading(text) => div().h(px(26. * s)).px(px(26. * s)).flex().items_center().justify_between().child(*text).child(icon("chevron-right", 16. * s, fg)).into_any_element(),
+            Heading(text) => div().h(px(26. * s)).px(px(26. * s)).flex().items_center().justify_between().child(text).child(icon("chevron-right", 16. * s, fg)).into_any_element(),
+            Sub(name, menu) => div()
+                .id(("menu-sub", menu))
+                .debug_selector(move || format!("menu-sub-{name}"))
+                .h(px(26. * s))
+                .px(px(26. * s))
+                .flex()
+                .items_center()
+                .justify_between()
+                .hover(move |s| s.bg(sel_bg).text_color(sel_fg))
+                .child(name)
+                .child(icon("chevron-right", 16. * s, fg))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !MENUS[menu].1.is_empty() {
+                        this.open_menu = Some(menu);
+                        cx.notify();
+                    }
+                }))
+                .into_any_element(),
             Cmd(label, command) => div()
                 .id(("menu-item", i))
-                .debug_selector(move || (*command).into())
+                .debug_selector(move || command.into())
                 .h(px(26. * s))
                 .px(px(26. * s))
                 .flex()
@@ -198,7 +286,7 @@ impl Workbench {
                 .justify_between()
                 .gap(px(32. * s))
                 .hover(move |s| s.bg(sel_bg).text_color(sel_fg))
-                .child(*label)
+                .child(label)
                 .child(div().opacity(0.8).child(shortcut_text(command, cx)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_menu = None;
@@ -238,6 +326,39 @@ mod tests {
 
     fn load_dark_2026() -> Theme {
         Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap()
+    }
+
+    #[test]
+    fn menus_overflow_like_code_oss() {
+        let w = [30.0; 8];
+        assert_eq!(menus_shown(&w, 240.0, 38.0), 8, "all fit: no overflow button");
+        // 7 fit, but the "…" button needs room: drop to 6
+        assert_eq!(menus_shown(&w, 220.0, 38.0), 6);
+        // 3 or fewer of 8 would show: only the ☰ button
+        assert_eq!(menus_shown(&w, 100.0, 38.0), 0);
+        // the quarter rule runs before room is made for the button (Code-OSS order): 4 fit, 3 stay
+        assert_eq!(menus_shown(&w, 130.0, 38.0), 3);
+        assert_eq!(menus_shown(&w, 160.0, 38.0), 4);
+    }
+
+    #[gpui::test]
+    fn narrow_window_menus_go_to_the_overflow_list(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ThemeGlobal(load_dark_2026())));
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+        vcx.simulate_resize(gpui::size(gpui::px(560.), gpui::px(600.)));
+        vcx.run_until_parked();
+        // too narrow for even a quarter of the menus: only the ☰ button (OVERFLOW) is left
+        assert!(vcx.debug_bounds("menu-sub-File").is_none());
+        wb.update(vcx, |wb, cx| {
+            wb.open_menu = Some(OVERFLOW);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let file = vcx.debug_bounds("menu-sub-File").expect("File in the overflow list");
+        vcx.simulate_click(file.center(), Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("workbench.action.openSettings").is_some(), "File entries replace the list");
+        assert!(vcx.debug_bounds("menu-sub-File").is_none());
     }
 
     #[gpui::test]
