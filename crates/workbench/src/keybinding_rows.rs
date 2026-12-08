@@ -154,6 +154,7 @@ pub fn user_settings_label(keys: &str) -> String {
             tokens.push(m);
             p = rest;
         }
+        tokens.sort_by_key(|m| crate::keymap::modifier_rank(m));
         tokens.push(p);
         tokens.join("+")
     };
@@ -169,6 +170,14 @@ mod tests {
     fn user_settings_label_spells_win() {
         assert_eq!(user_settings_label("win-j"), "win+j");
         assert_eq!(user_settings_label("ctrl-shift-win-j ctrl-k"), "ctrl+shift+win+j ctrl+k");
+    }
+
+    #[test]
+    fn labels_use_code_oss_modifier_order() {
+        assert_eq!(user_settings_label("ctrl-alt-shift-x"), "ctrl+shift+alt+x");
+        assert_eq!(user_settings_label("alt-shift-f"), "shift+alt+f");
+        assert_eq!(crate::keymap::key_label("alt-shift-f"), "Shift+Alt+F");
+        assert_eq!(user_settings_label("ctrl-shift"), "ctrl+shift");
     }
 
     #[test]

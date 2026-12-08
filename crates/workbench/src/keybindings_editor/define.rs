@@ -35,24 +35,38 @@ pub(crate) struct DefineWidget {
     pub(crate) add: bool,
     pub(crate) keys: Vec<String>,
     pub(crate) existing: usize,
+    /// The last chord is modifiers only ("ctrl-shift"); the next key replaces it.
+    pub(crate) incomplete: bool,
+    /// Modifiers held at the last change, to tell a press from a release.
+    pub(crate) held: gpui::Modifiers,
 }
 
 impl DefineWidget {
     pub(crate) fn new(row: KeybindingRow, add: bool) -> Self {
-        Self { row, add, keys: Vec::new(), existing: 0 }
+        Self { row, add, keys: Vec::new(), existing: 0, incomplete: false, held: gpui::Modifiers::default() }
     }
 
-    pub(crate) fn record_key(&mut self, key: String, rows: &[KeybindingRow]) {
-        if self.keys.len() >= 2 {
+    pub(crate) fn record_key(&mut self, key: String, incomplete: bool, rows: &[KeybindingRow]) {
+        if self.incomplete {
+            self.keys.pop();
+        } else if self.keys.len() >= 2 {
             self.keys.clear();
         }
         self.keys.push(key);
+        self.incomplete = incomplete;
         let combo = self.keys.join(" ");
-        self.existing = rows.iter().filter(|r| r.keys.as_deref() == Some(combo.as_str())).count();
+        self.existing =
+            if incomplete { 0 } else { rows.iter().filter(|r| r.keys.as_deref() == Some(combo.as_str())).count() };
     }
 
+    /// The box text: every recorded chord, an unfinished one too ("ctrl+shift").
+    pub(crate) fn label(&self) -> String {
+        user_settings_label(&self.keys.join(" "))
+    }
+
+    /// shortcut: Enter on a modifier-only chord saves nothing (keybindings.json has no modifier-only keys); revisit if the parser accepts them.
     pub(crate) fn user_key(&self) -> Option<String> {
-        (!self.keys.is_empty()).then(|| user_settings_label(&self.keys.join(" ")))
+        (!self.keys.is_empty() && !self.incomplete).then(|| user_settings_label(&self.keys.join(" ")))
     }
 
     pub(crate) fn existing_message(&self) -> Option<String> {

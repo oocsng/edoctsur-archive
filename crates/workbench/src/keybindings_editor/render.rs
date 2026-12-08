@@ -538,7 +538,7 @@ impl KeybindingsEditor {
         let focus_border = color(cx, "focusBorder");
         let link_fg = color(cx, "textLink.foreground");
 
-        let user_key = w.user_key().unwrap_or_default();
+        let user_key = w.label();
 
         let chips_row = (!w.keys.is_empty()).then(|| {
             let mut row = div()
@@ -684,6 +684,7 @@ impl Render for KeybindingsEditor {
             .flex()
             .flex_col()
             .capture_key_down(cx.listener(Self::on_capture_key_down))
+            .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             .child(self.render_header(cx))
             .child(self.render_table_header(cx))
             .child(

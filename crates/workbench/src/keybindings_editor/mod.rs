@@ -253,6 +253,20 @@ impl KeybindingsEditor {
         }
     }
 
+    /// Code-OSS shows modifiers pressed alone ("ctrl+shift") as a chord the next key replaces; it records key-downs only, so releases are skipped.
+    pub(crate) fn on_modifiers_changed(&mut self, ev: &gpui::ModifiersChangedEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(w) = &mut self.define else { return };
+        let (old, new) = (std::mem::replace(&mut w.held, ev.modifiers), ev.modifiers);
+        let pressed = (new.control && !old.control) || (new.shift && !old.shift) || (new.alt && !old.alt);
+        if !pressed || new.platform {
+            return;
+        }
+        let held = [(new.control, "ctrl"), (new.shift, "shift"), (new.alt, "alt")];
+        let name = held.iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<Vec<_>>().join("-");
+        w.record_key(name, true, &self.rows);
+        cx.notify();
+    }
+
     pub(crate) fn on_capture_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = keystroke_name(&ev.keystroke);
         if self.define.is_some() {
@@ -277,11 +291,15 @@ impl KeybindingsEditor {
                 return;
             }
             // shortcut: Win combos are not recorded because keybindings.json rejects win+; record them once the parser accepts win+
-            if is_modifier_only(&ev.keystroke.key) || ev.keystroke.modifiers.platform {
+            if ev.keystroke.modifiers.platform {
+                return;
+            }
+            // modifier-only presses come as ModifiersChangedEvent (on_modifiers_changed)
+            if is_modifier_only(&ev.keystroke.key) {
                 return;
             }
             if let Some(w) = &mut self.define {
-                w.record_key(key, &self.rows);
+                w.record_key(key, false, &self.rows);
                 cx.notify();
             }
             return;
@@ -829,6 +847,46 @@ mod tests {
             define::format_copy_json(&no_when),
             "{\n  \"key\": \"ctrl+j\",\n  \"command\": \"workbench.action.togglePanel\"\n}"
         );
+    }
+
+    #[test]
+    fn define_modifier_only_is_an_incomplete_chord() {
+        // Code-OSS printKeybinding: a modifier-only press shows, and the next key replaces it
+        let mut w = DefineWidget::new(sample_system_panel_row(), false);
+        w.record_key("ctrl".into(), true, &[]);
+        w.record_key("ctrl-shift".into(), true, &[]);
+        assert_eq!(w.keys, vec!["ctrl-shift"]);
+        assert_eq!(w.label(), "ctrl+shift");
+        assert_eq!(w.user_key(), None);
+        w.record_key("ctrl-shift-j".into(), false, &[]);
+        assert_eq!(w.user_key().as_deref(), Some("ctrl+shift+j"));
+        w.record_key("alt".into(), true, &[]);
+        assert_eq!(w.keys, vec!["ctrl-shift-j", "alt"]);
+        w.record_key("alt-x".into(), false, &[]);
+        assert_eq!(w.user_key().as_deref(), Some("ctrl+shift+j alt+x"));
+    }
+
+    #[gpui::test]
+    fn define_widget_shows_modifiers_pressed_alone(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("define_mods");
+        let (wb, vcx) = setup_workbench(cx, dir);
+        let ed = open_kb_tab(&wb, vcx);
+        ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let ctrl_shift = gpui::Modifiers { control: true, shift: true, ..Default::default() };
+        vcx.simulate_modifiers_change(gpui::Modifiers { control: true, ..Default::default() });
+        vcx.simulate_modifiers_change(ctrl_shift);
+        vcx.run_until_parked();
+        ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().keys, vec!["ctrl-shift"]));
+        // releasing keeps what was shown
+        vcx.simulate_modifiers_change(gpui::Modifiers::default());
+        vcx.run_until_parked();
+        ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().keys, vec!["ctrl-shift"]));
+        vcx.simulate_modifiers_change(gpui::Modifiers { alt: true, ..Default::default() });
+        vcx.run_until_parked();
+        ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().user_key(), None));
     }
 
     #[gpui::test]

@@ -209,9 +209,23 @@ pub fn is_chord_prefix(cx: &gpui::App, keystroke: &str) -> bool {
 }
 
 /// "ctrl-shift-e" -> "Ctrl+Shift+E", "ctrl-k ctrl-o" -> "Ctrl+K Ctrl+O": how VS Code shows keys on Windows.
+/// Code-OSS's label order: ctrl, shift, alt, win, then the key.
+pub(crate) fn modifier_rank(m: &str) -> u8 {
+    match m {
+        "ctrl" => 0,
+        "shift" => 1,
+        "alt" => 2,
+        "win" => 3,
+        _ => 4,
+    }
+}
+
 pub fn key_label(keys: &str) -> String {
     let part = |p: &str| {
-        p.split('-')
+        let mut words: Vec<&str> = p.split('-').collect();
+        words.sort_by_key(|w| modifier_rank(w));
+        words
+            .into_iter()
             .map(|w| {
                 let mut c = w.chars();
                 c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
