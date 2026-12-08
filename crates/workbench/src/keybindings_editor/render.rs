@@ -219,7 +219,7 @@ impl KeybindingsEditor {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .tooltip(tooltip(tip))
+                .when(!crate::context_menu::menu_open(cx), |d| d.tooltip(tooltip(tip)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(icon(codicon, 14.0 * s, icon_fg))
         };
@@ -353,7 +353,7 @@ impl KeybindingsEditor {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .tooltip(tooltip(tip))
+                .when(!crate::context_menu::menu_open(cx), |d| d.tooltip(tooltip(tip)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
@@ -394,7 +394,7 @@ impl KeybindingsEditor {
                 .flex()
                 .flex_col()
                 .justify_center()
-                .tooltip(tooltip(command_tooltip))
+                .when(!crate::context_menu::menu_open(cx), |d| d.tooltip(tooltip(command_tooltip)))
                 .child(primary)
                 .children(secondary)
         };
@@ -443,7 +443,7 @@ impl KeybindingsEditor {
                 .min_w_0()
                 .pl(px(CELL_PAD_LEFT * s))
                 .overflow_hidden()
-                .tooltip(tooltip(when_tip))
+                .when(!crate::context_menu::menu_open(cx), |d| d.tooltip(tooltip(when_tip)))
                 .child(when_el)
         };
 

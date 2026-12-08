@@ -14,6 +14,15 @@ pub enum MenuEntry {
     Separator,
 }
 
+/// Whether a context menu is open, for views that hide tooltips under it: gpui keeps showing
+/// a tooltip whose element gets covered after it shows (its TODO in div.rs).
+pub struct MenuOpen(pub bool);
+impl gpui::Global for MenuOpen {}
+
+pub fn menu_open(cx: &gpui::App) -> bool {
+    cx.try_global::<MenuOpen>().is_some_and(|m| m.0)
+}
+
 pub struct ContextMenu {
     pub at: Point<Pixels>,
     pub entries: Vec<MenuEntry>,

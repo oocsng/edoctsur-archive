@@ -77,7 +77,7 @@ Found, outside B1:
 - **Title bar at a narrow logical width:** the menu bar runs under the command center. At 100% this cuts off "Help". At 1.875 the command center also covers "Edit" and the window buttons. VS Code moves the extra menus into "…", or shows a single ☰ menu.
 
 Found, small:
-- **Hover tooltip:** the tooltip on a Keyboard Shortcuts row can stay on screen while its context menu is open.
+- **Hover tooltip:** the tooltip on a Keyboard Shortcuts row could stay on screen while its context menu was open. Fixed: the rows attach no tooltips while a context menu is open. gpui keeps a tooltip whose element is covered after it shows (a TODO in its `div.rs`).
 
 ## Tested by a person (2026-12-08)
 
@@ -87,13 +87,13 @@ Found, small:
   - Ctrl+Shift alone (the UniKey toggle) records nothing;
   - Alt+Tab away and back leaves no stuck Alt;
   - Win+. opens the emoji panel.
-- **Win+J was recorded as a bare "j".** Saving it bound `j` to Toggle Panel. Fixed: key names now keep Win, so a Win combo never runs a binding meant for the bare key. The widget ignores Win combos, because `keybindings.json` does not accept `win+` yet (VS Code does).
+- **Win+J was recorded as a bare "j".** Saving it bound `j` to Toggle Panel. Fixed: key names now keep Win, so a Win combo never runs a binding meant for the bare key. `keybindings.json` now reads `win+`, `meta+` and `cmd+` as the Windows key, as VS Code does on Windows. The widget records Win combos, and they dispatch. Windows still takes some Win combos (Win+., Win+E) before the app sees them.
 - **Win keys after the fix:**
   - Win+J in the widget records nothing and saves nothing;
   - `"key": "win+j"` in `keybindings.json` is skipped, with a warning on stderr only and no notice in the window, and Ctrl+J still works;
   - Win+J in the editor types "j", as a plain Windows text box does;
   - record-keys search showed `"win-j"` and now shows `"win+j"`.
-- **Modifiers pressed alone:** VS Code shows "ctrl+shift" and "alt" in the widget. edoctsur showed nothing. Fixed: edoctsur now shows them as an unfinished chord, which the next key replaces, as Code-OSS `printKeybinding` does. Enter on an unfinished chord saves it as the key, as VS Code does. For example, `"ctrl+shift"` is saved for Toggle Panel, plus a `-` entry that removes Ctrl+J. `keybindings.json` now reads modifier-only keys. edoctsur never fires them, because gpui sends no key-down for modifiers alone. Whether VS Code fires them is not checked.
+- **Modifiers pressed alone:** VS Code shows "ctrl+shift" and "alt" in the widget. edoctsur showed nothing. Fixed: edoctsur now shows them as an unfinished chord, which the next key replaces, as Code-OSS `printKeybinding` does. Enter on an unfinished chord saves it as the key, as VS Code does. For example, `"ctrl+shift"` is saved for Toggle Panel, plus a `-` entry that removes Ctrl+J. `keybindings.json` now reads modifier-only keys. Neither app fires them: in VS Code 1.143, a `"ctrl+shift"` binding did nothing when Ctrl+Shift was pressed (checked with a clean profile), and edoctsur gets no key-down for modifiers alone.
 - **Modifier order:** labels and `keybindings.json` now use Code-OSS's order (ctrl, shift, alt, win). For example, "shift+alt+f" was written "alt+shift+f".
 - **Telex "aa" in the widget (left as is):** VS Code shows "unknown" and edoctsur shows a Backspace. Both come from the keys UniKey injects.
 

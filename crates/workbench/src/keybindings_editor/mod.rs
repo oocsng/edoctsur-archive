@@ -290,10 +290,6 @@ impl KeybindingsEditor {
                 }
                 return;
             }
-            // shortcut: Win combos are not recorded because keybindings.json rejects win+; record them once the parser accepts win+
-            if ev.keystroke.modifiers.platform {
-                return;
-            }
             // modifier-only presses come as ModifiersChangedEvent (on_modifiers_changed)
             if is_modifier_only(&ev.keystroke.key) {
                 return;
@@ -901,7 +897,21 @@ mod tests {
     }
 
     #[gpui::test]
-    fn define_widget_ignores_win_keys(cx: &mut TestAppContext) {
+    fn menu_open_flag_follows_context_menu(cx: &mut TestAppContext) {
+        let dir = temp_user_dir("menu_flag");
+        let (wb, vcx) = setup_workbench(cx, dir);
+        let ed = open_kb_tab(&wb, vcx);
+        let row = ed.read_with(vcx, |ed, _| ed.rows[0].clone());
+        wb.update(vcx, |wb, cx| wb.open_keybinding_context_menu(ed.clone(), row, gpui::Point::default(), cx));
+        vcx.run_until_parked();
+        assert!(vcx.update(|_, cx| crate::context_menu::menu_open(cx)));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(!vcx.update(|_, cx| crate::context_menu::menu_open(cx)));
+    }
+
+    #[gpui::test]
+    fn define_widget_records_win_keys(cx: &mut TestAppContext) {
         let dir = temp_user_dir("define_win");
         let kb_path = dir.join("keybindings.json");
         std::fs::write(&kb_path, "[\n]").unwrap();
@@ -911,14 +921,13 @@ mod tests {
         vcx.run_until_parked();
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
-        // Win+J must not record as a bare j
         vcx.simulate_keystrokes("win-j");
         vcx.run_until_parked();
-        ed.read_with(vcx, |ed, _| assert!(ed.define.as_ref().unwrap().keys.is_empty()));
+        ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().user_key().as_deref(), Some("win+j")));
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
-        assert_eq!(std::fs::read_to_string(&kb_path).unwrap(), "[\n]");
-        assert_eq!(crate::app::keystroke_name(&gpui::Keystroke::parse("win-j").unwrap()), "win-j");
+        let text = std::fs::read_to_string(&kb_path).unwrap();
+        assert!(text.contains(r#""key": "win+j""#), "{text}");
     }
 
     #[gpui::test]

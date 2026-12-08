@@ -890,6 +890,10 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // child views read it this frame (keybindings rows drop tooltips under an open menu)
+        if crate::context_menu::menu_open(cx) != self.context_menu.is_some() {
+            cx.set_global(crate::context_menu::MenuOpen(self.context_menu.is_some()));
+        }
         self.sync_dirty(cx);
         let title = self.title();
         if title != self.last_title {

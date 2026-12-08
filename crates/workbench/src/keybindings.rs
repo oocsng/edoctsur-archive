@@ -74,6 +74,7 @@ fn parse_single_key(part: &str) -> Result<String, String> {
     let mut ctrl = false;
     let mut alt = false;
     let mut shift = false;
+    let mut win = false;
     let mut key: Option<String> = trailing_plus.then(|| "+".to_string());
 
     for tok in prefix.split('+') {
@@ -84,7 +85,7 @@ fn parse_single_key(part: &str) -> Result<String, String> {
             "ctrl" => ctrl = true,
             "alt" => alt = true,
             "shift" => shift = true,
-            "win" | "meta" | "cmd" => return Err(format!("unsupported modifier {tok:?} in {part:?}")),
+            "win" | "meta" | "cmd" => win = true,
             other => {
                 if key.is_some() {
                     return Err(format!("multiple keys in {part:?}"));
@@ -106,7 +107,7 @@ fn parse_single_key(part: &str) -> Result<String, String> {
         }
     };
     let mut out = String::new();
-    for (on, name) in [(ctrl, "ctrl-"), (alt, "alt-"), (shift, "shift-")] {
+    for (on, name) in [(ctrl, "ctrl-"), (alt, "alt-"), (shift, "shift-"), (win, "win-")] {
         if on {
             out += name;
         }
@@ -241,11 +242,27 @@ mod tests {
             { "key": "win+x", "command": "workbench.action.togglePanel" }
         ]"#;
         let (bindings, warnings) = parse(json);
-        assert_eq!(bindings.len(), 3);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(bindings.len(), 4);
         assert_eq!(bindings[0].keys, "ctrl-shift-p");
         assert_eq!(bindings[1].keys, "alt-shift-f");
         assert_eq!(bindings[2].keys, "ctrl-k ctrl-s");
-        assert_eq!(warnings.len(), 1, "win+x must be skipped with one warning");
+        assert_eq!(bindings[3].keys, "win-x");
+    }
+
+    #[test]
+    fn win_keys_dispatch() {
+        // VS Code on Windows reads win, meta and cmd as the Windows key
+        let (bindings, warnings) = parse(r#"[
+            { "key": "shift+win+j", "command": "workbench.action.togglePanel" },
+            { "key": "meta+k", "command": "workbench.action.showCommands" }
+        ]"#);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let km = Keymap::new(bindings);
+        let ctx = ContextKeys::new();
+        let name = crate::app::keystroke_name(&gpui::Keystroke::parse("shift-win-j").unwrap());
+        assert_eq!(km.command_for(&name, &ctx), Some("workbench.action.togglePanel"));
+        assert_eq!(km.command_for("win-k", &ctx), Some("workbench.action.showCommands"));
     }
 
     #[test]
