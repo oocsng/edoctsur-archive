@@ -93,7 +93,7 @@ Found, small:
   - `"key": "win+j"` in `keybindings.json` is skipped, with a warning on stderr only and no notice in the window, and Ctrl+J still works;
   - Win+J in the editor types "j", as a plain Windows text box does;
   - record-keys search showed `"win-j"` and now shows `"win+j"`.
-- **Modifiers pressed alone:** VS Code shows "ctrl+shift" and "alt" in the widget. edoctsur showed nothing. Fixed: edoctsur now shows them as an unfinished chord, which the next key replaces, as Code-OSS `printKeybinding` does. Enter on an unfinished chord saves nothing, because `keybindings.json` here has no modifier-only keys. What VS Code saves in that case is not checked.
+- **Modifiers pressed alone:** VS Code shows "ctrl+shift" and "alt" in the widget. edoctsur showed nothing. Fixed: edoctsur now shows them as an unfinished chord, which the next key replaces, as Code-OSS `printKeybinding` does. Enter on an unfinished chord saves it as the key, as VS Code does. For example, `"ctrl+shift"` is saved for Toggle Panel, plus a `-` entry that removes Ctrl+J. `keybindings.json` now reads modifier-only keys. edoctsur never fires them, because gpui sends no key-down for modifiers alone. Whether VS Code fires them is not checked.
 - **Modifier order:** labels and `keybindings.json` now use Code-OSS's order (ctrl, shift, alt, win). For example, "shift+alt+f" was written "alt+shift+f".
 - **Telex "aa" in the widget (left as is):** VS Code shows "unknown" and edoctsur shows a Backspace. Both come from the keys UniKey injects.
 

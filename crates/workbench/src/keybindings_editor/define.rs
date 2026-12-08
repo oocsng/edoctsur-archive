@@ -59,14 +59,9 @@ impl DefineWidget {
             if incomplete { 0 } else { rows.iter().filter(|r| r.keys.as_deref() == Some(combo.as_str())).count() };
     }
 
-    /// The box text: every recorded chord, an unfinished one too ("ctrl+shift").
-    pub(crate) fn label(&self) -> String {
-        user_settings_label(&self.keys.join(" "))
-    }
-
-    /// shortcut: Enter on a modifier-only chord saves nothing (keybindings.json has no modifier-only keys); revisit if the parser accepts them.
+    /// Like VS Code, an unfinished chord ("ctrl+shift") is saved as it is.
     pub(crate) fn user_key(&self) -> Option<String> {
-        (!self.keys.is_empty() && !self.incomplete).then(|| user_settings_label(&self.keys.join(" ")))
+        (!self.keys.is_empty()).then(|| user_settings_label(&self.keys.join(" ")))
     }
 
     pub(crate) fn existing_message(&self) -> Option<String> {

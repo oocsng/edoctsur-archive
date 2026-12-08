@@ -856,8 +856,7 @@ mod tests {
         w.record_key("ctrl".into(), true, &[]);
         w.record_key("ctrl-shift".into(), true, &[]);
         assert_eq!(w.keys, vec!["ctrl-shift"]);
-        assert_eq!(w.label(), "ctrl+shift");
-        assert_eq!(w.user_key(), None);
+        assert_eq!(w.user_key().as_deref(), Some("ctrl+shift"));
         w.record_key("ctrl-shift-j".into(), false, &[]);
         assert_eq!(w.user_key().as_deref(), Some("ctrl+shift+j"));
         w.record_key("alt".into(), true, &[]);
@@ -869,6 +868,7 @@ mod tests {
     #[gpui::test]
     fn define_widget_shows_modifiers_pressed_alone(cx: &mut TestAppContext) {
         let dir = temp_user_dir("define_mods");
+        let dir_kb = dir.clone();
         let (wb, vcx) = setup_workbench(cx, dir);
         let ed = open_kb_tab(&wb, vcx);
         ed.update(vcx, |ed, cx| ed.search("workbench.action.togglePanel", cx));
@@ -886,7 +886,18 @@ mod tests {
         ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().keys, vec!["ctrl-shift"]));
         vcx.simulate_modifiers_change(gpui::Modifiers { alt: true, ..Default::default() });
         vcx.run_until_parked();
-        ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().user_key(), None));
+        ed.read_with(vcx, |ed, _| assert_eq!(ed.define.as_ref().unwrap().user_key().as_deref(), Some("alt")));
+        // VS Code saves a modifier-only chord as the key and removes the old default
+        vcx.simulate_modifiers_change(gpui::Modifiers::default());
+        vcx.simulate_modifiers_change(gpui::Modifiers { control: true, ..Default::default() });
+        vcx.simulate_modifiers_change(ctrl_shift);
+        vcx.simulate_modifiers_change(gpui::Modifiers::default());
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let text = std::fs::read_to_string(dir_kb.join("keybindings.json")).unwrap();
+        assert!(text.contains(r#""key": "ctrl+shift",
+        "command": "workbench.action.togglePanel""#), "{text}");
+        assert!(text.contains(r#""command": "-workbench.action.togglePanel""#), "{text}");
     }
 
     #[gpui::test]

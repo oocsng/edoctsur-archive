@@ -93,7 +93,18 @@ fn parse_single_key(part: &str) -> Result<String, String> {
             }
         }
     }
-    let key = key.ok_or_else(|| format!("missing key in {part:?}"))?;
+    let key = match key {
+        Some(k) => k,
+        // modifiers alone ("ctrl+shift"), as VS Code saves them: the last in Code-OSS order is the key, matching the define widget's "ctrl-shift"
+        None => {
+            let (on, name) = [(&mut alt, "alt"), (&mut shift, "shift"), (&mut ctrl, "ctrl")]
+                .into_iter()
+                .find(|(on, _)| **on)
+                .ok_or_else(|| format!("missing key in {part:?}"))?;
+            *on = false;
+            name.to_string()
+        }
+    };
     let mut out = String::new();
     for (on, name) in [(ctrl, "ctrl-"), (alt, "alt-"), (shift, "shift-")] {
         if on {
@@ -235,6 +246,19 @@ mod tests {
         assert_eq!(bindings[1].keys, "alt-shift-f");
         assert_eq!(bindings[2].keys, "ctrl-k ctrl-s");
         assert_eq!(warnings.len(), 1, "win+x must be skipped with one warning");
+    }
+
+    #[test]
+    fn parses_modifier_only_keys() {
+        // VS Code saves modifiers alone ("ctrl+shift") from its define widget
+        let (bindings, warnings) = parse(r#"[
+            { "key": "ctrl+shift", "command": "workbench.action.togglePanel" },
+            { "key": "alt", "command": "workbench.action.showCommands" },
+            { "key": "ctrl+shift+alt", "command": "workbench.action.files.save" }
+        ]"#);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let keys: Vec<_> = bindings.iter().map(|b| b.keys.as_str()).collect();
+        assert_eq!(keys, ["ctrl-shift", "alt", "ctrl-shift-alt"]);
     }
 
     #[test]

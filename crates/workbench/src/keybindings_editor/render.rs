@@ -538,7 +538,7 @@ impl KeybindingsEditor {
         let focus_border = color(cx, "focusBorder");
         let link_fg = color(cx, "textLink.foreground");
 
-        let user_key = w.label();
+        let user_key = w.user_key().unwrap_or_default();
 
         let chips_row = (!w.keys.is_empty()).then(|| {
             let mut row = div()
