@@ -1460,42 +1460,17 @@ impl Render for TerminalView {
             self.settings.sticky_scroll_enabled,
         )
         .map(|sticky| {
-            let (base_font, font_size, _) = self.resolved_font(cx);
             let sticky_bg = color_or(
                 cx,
                 &["terminalStickyScroll.background", "terminal.background", "panel.background"],
             );
             let sticky_hover = color(cx, "terminalStickyScrollHover.background");
             let shadow_col = color(cx, "scrollbar.shadow");
-            let fg = hsla(resolve_color(Color::Default, true, false, &cx.global::<ThemeGlobal>().0));
-            let rows: Vec<AnyElement> = (0..sticky.line_count)
-                .map(|i| {
-                    let line = screen.line(sticky.start_line + i);
-                    let mut text: String = line
-                        .iter()
-                        .filter(|c| c.width > 0)
-                        .map(|c| c.ch)
-                        .collect::<String>()
-                        .trim_end_matches(' ')
-                        .to_string();
-                    if sticky.truncated && i + 1 == sticky.line_count {
-                        text.push_str(" …");
-                    }
-                    div()
-                        .h(px(self.cell_h))
-                        .pl(px(self.left_pad))
-                        .flex()
-                        .items_center()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .font(base_font.clone())
-                        .text_size(px(font_size))
-                        .text_color(fg)
-                        .child(text)
-                        .into_any_element()
-                })
-                .collect();
             let target_line = sticky.target_line;
+            let start_line = sticky.start_line;
+            let line_count = sticky.line_count;
+            let truncated = sticky.truncated;
+            let me_sticky = me.clone();
             div()
                 .id("terminal-sticky-scroll")
                 .debug_selector(|| "terminal-sticky-scroll".into())
@@ -1503,6 +1478,7 @@ impl Render for TerminalView {
                 .top(px(self.grid_top_offset))
                 .left_0()
                 .right(px(SCROLLBAR_WIDTH * scale))
+                .h(px(line_count as f32 * self.cell_h))
                 .bg(sticky_bg)
                 .hover(move |d| d.bg(sticky_hover))
                 .cursor_pointer()
@@ -1521,9 +1497,17 @@ impl Render for TerminalView {
                         this.scroll_to_line(target_line, cx);
                     }),
                 )
-                .flex()
-                .flex_col()
-                .children(rows)
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, cx| {
+                            me_sticky.update(cx, |view, cx| {
+                                view.paint_sticky_scroll(bounds, start_line, line_count, truncated, window, cx);
+                            });
+                        },
+                    )
+                    .size_full(),
+                )
                 .into_any_element()
         });
 

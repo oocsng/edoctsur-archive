@@ -1,16 +1,17 @@
 //! Terminal grid painting, colour resolution, selection highlight, cursor and IME preedit.
 use super::shell_ui::{decoration_style, ruler_marker_rect};
-use super::view::TerminalView;
+use super::view::{ContrastCacheKey, TerminalView};
 use crate::colors::{ThemeGlobal, color, color_or, hsla, mix_srgb, rgba_or};
 use crate::editor_view::EditorFont;
 use crate::scale::ui_scale;
 use crate::settings::CursorStyle;
-use edoctsur_terminal::{Color, CursorShape, Flags};
+use edoctsur_terminal::{Cell, Color, CursorShape, Flags};
 use edoctsur_theme::{Rgba, Theme};
 use gpui::{
-    App, Bounds, Context, ElementInputHandler, FontWeight, Hsla, TextAlign, TextRun,
+    App, Bounds, Context, ElementInputHandler, FontWeight, Hsla, Pixels, TextAlign, TextRun,
     UnderlineStyle, Window, fill, point, px, quad, size,
 };
+use std::collections::HashMap;
 use std::time::Instant;
 
 /// Code-OSS `terminal.css`: "All terminals have at least 20px left padding".
@@ -84,6 +85,262 @@ impl TerminalPalette {
             (bg_rgba, fg_rgba)
         } else {
             (fg_rgba, bg_rgba)
+        }
+    }
+}
+
+/// Resolved visual style for one painted cell (shared by the main grid and sticky scroll overlay).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ResolvedCellStyle {
+    pub fg: Rgba,
+    /// Explicit cell background, or `None` when it matches the surface default background.
+    pub bg: Option<Rgba>,
+    pub dim: bool,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+}
+
+fn resolve_cell_style(
+    cell: &Cell,
+    palette: TerminalPalette,
+    default_bg: Rgba,
+    sel_bg: Option<Rgba>,
+    contrast_cache: &mut HashMap<ContrastCacheKey, Option<Rgba>>,
+) -> ResolvedCellStyle {
+    let (mut fg_rgba, bg_rgba) = palette.cell_colors(cell.fg, cell.bg, cell.flags);
+    let dim = cell.flags.contains(Flags::DIM);
+    if !is_contrast_excluded(cell.ch) {
+        let effective_bg = match sel_bg {
+            Some(sel) => mix_srgb(sel, bg_rgba, 1.0),
+            None => bg_rgba,
+        };
+        let key = (
+            (effective_bg.r, effective_bg.g, effective_bg.b),
+            (fg_rgba.r, fg_rgba.g, fg_rgba.b),
+            dim,
+        );
+        let adjusted = *contrast_cache.entry(key).or_insert_with(|| {
+            let ratio = if dim { MINIMUM_CONTRAST_RATIO / 2.0 } else { MINIMUM_CONTRAST_RATIO };
+            ensure_contrast_ratio(effective_bg, fg_rgba, ratio)
+        });
+        if let Some(adj) = adjusted {
+            fg_rgba = adj;
+        }
+    }
+    ResolvedCellStyle {
+        fg: fg_rgba,
+        bg: (bg_rgba != default_bg).then_some(bg_rgba),
+        dim,
+        bold: cell.flags.contains(Flags::BOLD),
+        italic: cell.flags.contains(Flags::ITALIC),
+        underline: cell.flags.contains(Flags::UNDERLINE),
+        strikethrough: cell.flags.contains(Flags::STRIKETHROUGH),
+    }
+}
+
+/// Resolves every visible cell's colour and attributes for a sticky-scroll row using the
+/// exact same palette and minimum-contrast pipeline as the main terminal grid.
+#[cfg(test)]
+pub(super) fn sticky_scroll_row_styles(
+    line: &[Cell],
+    theme: &Theme,
+) -> Vec<(usize, char, ResolvedCellStyle)> {
+    let mut palette = TerminalPalette::from_theme(theme);
+    let sticky_bg = theme
+        .color("terminalStickyScroll.background")
+        .or_else(|| theme.color("terminal.background"))
+        .or_else(|| theme.color("panel.background"))
+        .unwrap_or(palette.bg);
+    palette.bg = sticky_bg;
+    let mut cache = HashMap::new();
+    line.iter()
+        .enumerate()
+        .filter(|(_, c)| c.width > 0)
+        .map(|(col, cell)| (col, cell.ch, resolve_cell_style(cell, palette, sticky_bg, None, &mut cache)))
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_cell_row(
+    line: &[Cell],
+    palette: TerminalPalette,
+    default_bg_rgba: Rgba,
+    sel_cols: Option<(usize, usize)>,
+    sel_bg: Hsla,
+    sel_bg_rgba: Rgba,
+    suffix: Option<&str>,
+    x0: Pixels,
+    y: Pixels,
+    m: &CellMetrics,
+    base_font: &gpui::Font,
+    font_size: f32,
+    contrast_cache: &mut HashMap<ContrastCacheKey, Option<Rgba>>,
+    window: &mut Window,
+) {
+    let (cell_w, cell_h) = (m.cell_w, m.cell_h);
+
+    // Pass 1: paint non-default cell backgrounds (coalesce adjacent cells of same colour).
+    let mut run_start: Option<(usize, Rgba)> = None;
+    for (col_idx, cell) in line.iter().enumerate() {
+        let (_, bg_rgba) = palette.cell_colors(cell.fg, cell.bg, cell.flags);
+        let non_default = bg_rgba != default_bg_rgba;
+        match (run_start, non_default) {
+            (Some((start, col)), true) if col == bg_rgba => {
+                run_start = Some((start, col));
+            }
+            (Some((start, col)), _) => {
+                let rect = Bounds::new(
+                    point(x0 + px(start as f32 * cell_w), y),
+                    size(px((col_idx - start) as f32 * cell_w), px(cell_h)),
+                );
+                window.paint_quad(fill(rect, hsla(col)));
+                run_start = non_default.then_some((col_idx, bg_rgba));
+            }
+            (None, true) => {
+                run_start = Some((col_idx, bg_rgba));
+            }
+            (None, false) => {}
+        }
+    }
+    if let Some((start, col)) = run_start {
+        let rect = Bounds::new(
+            point(x0 + px(start as f32 * cell_w), y),
+            size(px((line.len() - start) as f32 * cell_w), px(cell_h)),
+        );
+        window.paint_quad(fill(rect, hsla(col)));
+    }
+
+    // Pass 1.5: paint selection highlight on this line.
+    if let Some((c0, c1)) = sel_cols {
+        let rect = Bounds::new(
+            point(x0 + px(c0 as f32 * cell_w), y),
+            size(px((c1 - c0) as f32 * cell_w), px(cell_h)),
+        );
+        window.paint_quad(fill(rect, sel_bg));
+    }
+
+    // Pass 2: shape the row's text, then put every glyph on its cell's column.
+    let mut text = String::new();
+    let mut runs: Vec<TextRun> = Vec::new();
+    // (first byte, column, colour, underline, strikethrough) of each painted cell.
+    let mut cells: Vec<(usize, usize, Hsla, bool, bool)> = Vec::new();
+    let mut trimmed_end_col = 0usize;
+    for (col_idx, cell) in line.iter().enumerate() {
+        if cell.width == 0 {
+            continue;
+        }
+        if cell.ch != ' ' || cell.combining.is_some() {
+            trimmed_end_col = col_idx + usize::from(cell.width);
+        }
+        let in_sel = sel_cols.is_some_and(|(c0, c1)| col_idx >= c0 && col_idx < c1);
+        let style = resolve_cell_style(
+            cell,
+            palette,
+            default_bg_rgba,
+            in_sel.then_some(sel_bg_rgba),
+            contrast_cache,
+        );
+        let mut fg = hsla(style.fg);
+        if style.dim {
+            fg.a *= 0.5;
+        }
+        let start = text.len();
+        if cell.flags.contains(Flags::INVISIBLE) {
+            text.push(' ');
+        } else {
+            text.push(cell.ch);
+            if let Some(extra) = &cell.combining {
+                text.push_str(extra);
+            }
+        }
+        cells.push((start, col_idx, fg, style.underline, style.strikethrough));
+        let mut f = base_font.clone();
+        if style.bold {
+            f.weight = FontWeight::BOLD;
+        }
+        if style.italic {
+            f.style = gpui::FontStyle::Italic;
+        }
+        let len = text.len() - start;
+        match runs.last_mut() {
+            Some(prev) if prev.font == f => prev.len += len,
+            _ => runs.push(TextRun {
+                len,
+                font: f,
+                color: fg,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }),
+        }
+    }
+
+    // Optional truncation suffix (e.g. " …" on sticky scroll's last row, Code-OSS terminalStickyScrollOverlay.ts:329).
+    if let Some(sfx) = suffix {
+        let sfx_fg = hsla(
+            ensure_contrast_ratio(default_bg_rgba, palette.fg, MINIMUM_CONTRAST_RATIO)
+                .unwrap_or(palette.fg),
+        );
+        for (col, ch) in (trimmed_end_col..).zip(sfx.chars()) {
+            let start = text.len();
+            text.push(ch);
+            cells.push((start, col, sfx_fg, false, false));
+            let len = text.len() - start;
+            match runs.last_mut() {
+                Some(prev) if prev.font == *base_font => prev.len += len,
+                _ => runs.push(TextRun {
+                    len,
+                    font: base_font.clone(),
+                    color: sfx_fg,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }),
+            }
+        }
+    }
+
+    for &(_, col, fg, underline, strike) in &cells {
+        let x = x0 + px(col as f32 * cell_w);
+        if underline {
+            window.paint_quad(fill(
+                Bounds::new(point(x, y + px(m.baseline + 1.0)), size(px(cell_w), px(1.0))),
+                fg,
+            ));
+        }
+        if strike {
+            window.paint_quad(fill(
+                Bounds::new(point(x, y + px((m.char_top + m.char_h / 2.0).round())), size(px(cell_w), px(1.0))),
+                fg,
+            ));
+        }
+    }
+    if text.trim_end().is_empty() {
+        return;
+    }
+    let layout = window.text_system().layout_line(text.as_str(), px(font_size), &runs, None);
+    // Glyph x within its cell, so combining marks keep their offset from the base glyph.
+    let mut cell_x0: Option<(usize, f32)> = None;
+    for run in &layout.runs {
+        for glyph in &run.glyphs {
+            let i = cells.partition_point(|c| c.0 <= glyph.index).saturating_sub(1);
+            let Some(&(_, col, fg, _, _)) = cells.get(i) else { continue };
+            let gx = f32::from(glyph.position.x);
+            let x0_cell = match cell_x0 {
+                Some((c, x0_c)) if c == i => x0_c,
+                _ => {
+                    cell_x0 = Some((i, gx));
+                    gx
+                }
+            };
+            let origin = point(x0 + px(col as f32 * cell_w + gx - x0_cell), y + px(m.baseline));
+            let _ = if glyph.is_emoji {
+                window.paint_emoji(origin, run.font_id, glyph.id, px(font_size))
+            } else {
+                window.paint_glyph(origin, run.font_id, glyph.id, px(font_size), fg)
+            };
         }
     }
 }
@@ -329,39 +586,6 @@ impl TerminalView {
             let line_idx = top_line + row_idx;
             let line = screen.line(line_idx);
             let y = top + px(row_idx as f32 * cell_h);
-
-            // Pass 1: paint non-default cell backgrounds (coalesce adjacent cells of same colour).
-            let mut run_start: Option<(usize, Rgba)> = None;
-            for (col_idx, cell) in line.iter().enumerate() {
-                let (_, bg_rgba) = palette.cell_colors(cell.fg, cell.bg, cell.flags);
-                let non_default = bg_rgba != default_bg_rgba;
-                match (run_start, non_default) {
-                    (Some((start, col)), true) if col == bg_rgba => {
-                        run_start = Some((start, col));
-                    }
-                    (Some((start, col)), _) => {
-                        let rect = Bounds::new(
-                            point(b.origin.x + px(left_pad + start as f32 * cell_w), y),
-                            size(px((col_idx - start) as f32 * cell_w), px(cell_h)),
-                        );
-                        window.paint_quad(fill(rect, hsla(col)));
-                        run_start = non_default.then_some((col_idx, bg_rgba));
-                    }
-                    (None, true) => {
-                        run_start = Some((col_idx, bg_rgba));
-                    }
-                    (None, false) => {}
-                }
-            }
-            if let Some((start, col)) = run_start {
-                let rect = Bounds::new(
-                    point(b.origin.x + px(left_pad + start as f32 * cell_w), y),
-                    size(px((line.len() - start) as f32 * cell_w), px(cell_h)),
-                );
-                window.paint_quad(fill(rect, hsla(col)));
-            }
-
-            // Pass 1.5: paint selection highlight on this line.
             let sel_cols = self.selection.and_then(|(start, end)| {
                 if line_idx >= start.0 && line_idx <= end.0 {
                     let c0 = if line_idx == start.0 { start.1 } else { 0 };
@@ -371,102 +595,22 @@ impl TerminalView {
                     None
                 }
             });
-            if let Some((c0, c1)) = sel_cols {
-                let rect = Bounds::new(
-                    point(b.origin.x + px(left_pad + c0 as f32 * cell_w), y),
-                    size(px((c1 - c0) as f32 * cell_w), px(cell_h)),
-                );
-                window.paint_quad(fill(rect, sel_bg));
-            }
-
-            // Pass 2: shape the row's text, then put every glyph on its cell's column.
-            let mut text = String::new();
-            let mut runs: Vec<TextRun> = Vec::new();
-            // (first byte, column, colour, underline, strikethrough) of each painted cell.
-            let mut cells: Vec<(usize, usize, Hsla, bool, bool)> = Vec::new();
-            for (col_idx, cell) in line.iter().enumerate() {
-                if cell.width == 0 {
-                    continue;
-                }
-                let (mut fg_rgba, bg_rgba) = palette.cell_colors(cell.fg, cell.bg, cell.flags);
-                let dim = cell.flags.contains(Flags::DIM);
-                if !is_contrast_excluded(cell.ch) {
-                    let effective_bg = if sel_cols.is_some_and(|(c0, c1)| col_idx >= c0 && col_idx < c1) {
-                        mix_srgb(sel_bg_rgba, bg_rgba, 1.0)
-                    } else {
-                        bg_rgba
-                    };
-                    let key = ((effective_bg.r, effective_bg.g, effective_bg.b), (fg_rgba.r, fg_rgba.g, fg_rgba.b), dim);
-                    let adjusted = *self.contrast_cache.entry(key).or_insert_with(|| {
-                        let ratio = if dim { MINIMUM_CONTRAST_RATIO / 2.0 } else { MINIMUM_CONTRAST_RATIO };
-                        ensure_contrast_ratio(effective_bg, fg_rgba, ratio)
-                    });
-                    if let Some(adj) = adjusted {
-                        fg_rgba = adj;
-                    }
-                }
-                let mut fg = hsla(fg_rgba);
-                if dim {
-                    fg.a *= 0.5;
-                }
-                let start = text.len();
-                if cell.flags.contains(Flags::INVISIBLE) {
-                    text.push(' ');
-                } else {
-                    text.push(cell.ch);
-                    if let Some(extra) = &cell.combining {
-                        text.push_str(extra);
-                    }
-                }
-                cells.push((start, col_idx, fg, cell.flags.contains(Flags::UNDERLINE), cell.flags.contains(Flags::STRIKETHROUGH)));
-                let mut f = base_font.clone();
-                if cell.flags.contains(Flags::BOLD) {
-                    f.weight = FontWeight::BOLD;
-                }
-                if cell.flags.contains(Flags::ITALIC) {
-                    f.style = gpui::FontStyle::Italic;
-                }
-                let len = text.len() - start;
-                match runs.last_mut() {
-                    Some(prev) if prev.font == f => prev.len += len,
-                    _ => runs.push(TextRun { len, font: f, color: fg, background_color: None, underline: None, strikethrough: None }),
-                }
-            }
-            for &(_, col, fg, underline, strike) in &cells {
-                let x = b.origin.x + px(left_pad + col as f32 * cell_w);
-                if underline {
-                    window.paint_quad(fill(Bounds::new(point(x, y + px(m.baseline + 1.0)), size(px(cell_w), px(1.0))), fg));
-                }
-                if strike {
-                    window.paint_quad(fill(Bounds::new(point(x, y + px((m.char_top + m.char_h / 2.0).round())), size(px(cell_w), px(1.0))), fg));
-                }
-            }
-            if text.trim_end().is_empty() {
-                continue;
-            }
-            let layout = window.text_system().layout_line(text.as_str(), px(font_size), &runs, None);
-            // Glyph x within its cell, so combining marks keep their offset from the base glyph.
-            let mut cell_x0: Option<(usize, f32)> = None;
-            for run in &layout.runs {
-                for glyph in &run.glyphs {
-                    let i = cells.partition_point(|c| c.0 <= glyph.index).saturating_sub(1);
-                    let Some(&(_, col, fg, _, _)) = cells.get(i) else { continue };
-                    let gx = f32::from(glyph.position.x);
-                    let x0 = match cell_x0 {
-                        Some((c, x0)) if c == i => x0,
-                        _ => {
-                            cell_x0 = Some((i, gx));
-                            gx
-                        }
-                    };
-                    let origin = point(b.origin.x + px(left_pad + col as f32 * cell_w + gx - x0), y + px(m.baseline));
-                    let _ = if glyph.is_emoji {
-                        window.paint_emoji(origin, run.font_id, glyph.id, px(font_size))
-                    } else {
-                        window.paint_glyph(origin, run.font_id, glyph.id, px(font_size), fg)
-                    };
-                }
-            }
+            paint_cell_row(
+                line,
+                palette,
+                default_bg_rgba,
+                sel_cols,
+                sel_bg,
+                sel_bg_rgba,
+                None,
+                b.origin.x + px(left_pad),
+                y,
+                &m,
+                &base_font,
+                font_size,
+                &mut self.contrast_cache,
+                window,
+            );
         }
 
         // Paint IME composition (marked text) at the cursor when at the bottom.
@@ -591,6 +735,55 @@ impl TerminalView {
                     c,
                 ));
             }
+        }
+    }
+
+    /// Paints sticky-scroll rows with each cell's original ANSI colours, minimum contrast, and attributes
+    /// (Code-OSS `terminalStickyScrollOverlay.ts` renders serialized cells into an overlay xterm).
+    pub(super) fn paint_sticky_scroll(
+        &mut self,
+        b: Bounds<Pixels>,
+        start_line: usize,
+        line_count: usize,
+        truncated: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scale = ui_scale(cx);
+        let left_pad = LEFT_PADDING * scale;
+        let (base_font, font_size, line_height) = self.resolved_font(cx);
+        let m = CellMetrics::measure(&base_font, self.settings.font_size, scale, line_height, window, cx);
+        let theme = &cx.global::<ThemeGlobal>().0;
+        let mut palette = TerminalPalette::from_theme(theme);
+        let sticky_bg_rgba = rgba_or(
+            cx,
+            &["terminalStickyScroll.background", "terminal.background", "panel.background"],
+        )
+        .unwrap_or(palette.bg);
+        palette.bg = sticky_bg_rgba;
+
+        let total = self.instance.screen.scrollback_len() + usize::from(self.instance.screen.rows());
+        let rows = line_count.min(total.saturating_sub(start_line));
+        for row_idx in 0..rows {
+            let line = self.instance.screen.line(start_line + row_idx);
+            let y = b.origin.y + px(row_idx as f32 * m.cell_h);
+            let suffix = (truncated && row_idx + 1 == rows).then_some(" …");
+            paint_cell_row(
+                line,
+                palette,
+                sticky_bg_rgba,
+                None,
+                gpui::transparent_black(),
+                sticky_bg_rgba,
+                suffix,
+                b.origin.x + px(left_pad),
+                y,
+                &m,
+                &base_font,
+                font_size,
+                &mut self.contrast_cache,
+                window,
+            );
         }
     }
 }

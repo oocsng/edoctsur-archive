@@ -1873,3 +1873,54 @@ fn shell_integration_command_navigation_and_quick_picks(cx: &mut TestAppContext)
 
     cleanup_terminals(&wb, vcx);
 }
+
+#[test]
+fn shell_integration_sticky_scroll_preserves_ansi_colors_and_attrs() {
+    use super::element::{MINIMUM_CONTRAST_RATIO, ensure_contrast_ratio, sticky_scroll_row_styles};
+    use super::shell_ui::compute_sticky_scroll;
+
+    let theme = load_dark_2026();
+    let mut screen = Screen::new(60, 8, 50);
+    // Git Bash-style two-line prompt: green user@host, purple UCRT64, yellow path, cyan (main),
+    // plus bold/italic/underline/dim + explicit blue bg on command line.
+    screen.advance(
+        b"\x1b]633;A\x07\x1b[32muser@host\x1b[0m \x1b[35mUCRT64\x1b[0m \x1b[33m~/repo\x1b[0m \x1b[36m(main)\x1b[0m\r\n$ \x1b]633;B\x07\x1b[1;3;4;2;44mcmd\x1b[0m\x1b]633;E;cmd;\x07\r\n\x1b]633;C\x07",
+    );
+    for i in 0..12 {
+        screen.advance(format!("out {i}\r\n").as_bytes());
+    }
+    screen.advance(b"\x1b]633;D;0\x07");
+
+    let sticky = compute_sticky_scroll(&screen, 3, 5, true).expect("sticky scroll should show");
+    assert_eq!(sticky.start_line, 0);
+    assert_eq!(sticky.line_count, 2);
+
+    let sticky_bg = theme
+        .color("terminalStickyScroll.background")
+        .or_else(|| theme.color("terminal.background"))
+        .or_else(|| theme.color("panel.background"))
+        .unwrap();
+    let expected_fg = |key: &str| {
+        let raw = theme.color(key).unwrap();
+        ensure_contrast_ratio(sticky_bg, raw, MINIMUM_CONTRAST_RATIO).unwrap_or(raw)
+    };
+
+    let row0 = sticky_scroll_row_styles(screen.line(sticky.start_line), &theme);
+    assert_eq!(row0[0].1, 'u');
+    assert_eq!(row0[0].2.fg, expected_fg("terminal.ansiGreen"));
+    assert_eq!(row0[0].2.bg, None); // default bg stays transparent so overlay bg/hover shows through
+    assert_eq!(row0[10].1, 'U');
+    assert_eq!(row0[10].2.fg, expected_fg("terminal.ansiMagenta"));
+    assert_eq!(row0[17].1, '~');
+    assert_eq!(row0[17].2.fg, expected_fg("terminal.ansiYellow"));
+    assert_eq!(row0[24].1, '(');
+    assert_eq!(row0[24].2.fg, expected_fg("terminal.ansiCyan"));
+
+    let row1 = sticky_scroll_row_styles(screen.line(sticky.start_line + 1), &theme);
+    assert_eq!(row1[2].1, 'c');
+    assert!(row1[2].2.bold);
+    assert!(row1[2].2.italic);
+    assert!(row1[2].2.underline);
+    assert!(row1[2].2.dim);
+    assert_eq!(row1[2].2.bg, theme.color("terminal.ansiBlue"));
+}
