@@ -733,3 +733,126 @@ fn cargo_spec_subcommands_flags_values_and_exe_ext() {
     assert!(top_flags.iter().any(|c| c.label == "--version" && c.kind == CompletionKind::Flag));
     assert!(top_flags.iter().any(|c| c.label == "--list" && c.kind == CompletionKind::Flag));
 }
+
+#[test]
+fn docker_ls_ssh_and_load_spec_and_aliases() {
+    // 1. `docker ` top-level subcommands
+    let docker_top = complete(&req("docker ", None));
+    for sub in ["build", "run", "ps", "compose", "exec"] {
+        let item = docker_top
+            .iter()
+            .find(|c| c.label == sub)
+            .unwrap_or_else(|| panic!("missing docker subcommand `{sub}`"));
+        assert_eq!(item.kind, CompletionKind::Method);
+        assert!(item.detail.is_some());
+    }
+
+    // 2. `loadSpec`: `docker compose` delegates to `docker-compose.json`
+    let compose_subs = complete(&req("docker compose ", None));
+    for sub in ["up", "down", "build", "logs", "ps"] {
+        assert!(
+            compose_subs
+                .iter()
+                .any(|c| c.label == sub && c.kind == CompletionKind::Method),
+            "missing `docker compose {sub}` via loadSpec"
+        );
+    }
+    let compose_up_flags = complete(&req("docker compose up --", None));
+    assert!(
+        compose_up_flags
+            .iter()
+            .any(|c| c.label == "--detach" && c.kind == CompletionKind::Flag),
+        "missing `--detach` in `docker compose up --`"
+    );
+
+    // 3. `ls -` flags
+    let ls_flags = complete(&req("ls -", None));
+    assert!(ls_flags.iter().any(|c| c.label == "-a" && c.kind == CompletionKind::Flag));
+    assert!(ls_flags.iter().any(|c| c.label == "-l" && c.kind == CompletionKind::Flag));
+
+    // 4. `ssh -` options
+    let ssh_opts = complete(&req("ssh -", None));
+    let port = ssh_opts
+        .iter()
+        .find(|c| c.label == "-p")
+        .expect("missing `-p` in `ssh -`");
+    assert_eq!(port.kind, CompletionKind::Option);
+    assert!(ssh_opts.iter().any(|c| c.label == "-i" && c.kind == CompletionKind::Option));
+    assert!(ssh_opts.iter().any(|c| c.label == "-v" && c.kind == CompletionKind::Flag));
+
+    // 5. Subcommand alias (`npm i --`) and `isCommand` wrapper (`sudo docker `)
+    let npm_i = complete(&req("npm i --", None));
+    assert!(npm_i.iter().any(|c| c.label == "--save-dev"));
+    let sudo_docker = complete(&req("sudo docker ", None));
+    assert!(
+        sudo_docker
+            .iter()
+            .any(|c| c.label == "compose" && c.kind == CompletionKind::Method),
+        "expected `sudo docker ` to delegate to docker spec via isCommand"
+    );
+
+    // 6. `pnpm run ` reuses `npmScriptsGenerator` hook
+    let dir = TempDir::new("pnpm_scripts");
+    fs::write(
+        dir.path().join("package.json"),
+        r#"{ "scripts": { "check": "tsc --noEmit" } }"#,
+    )
+    .unwrap();
+    let pnpm_scripts = complete(&req("pnpm run ", Some(dir.path())));
+    let check = pnpm_scripts
+        .iter()
+        .find(|c| c.label == "check")
+        .expect("expected `check` script for `pnpm run `");
+    assert_eq!(check.kind, CompletionKind::Argument);
+    assert_eq!(check.detail.as_deref(), Some("tsc --noEmit"));
+}
+
+#[test]
+fn every_json_spec_in_assets_parses() {
+    use std::collections::HashMap;
+
+    let dir = super::spec_engine::specs_dir();
+    assert!(
+        dir.is_dir(),
+        "expected specs directory to exist at {}",
+        dir.display()
+    );
+
+    let index_raw = fs::read_to_string(dir.join("index.json")).expect("read index.json");
+    let index: HashMap<String, String> =
+        serde_json::from_str(&index_raw).expect("parse index.json");
+    assert!(
+        index.len() >= 100,
+        "expected >=100 specs in index.json, got {}",
+        index.len()
+    );
+
+    let mut parsed_count = 0usize;
+    for entry in fs::read_dir(&dir).expect("read specs dir") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if path.file_name().and_then(|n| n.to_str()) == Some("index.json") {
+            continue;
+        }
+        let raw = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let spec: super::spec_engine::SpecNode = serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("parse {}: {e}", path.display()));
+        assert!(
+            !spec.name.is_empty(),
+            "spec {} must declare at least one name",
+            path.display()
+        );
+        parsed_count += 1;
+    }
+
+    assert_eq!(parsed_count, index.len());
+    for stem in index.values() {
+        assert!(
+            super::spec_engine::load_spec(stem).is_some(),
+            "failed to load spec `{stem}` via engine cache"
+        );
+    }
+}

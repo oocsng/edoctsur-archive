@@ -1255,6 +1255,7 @@ name = "edoctsur-terminal"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "serde",
  "serde_json",
  "unicode-width",
  "vte",
