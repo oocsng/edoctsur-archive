@@ -651,58 +651,118 @@ impl TerminalView {
         let y = self.grid_top_offset + f32::from(cursor_y) * self.cell_h;
         let id = self.instance.id;
 
-        let trigger_el = div()
-            .id("terminal-initial-hint-trigger")
-            .debug_selector(|| "terminal-initial-hint-trigger".into())
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .flex_none()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
-                    cx.stop_propagation();
-                    this.initial_hint_dismissed = true;
-                    this.request_completions(true, cx);
-                }),
-            )
-            // Code-OSS `terminal.initialHint.contribution.ts:301-318`, `terminalInitialHint.css:37-45`:
-            // "Show suggestions " is an italic `<a>` link in `textLink.foreground`, followed by KeybindingLabel chips.
-            .child(div().italic().text_color(link_fg).child("Show suggestions "))
-            .child(render_keybinding_chips(&key_label, scale, cx))
-            .child(div().italic().text_color(hint_fg).child(if compact { "." } else { ". " }));
+        let space_w = if self.cell_w > 0.0 { self.cell_w } else { font_size * 0.6 };
+        let on_trigger = |this: &mut Self, _ev: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            this.initial_hint_dismissed = true;
+            this.request_completions(true, cx);
+        };
+        let on_dont_show = |this: &mut Self, _ev: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            this.initial_hint_dismissed = true;
+            cx.emit(TerminalEvent::WriteSetting {
+                key: "terminal.integrated.initialHint",
+                value: serde_json::Value::Bool(false),
+            });
+            cx.notify();
+        };
+        let prose_word = |word: &'static str, sel: &'static str| {
+            div()
+                .debug_selector(move || sel.into())
+                .flex_none()
+                .italic()
+                .text_color(hint_fg)
+                .child(word)
+                .into_any_element()
+        };
+
+        // Code-OSS `terminal.initialHint.contribution.ts:239-248,300-355`, `terminalInitialHint.css:6-49`:
+        // Inline DOM text wraps word-by-word; keycap chips stay intact and links remain clickable.
+        // `gap_x(space_w)` spaces words on the same line without ever starting a wrapped line with a space.
+        let trigger_words: Vec<AnyElement> = vec![
+            div()
+                .id("terminal-initial-hint-trigger")
+                .debug_selector(|| "terminal-initial-hint-trigger".into())
+                .flex_none()
+                .cursor_pointer()
+                .italic()
+                .text_color(link_fg)
+                .on_mouse_down(MouseButton::Left, cx.listener(on_trigger))
+                .child("Show")
+                .into_any_element(),
+            div()
+                .debug_selector(|| "hint-word:suggestions".into())
+                .flex_none()
+                .cursor_pointer()
+                .italic()
+                .text_color(link_fg)
+                .on_mouse_down(MouseButton::Left, cx.listener(on_trigger))
+                .child("suggestions")
+                .into_any_element(),
+            div()
+                .debug_selector(|| "hint-word:keycaps".into())
+                .flex()
+                .items_center()
+                .flex_none()
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(on_trigger))
+                .child(render_keybinding_chips(&key_label, scale, cx))
+                .child(div().italic().text_color(hint_fg).child("."))
+                .into_any_element(),
+        ];
 
         let body = if compact {
             // Compact (`max-width: 500px`, `terminal.initialHint.contribution.ts:345-353`).
+            let compact_words: Vec<AnyElement> = [
+                ("Don't", "terminal-initial-hint-dont-show", true),
+                ("show", "hint-word:show", false),
+                ("this", "hint-word:this", false),
+                ("again", "hint-word:again", false),
+            ]
+            .into_iter()
+            .map(|(word, sel, is_first)| {
+                let el = div()
+                    .debug_selector(move || sel.into())
+                    .flex_none()
+                    .cursor_pointer()
+                    .italic()
+                    .text_color(link_fg)
+                    .on_mouse_down(MouseButton::Left, cx.listener(on_dont_show))
+                    .child(word);
+                if is_first {
+                    el.id("terminal-initial-hint-dont-show").into_any_element()
+                } else {
+                    el.into_any_element()
+                }
+            })
+            .collect();
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
-                .child(trigger_el)
                 .child(
                     div()
-                        .id("terminal-initial-hint-dont-show")
-                        .debug_selector(|| "terminal-initial-hint-dont-show".into())
-                        .cursor_pointer()
-                        .italic()
-                        .text_color(link_fg)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
-                                cx.stop_propagation();
-                                this.initial_hint_dismissed = true;
-                                cx.emit(TerminalEvent::WriteSetting {
-                                    key: "terminal.integrated.initialHint",
-                                    value: serde_json::Value::Bool(false),
-                                });
-                                cx.notify();
-                            }),
-                        )
-                        .child("Don't show this again"),
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(space_w))
+                        .children(trigger_words),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(space_w))
+                        .children(compact_words),
                 )
                 .into_any_element()
         } else {
             // Normal (`> 500px`, `terminal.initialHint.contribution.ts:301-342`):
-            // wraps onto the next line under x = cursorX + 1 when the terminal is too narrow for one line.
+            // wraps word-by-word onto the next line under x = cursorX + 1.
             div()
                 .flex_1()
                 .min_w_0()
@@ -710,15 +770,13 @@ impl TerminalView {
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .child(trigger_el)
-                .child(
-                    div()
-                        .debug_selector(|| "terminal-initial-hint-prose".into())
-                        .flex_none()
-                        .italic()
-                        .text_color(hint_fg)
-                        .child("Start typing to dismiss or "),
-                )
+                .gap_x(px(space_w))
+                .children(trigger_words)
+                .child(prose_word("Start", "terminal-initial-hint-prose"))
+                .child(prose_word("typing", "hint-word:typing"))
+                .child(prose_word("to", "hint-word:to"))
+                .child(prose_word("dismiss", "hint-word:dismiss"))
+                .child(prose_word("or", "hint-word:or"))
                 .child(
                     div()
                         .id("terminal-initial-hint-dont-show")
@@ -727,23 +785,21 @@ impl TerminalView {
                         .cursor_pointer()
                         .italic()
                         .text_color(link_fg)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
-                                cx.stop_propagation();
-                                this.initial_hint_dismissed = true;
-                                cx.emit(TerminalEvent::WriteSetting {
-                                    key: "terminal.integrated.initialHint",
-                                    value: serde_json::Value::Bool(false),
-                                });
-                                cx.notify();
-                            }),
-                        )
-                        .child("don't show"),
+                        .on_mouse_down(MouseButton::Left, cx.listener(on_dont_show))
+                        .child("don't"),
                 )
-                // The space is its own item so a wrapped "this again." starts under the hint's first character.
-                .child(div().flex_none().text_color(hint_fg).child(" "))
-                .child(div().flex_none().italic().text_color(hint_fg).child("this again."))
+                .child(
+                    div()
+                        .debug_selector(|| "hint-word:show".into())
+                        .flex_none()
+                        .cursor_pointer()
+                        .italic()
+                        .text_color(link_fg)
+                        .on_mouse_down(MouseButton::Left, cx.listener(on_dont_show))
+                        .child("show"),
+                )
+                .child(prose_word("this", "hint-word:this"))
+                .child(prose_word("again.", "hint-word:again."))
                 .into_any_element()
         };
 
@@ -1388,6 +1444,36 @@ mod tests {
         assert_eq!(details_placement((20.0, 20.0), (430.0, 100.0), (330.0, 100.0), (900.0, 400.0)), DetailsPlacement::East);
         assert_eq!(details_placement((200.0, 20.0), (430.0, 100.0), (330.0, 100.0), (700.0, 400.0)), DetailsPlacement::South);
         assert_eq!(details_placement((200.0, 280.0), (430.0, 100.0), (330.0, 100.0), (700.0, 400.0)), DetailsPlacement::North);
+    }
+
+    #[test]
+    fn widget_position_vertical_placement_matches_code_oss_window_height() {
+        // (a) Enough room below: placed directly below the cursor line (`cursor_top + cursor_h`).
+        // Code-OSS `simpleSuggestWidget.ts:775-803,828`.
+        let (left, top) = widget_position(40.0, 100.0, 18.0, 430.0, 200.0, 1000.0, 600.0);
+        assert_eq!(left, 40.0);
+        assert_eq!(top, 118.0);
+
+        // (b) Little room below within the window, but room above: flips above (`cursor_top - widget_h`).
+        // Window height 600, cursor at y=520 (max_below = 600 - 538 - 22 = 40 < 200; max_above = 520 - 22 = 498).
+        let (_, top) = widget_position(40.0, 520.0, 18.0, 430.0, 200.0, 1000.0, 600.0);
+        assert_eq!(top, 320.0);
+
+        // (c) Window height (not panel height) decides: short panel (height 180) starts at origin_y=400,
+        // cursor near bottom of panel (panel-local y=150 -> window y=550, widget_h=200 exceeds panel height).
+        let origin_y = 400.0;
+        let cursor_in_panel = 150.0;
+        let cursor_h = 18.0;
+        let widget_h = 200.0;
+        // When window has room below (window_h = 900 -> max_below = 900 - 568 - 22 = 310 >= 200),
+        // widget stays below even though it extends past the 180px panel bottom.
+        let (_, win_top_below) = widget_position(40.0, origin_y + cursor_in_panel, cursor_h, 430.0, widget_h, 1000.0, 900.0);
+        assert_eq!(win_top_below - origin_y, cursor_in_panel + cursor_h);
+        // When window does NOT have room below (window_h = 620 -> max_below = 30 < 200, max_above = 528),
+        // widget flips above and extends over the editor (negative panel-local top).
+        let (_, win_top_above) = widget_position(40.0, origin_y + cursor_in_panel, cursor_h, 430.0, widget_h, 1000.0, 620.0);
+        assert_eq!(win_top_above, 350.0);
+        assert_eq!(win_top_above - origin_y, -50.0);
     }
 
     #[test]

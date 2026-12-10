@@ -2189,6 +2189,53 @@ fn initial_hint_keycap_boxes_and_wrap_alignment(cx: &mut TestAppContext) {
         dont_show.origin.x
     );
 
+    // Verify word-by-word wrap breaks inside a phrase ("Start typing to dismiss or")
+    // and that no wrapped line starts with a leading space.
+    let word_selectors = [
+        "terminal-initial-hint-trigger",
+        "hint-word:suggestions",
+        "hint-word:keycaps",
+        "terminal-initial-hint-prose",
+        "hint-word:typing",
+        "hint-word:to",
+        "hint-word:dismiss",
+        "hint-word:or",
+        "terminal-initial-hint-dont-show",
+        "hint-word:show",
+        "hint-word:this",
+        "hint-word:again.",
+    ];
+    let bounds: Vec<(&str, gpui::Bounds<gpui::Pixels>)> = word_selectors
+        .iter()
+        .map(|&sel| (sel, vcx.debug_bounds(sel).unwrap_or_else(|| panic!("missing {sel}"))))
+        .collect();
+
+    let start_y = bounds[3].1.origin.y; // "Start"
+    let or_y = bounds[7].1.origin.y; // "or"
+    assert!(
+        or_y > start_y,
+        "narrow width must break between words inside 'Start typing to dismiss or' (Start y={start_y:?}, or y={or_y:?})"
+    );
+
+    let first_x = trigger.origin.x;
+    for pair in bounds.windows(2) {
+        let (prev_sel, prev) = pair[0];
+        let (curr_sel, curr) = pair[1];
+        if curr.origin.y > prev.origin.y {
+            let dx = (f32::from(curr.origin.x) - f32::from(first_x)).abs();
+            assert!(
+                dx < 0.5,
+                "wrapped line starting at {curr_sel} must align with first word (no leading space): first_x={first_x:?}, curr_x={:?}",
+                curr.origin.x
+            );
+        } else {
+            assert!(
+                curr.origin.x > prev.origin.x + prev.size.width,
+                "same-line words {prev_sel} and {curr_sel} must be separated by a space gap"
+            );
+        }
+    }
+
     cleanup_terminals(&wb, vcx);
 }
 
