@@ -169,7 +169,7 @@ impl TerminalView {
             );
         };
 
-        let title = profile.name.clone();
+        let title = profile.path.file_stem().map_or_else(|| profile.name.clone(), |s| s.to_string_lossy().into_owned());
         let command_line = format_command_line(&profile);
 
         if !cwd.is_dir() {
@@ -306,12 +306,9 @@ impl TerminalView {
         }
     }
 
-    /// What the tabs list shows: the shell's own title if it set one, else the profile name.
+    /// What the tabs list shows: Code-OSS's default `${process}`, the shell executable's name.
     pub(crate) fn title(&self) -> &str {
-        match self.instance.screen.title() {
-            "" => &self.instance.title,
-            title => title,
-        }
+        &self.instance.title
     }
 
     /// Commands that act on this terminal; `name` is the id after `workbench.action.terminal.`.
@@ -610,14 +607,10 @@ impl TerminalView {
         }
         let modes = self.instance.screen.modes();
         if modes.alt_screen {
+            // xterm.js (MouseService._handlePassiveWheel) sends a single arrow per wheel event.
             let key = if lines > 0 { "up" } else { "down" };
             if let Some(seq) = encode_key(key, KeyMods::default(), modes.app_cursor) {
-                let count = lines.unsigned_abs() as usize;
-                let mut out = Vec::with_capacity(seq.len() * count);
-                for _ in 0..count {
-                    out.extend_from_slice(&seq);
-                }
-                self.write_bytes(&out, cx);
+                self.write_bytes(&seq, cx);
             }
         } else {
             self.scroll_lines(lines, cx);

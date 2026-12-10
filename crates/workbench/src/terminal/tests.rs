@@ -172,7 +172,8 @@ fn terminal_tab_creates_first_terminal(cx: &mut TestAppContext) {
     cleanup_terminals(&wb, vcx);
     assert!(wb.update_in(vcx, |wb, window, cx| wb.context_keys(window, cx).get_bool("terminalHasBeenCreated")));
     assert_eq!(count, 1);
-    assert_eq!(title.as_deref(), Some("Test Cmd"));
+    // Code-OSS terminal.integrated.tabs.title defaults to ${process}: the shell executable's name.
+    assert_eq!(title.as_deref(), Some("cmd"));
 }
 
 #[gpui::test]
@@ -578,7 +579,8 @@ fn wheel_in_alt_screen_sends_arrows(cx: &mut TestAppContext) {
         ..Default::default()
     });
     vcx.run_until_parked();
-    assert_eq!(take_writes(&view, vcx), b"\x1b[B\x1b[B\x1b[B");
+    // xterm.js sends one arrow per wheel event, however many lines it is worth.
+    assert_eq!(take_writes(&view, vcx), b"\x1b[B");
 
     // With application cursor mode on, wheel down sends ESCOB
     view.update(vcx, |v, _| v.instance.screen.advance(b"\x1b[?1h"));
@@ -590,7 +592,7 @@ fn wheel_in_alt_screen_sends_arrows(cx: &mut TestAppContext) {
         ..Default::default()
     });
     vcx.run_until_parked();
-    assert_eq!(take_writes(&view, vcx), b"\x1bOB\x1bOB\x1bOB");
+    assert_eq!(take_writes(&view, vcx), b"\x1bOB");
 }
 
 #[gpui::test]
@@ -851,11 +853,12 @@ fn panel_title_actions_create_and_kill(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn title_follows_the_shell(cx: &mut TestAppContext) {
+fn title_ignores_shell_title_sequences(cx: &mut TestAppContext) {
     let (_wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
     assert_eq!(view.read_with(vcx, |v, _| v.title().to_string()), "Test");
+    // Code-OSS shows ${sequence} only when tabs.title asks for it; the default is ${process}.
     view.update(vcx, |v, _| v.instance.screen.advance(b"\x1b]0;vim\x07"));
-    assert_eq!(view.read_with(vcx, |v, _| v.title().to_string()), "vim");
+    assert_eq!(view.read_with(vcx, |v, _| v.title().to_string()), "Test");
 }
 
 #[gpui::test]

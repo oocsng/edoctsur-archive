@@ -252,7 +252,7 @@ Tabs list sizes (`TerminalTabsListSizes`): row height 22, narrow 46, wide minimu
 
 - [ ] **Step 1 (Claude, before handing the task out):** add `terminalColorRegistry.js` to the imports in `tools/golden/color-registry.mjs`, regenerate `assets/color-registry.json`, and check that `terminal.ansiBlack` … `terminal.ansiBrightWhite` resolve for Dark 2026 (`terminal.ansiRed` = `#cd3131`). If `assets/settings/schema.json` lacks the `terminal.integrated.*` keys above, regenerate it.
 - [ ] **Step 2: Write the failing tests** (gpui `TestAppContext`, a fake shell: `cmd.exe /d /q /k` through a `profiles.windows` entry in a temp user dir, as `keybindings_editor` tests do):
-  - `terminal_tab_creates_first_terminal`: clicking the "Terminal" panel tab with no terminals creates one, and its title becomes the profile's name.
+  - `terminal_tab_creates_first_terminal`: clicking the "Terminal" panel tab with no terminals creates one, and its title becomes the shell executable's name (`cmd`), Code-OSS's default `${process}` tab title.
   - `output_reaches_screen`: writing `echo b2-ok\r` shows `b2-ok` in the view's screen within 5 s.
   - `exit_zero_closes`: `exit` closes the terminal and the list becomes empty.
   - `exit_nonzero_keeps_message`: `exit 3` keeps the terminal and shows `The terminal process "{0}" terminated with exit code: {1}.` (Code-OSS `terminalInstance.js`, checked). `{0}` is the command line: the path, then the args as `'a', 'b'`, e.g. `The terminal process "C:\Windows\System32\cmd.exe '/d', '/q', '/k'" terminated with exit code: 3.`; with no args it is just the path.
@@ -292,7 +292,7 @@ Tabs list sizes (`TerminalTabsListSizes`): row height 22, narrow 46, wide minimu
   - `right_click_copy_paste`: right-click with a selection copies and clears it; without one, it pastes.
   - `double_click_selects_word`: on `foo(bar)`, double-click on `bar` selects `bar` (`wordSeparators`).
   - `wheel_scrolls_scrollback`: after 50 lines into 10 rows, a wheel up shows older lines; typing a key scrolls back to the bottom.
-  - `wheel_in_alt_screen_sends_arrows`: with `?1049h` on and no mouse mode, a 3-line wheel down writes `ESC[B` three times (`ESCOB` with `app_cursor`).
+  - `wheel_in_alt_screen_sends_arrows`: with `?1049h` on and no mouse mode, a 3-line wheel down writes `ESC[B` once (xterm.js sends one arrow per wheel event) (`ESCOB` with `app_cursor`).
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement.**
   - Key flow, in `TerminalView`'s key handler:
@@ -330,7 +330,7 @@ Tabs list sizes (`TerminalTabsListSizes`): row height 22, narrow 46, wide minimu
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement.**
   - Panel title actions while the Terminal tab is active: "New Terminal" (`add` codicon) and "Kill Terminal" (`trash` codicon), right-aligned like Code-OSS's view actions.
-  - A terminal's title follows its `Screen::title()` when the shell sets one, else the profile name.
+  - A terminal's title is the shell executable's name (Code-OSS `terminal.integrated.tabs.title` default `${process}`); OSC titles are ignored, as `${sequence}` is not in the default.
   - Not in this plan: split panes, rename, colour and icon pickers, the profile dropdown, terminals in the editor area, shell integration (command decorations), link detection, find in terminal, mouse reporting to apps (`?1000h`), persistent sessions. Each can be added later on its own.
 - [ ] **Step 4: Run the tests, then the gates.**
 - [ ] **Step 5: Commit.** `git commit -m "feat(workbench): several terminals, terminal commands, keys and menu"`
