@@ -741,7 +741,8 @@ impl EntityInputHandler for TerminalView {
     ) -> Option<Bounds<Pixels>> {
         let (col, row) = self.instance.screen.cursor();
         let x = element_bounds.origin.x + px(self.left_pad + col as f32 * self.cell_w);
-        let y = element_bounds.origin.y + px(row as f32 * self.cell_h);
+        // The grid is bottom-aligned, so its top is self.bounds, not the element's.
+        let y = self.bounds.origin.y + px(row as f32 * self.cell_h);
         Some(Bounds::new(point(x, y), size(px(self.cell_w.max(1.0)), px(self.cell_h.max(1.0)))))
     }
 
