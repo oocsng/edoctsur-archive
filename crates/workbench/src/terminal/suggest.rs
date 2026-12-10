@@ -660,6 +660,25 @@ pub(crate) fn widget_position(
 }
 
 /// Chooses East, South, or North placement for the details pane (never West).
+/// The detail text cut to fit `avail` px with a trailing "…", as CSS `text-overflow: ellipsis` on `.details-label`
+/// (`suggest.css`); None when not even the ellipsis fits. The suggest font is monospace, so each char is `char_w` wide.
+/// shortcut: counts chars, not display width, so wide CJK chars overflow; gpui's own truncation did not apply here
+/// (its text measure sees no definite width inside the row), switch to it when that works.
+pub(crate) fn fit_detail(detail: &str, avail: f32, char_w: f32) -> Option<String> {
+    if char_w <= 0.0 {
+        return Some(detail.to_string());
+    }
+    let max = (avail / char_w).floor().max(0.0) as usize;
+    let n = detail.chars().count();
+    if n <= max {
+        Some(detail.to_string())
+    } else if max >= 2 {
+        Some(detail.chars().take(max - 1).chain(std::iter::once('…')).collect())
+    } else {
+        None
+    }
+}
+
 /// Source: Code-OSS `terminalSuggestAddon.ts:818`, `simpleSuggestWidgetDetails.ts:450-459`.
 pub(crate) fn details_placement(
     widget_pos: (f32, f32),
@@ -1002,6 +1021,11 @@ impl TerminalView {
 
         let m = self.suggest.model()?;
         let rows = m.shown.len().min(MAX_VISIBLE_ROWS);
+        // Advance of one char in the (monospace) suggest font, for fit_detail.
+        let char_w = {
+            let ts = cx.text_system();
+            f32::from(ts.ch_advance(ts.resolve_font(&base_font), px(font_size)).unwrap_or(px(self.cell_w)))
+        };
         let show_status = self.settings.suggest.show_status_bar;
         let status_h = if show_status { item_h } else { 0.0 };
         let list_h = rows as f32 * item_h + status_h + 2.0 * WIDGET_BORDER;
@@ -1049,7 +1073,16 @@ impl TerminalView {
                     .completion
                     .detail
                     .clone()
-                    .filter(|d| is_focused && !m.details && !d.is_empty());
+                    .filter(|d| is_focused && !m.details && !d.is_empty())
+                    .and_then(|d| {
+                        // Row content box: widget minus borders and row padding, minus the icon and the detail margin.
+                        let main_w = width - 2.0 * WIDGET_BORDER - (2.0 + ROW_PAD_RIGHT) * scale;
+                        let label_w = entry.completion.label.chars().count() as f32 * char_w;
+                        let avail = (main_w - (2.0 + ICON_SIZE + ICON_GAP) * scale - label_w - font_size * 1.1)
+                            .min(main_w * 0.7);
+                        // One char of slack: shaped advances round up a little over a long label.
+                        fit_detail(&d, avail - char_w, char_w * DETAIL_SCALE)
+                    });
                 let selector = if is_partial_selected {
                     format!("terminal-suggest-row:{row_idx}:partial")
                 } else if is_full_selected {
@@ -1088,9 +1121,11 @@ impl TerminalView {
                             .mr(px(ICON_GAP * scale))
                             .child(icon_el),
                     )
+                    // `suggest.css`: `.left` never shrinks and grows to push `.right` (the detail, ellipsized by fit_detail) to the end.
                     .child(
                         div()
                             .flex_1()
+                            .flex_shrink_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .child(StyledText::new(entry.completion.label.clone()).with_runs(runs)),
@@ -1099,8 +1134,6 @@ impl TerminalView {
                         d.child(
                             div()
                                 .flex_none()
-                                .max_w_1_2()
-                                .overflow_hidden()
                                 .whitespace_nowrap()
                                 .ml(px(font_size * 1.1))
                                 .opacity(0.7)
@@ -1723,5 +1756,12 @@ mod tests {
         assert!(seti.for_folder(".agent-browser", false).is_none());
         assert_eq!(kind_icon(CompletionKind::Folder).0, "symbol-folder");
         assert_eq!(kind_icon(CompletionKind::SymbolicLinkFolder).0, "file-symlink-directory");
+    }
+
+    #[test]
+    fn fit_detail_keeps_short_and_ellipsizes_long() {
+        assert_eq!(fit_detail("C:\\Users", 100.0, 10.0).as_deref(), Some("C:\\Users"));
+        assert_eq!(fit_detail("C:\\Users\\dev\\file", 100.0, 10.0).as_deref(), Some("C:\\Users\\…"));
+        assert_eq!(fit_detail("abc", 15.0, 10.0), None);
     }
 }
