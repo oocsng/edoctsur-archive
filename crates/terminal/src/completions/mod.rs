@@ -4,6 +4,8 @@
 pub mod builtins;
 pub mod fs;
 pub mod path_exec;
+mod spec_cargo;
+mod spec_npm;
 pub mod specs;
 pub mod tokens;
 

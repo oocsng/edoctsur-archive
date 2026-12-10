@@ -1,7 +1,7 @@
-//! Declarative command specs for `cd` and `git`, ported from Code-OSS's Fig specs
-//! (`extensions/terminal-suggest/src/completions/cd.ts` and `git.ts`).
+//! Declarative command specs for `cd`, `git`, `npm`, and `cargo`, ported from Code-OSS's Fig specs
+//! (`extensions/terminal-suggest/src/completions/{cd,git,npm}.ts` and `upstream/cargo.ts`).
 //!
-//! shortcut: other Fig specs (npm, cargo, ...) are left out — add declarative entries here when needed.
+//! shortcut: other Fig specs are left out — add declarative entries here when needed.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -456,7 +456,179 @@ pub fn read_local_git_branches(cwd: &Path) -> Vec<String> {
     branches.into_iter().collect()
 }
 
-/// Evaluates declarative command specs (`cd`, `git`) for argument position.
+/// Static value suggestion for an option or argument.
+#[derive(Clone, Copy)]
+pub(super) struct SuggestionSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+}
+
+/// Filesystem path template requested by a subcommand or option argument.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PathTemplate {
+    None,
+    Files,
+    Folders,
+}
+
+/// Declarative option/flag specification for `npm` and `cargo` specs.
+#[derive(Clone, Copy)]
+pub(super) struct OptSpec {
+    pub names: &'static [&'static str],
+    pub description: &'static str,
+    pub arg_name: Option<&'static str>,
+    pub repeatable: bool,
+    pub values: &'static [SuggestionSpec],
+    pub template: PathTemplate,
+}
+
+/// Declarative subcommand specification (supports nested subcommands).
+#[derive(Clone, Copy)]
+pub(super) struct SubcmdSpec {
+    pub names: &'static [&'static str],
+    pub description: &'static str,
+    pub subcommands: &'static [SubcmdSpec],
+    pub options: &'static [&'static OptSpec],
+    pub template: PathTemplate,
+}
+
+/// Walks `parsed.args` down a `SubcmdSpec` tree, returning the matched path of
+/// canonical subcommand names, the active subcommands/options/template, and
+/// whether the immediately preceding arg expects an option value.
+pub(super) struct ResolvedSpec<'a> {
+    pub subcommand_path: Vec<&'static str>,
+    pub subcommands: &'a [SubcmdSpec],
+    pub options: &'a [&'static OptSpec],
+    pub template: PathTemplate,
+    pub pending_option: Option<&'static OptSpec>,
+}
+
+pub(super) fn resolve_spec_tree<'a>(
+    top_subcommands: &'a [SubcmdSpec],
+    top_options: &'a [&'static OptSpec],
+    args: &[&str],
+) -> ResolvedSpec<'a> {
+    let mut subcommand_path = Vec::new();
+    let mut subcommands = top_subcommands;
+    let mut options = top_options;
+    let mut template = PathTemplate::None;
+    let mut pending_option: Option<&'static OptSpec> = None;
+
+    for &arg in args {
+        if let Some(opt) = pending_option.take() {
+            // Current `arg` is the value for `opt`, unless it looks like another flag.
+            if !arg.starts_with('-') {
+                continue;
+            }
+            // Fall through to process `arg` as a flag.
+            let _ = opt;
+        }
+        if arg == "--" {
+            // Stop option/subcommand resolution after `--`.
+            pending_option = None;
+            break;
+        }
+        if arg.starts_with('-') {
+            if let Some(opt) = options.iter().copied().find(|o| o.names.contains(&arg))
+                && opt.arg_name.is_some()
+            {
+                pending_option = Some(opt);
+            }
+            continue;
+        }
+        if let Some(sub) = subcommands.iter().find(|s| s.names.contains(&arg)) {
+            subcommand_path.push(sub.names[0]);
+            subcommands = sub.subcommands;
+            options = sub.options;
+            template = sub.template;
+        }
+    }
+
+    ResolvedSpec {
+        subcommand_path,
+        subcommands,
+        options,
+        template,
+        pending_option,
+    }
+}
+
+pub(super) fn push_opt_specs(
+    options: &[&OptSpec],
+    used_args: &[&str],
+    replacement_start: usize,
+    replacement_len: usize,
+    out: &mut Vec<Completion>,
+) {
+    for &opt in options {
+        if !opt.repeatable && opt.names.iter().any(|n| used_args.contains(n)) {
+            continue;
+        }
+        let kind = if opt.arg_name.is_some() {
+            CompletionKind::Option
+        } else {
+            CompletionKind::Flag
+        };
+        let doc = (!opt.description.is_empty()).then(|| opt.description.to_string());
+        let detail = opt
+            .arg_name
+            .map(|a| format!(" <{a}>"))
+            .or_else(|| doc.clone());
+        for &name in opt.names {
+            out.push(Completion {
+                label: name.to_string(),
+                detail: detail.clone(),
+                documentation: doc.clone(),
+                kind,
+                replacement_start,
+                replacement_len,
+            });
+        }
+    }
+}
+
+pub(super) fn push_subcmd_specs(
+    subcommands: &[SubcmdSpec],
+    replacement_start: usize,
+    replacement_len: usize,
+    out: &mut Vec<Completion>,
+) {
+    for sub in subcommands {
+        let doc = (!sub.description.is_empty()).then(|| sub.description.to_string());
+        for &name in sub.names {
+            out.push(Completion {
+                label: name.to_string(),
+                detail: doc.clone(),
+                documentation: doc.clone(),
+                kind: CompletionKind::Method,
+                replacement_start,
+                replacement_len,
+            });
+        }
+    }
+}
+
+pub(super) fn push_suggestions(
+    suggestions: &[SuggestionSpec],
+    kind: CompletionKind,
+    replacement_start: usize,
+    replacement_len: usize,
+    out: &mut Vec<Completion>,
+) {
+    for s in suggestions {
+        let doc = (!s.description.is_empty()).then(|| s.description.to_string());
+        out.push(Completion {
+            label: s.name.to_string(),
+            detail: doc.clone(),
+            documentation: doc,
+            kind,
+            replacement_start,
+            replacement_len,
+        });
+    }
+}
+
+/// Evaluates declarative command specs (`cd`, `git`, `npm`, `cargo`) for argument position.
 pub fn complete_spec(parsed: &ParsedLine<'_>, cwd: Option<&Path>) -> Option<SpecResult> {
     let cmd = strip_exe_ext(parsed.command).to_ascii_lowercase();
     match cmd.as_str() {
@@ -483,6 +655,8 @@ pub fn complete_spec(parsed: &ParsedLine<'_>, cwd: Option<&Path>) -> Option<Spec
             })
         }
         "git" => Some(complete_git(parsed, cwd)),
+        "npm" => Some(super::spec_npm::complete_npm(parsed, cwd)),
+        "cargo" => Some(super::spec_cargo::complete_cargo(parsed, cwd)),
         _ => None,
     }
 }
