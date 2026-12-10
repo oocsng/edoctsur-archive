@@ -88,7 +88,8 @@ Tabs list sizes (`TerminalTabsListSizes`): row height 22, narrow 46, wide minimu
 - Produces:
   - `#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Color { Default, Indexed(u8), Rgb(u8, u8, u8) }`
   - `bitflags`-free `#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)] pub struct Flags(pub u16)` with consts `BOLD, DIM, ITALIC, UNDERLINE, BLINK, INVERSE, INVISIBLE, STRIKETHROUGH, OVERLINE`
-  - `#[derive(Clone, Debug, PartialEq)] pub struct Cell { pub text: String, pub width: u8, pub fg: Color, pub bg: Color, pub flags: Flags }`. `text` is the base char plus combining marks; `""` with `width: 0` is the right half of a wide char; a blank cell is `" "`.
+  - `#[derive(Clone, Debug, PartialEq)] pub struct Cell { pub ch: char, pub combining: Option<Box<str>>, pub width: u8, pub fg: Color, pub bg: Color, pub flags: Flags }` with `pub fn text(&self) -> String`. A blank cell is `' '`, width 1; `width: 0` marks the right half of a wide char. Ordinary cells never allocate (a `String` per cell made 200k lines take 3.5 s).
+  - `pub fn is_wrapped(&self, index: usize) -> bool`
   - `pub struct Screen`:
     - `pub fn new(cols: u16, rows: u16, scrollback: usize) -> Self`
     - `pub fn advance(&mut self, bytes: &[u8])`
