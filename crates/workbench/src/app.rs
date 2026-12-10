@@ -1315,7 +1315,7 @@ impl Render for Workbench {
             .child(self.render_activity_bar(parts.activity_bar, cx))
             .children(parts.side_bar.map(|r| self.render_side_bar(r, cx)))
             .child(self.render_editor_area(parts.editor, cx))
-            .children(parts.panel.map(|r| self.render_panel(r, cx)))
+            .children(parts.panel.map(|r| self.render_panel(r, window, cx)))
             .child(self.render_status_bar(parts.status_bar, cx))
             .children(side_sash)
             .children(panel_sash)

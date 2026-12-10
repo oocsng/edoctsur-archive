@@ -13,9 +13,9 @@ use crate::terminal::{
 };
 use edoctsur_terminal::Profile;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, div, prelude::*, px,
-    uniform_list,
+    AnyElement, Context, Font, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, TextRun, Window, div,
+    prelude::*, px, uniform_list,
 };
 use std::ops::Range;
 use std::rc::Rc;
@@ -26,6 +26,151 @@ const PILL_INSET_X: f32 = 2.0;
 const PILL_PADDING_X: f32 = 8.0;
 const PILL_RADIUS: f32 = 4.0;
 const ACTION_SIZE: f32 = 22.0;
+const ACTION_GAP: f32 = 2.0;
+const TAB_OVERFLOW_WIDTH: f32 = ACTION_SIZE + 2.0 * PILL_INSET_X;
+/// Minimum space between composite tabs and title actions (`paneCompositePart.ts:728`).
+const HEADER_GAP: f32 = 8.0;
+/// Minimum composite bar width (`paneCompositePart.ts:111`).
+const MIN_COMPOSITE_BAR_WIDTH: f32 = 50.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PanelAction {
+    TerminalLabel,
+    NewTerminalSplit,
+    SplitTerminal,
+    KillTerminal,
+    Maximize,
+    Hide,
+}
+
+/// Selects which view tabs stay visible in the panel header, keeping the active tab visible.
+/// Source: Code-OSS `src/vs/workbench/browser/parts/compositeBar.ts:533-580` (`updateCompositeSwitcher`).
+pub(crate) fn visible_panel_tabs(
+    tab_widths: &[f32],
+    active: usize,
+    limit: f32,
+    overflow_width: f32,
+) -> Vec<usize> {
+    let mut visible: Vec<usize> = Vec::with_capacity(tab_widths.len());
+    let mut size = 0.0_f32;
+    for (i, &w) in tab_widths.iter().enumerate() {
+        if size + w > limit {
+            break;
+        }
+        visible.push(i);
+        size += w;
+    }
+
+    // Always try to show the active composite, re-adding it if it was sliced out.
+    if active < tab_widths.len() && !visible.contains(&active) {
+        size += tab_widths[active];
+        visible.push(active);
+    }
+
+    // Keep popping the composite before the active one until it fits.
+    while size > limit && !visible.is_empty() {
+        let removed = if visible.len() > 1 {
+            visible.remove(visible.len() - 2)
+        } else {
+            visible.pop().unwrap()
+        };
+        size -= tab_widths[removed];
+    }
+
+    // Reserve room for the "..." overflow button when any tab is hidden.
+    if visible.len() < tab_widths.len() {
+        size += overflow_width;
+    }
+    while size > limit && !visible.is_empty() {
+        let removed = if visible.len() > 1 && visible.last() == Some(&active) {
+            visible.remove(visible.len() - 2)
+        } else {
+            visible.pop().unwrap()
+        };
+        size -= tab_widths[removed];
+    }
+
+    visible
+}
+
+/// Builds the "Additional Views" overflow menu entries for hidden panel tabs in original order.
+/// Source: Code-OSS `src/vs/workbench/browser/parts/compositeBar.ts:642-652`,
+/// `src/vs/workbench/browser/parts/compositeBarActions.ts:449-513`.
+pub(crate) fn build_hidden_panel_tab_entries(hidden_tabs: &[usize]) -> Vec<MenuEntry> {
+    hidden_tabs
+        .iter()
+        .filter_map(|&i| {
+            let name = TABS.get(i)?;
+            Some(MenuEntry::Action {
+                label: (*name).to_string(),
+                keys: None,
+                enabled: true,
+                run: Rc::new(move |wb, window, cx| {
+                    wb.panel_tab = i;
+                    if i == 3 {
+                        wb.focus_terminal(window, cx);
+                    }
+                    cx.notify();
+                }),
+            })
+        })
+        .collect()
+}
+
+/// Selects how many right-side view actions and global panel actions fit within `limit`.
+/// Hides view actions from the end first, then global actions, creating `More Actions...` as needed.
+/// Source: Code-OSS `src/vs/base/browser/ui/toolbar/toolbar.ts:648-728`.
+fn fit_panel_actions(
+    view_widths: &[f32],
+    global_widths: &[f32],
+    has_secondary: bool,
+    limit: f32,
+    more_width: f32,
+    gap: f32,
+) -> (usize, usize, bool, f32) {
+    let total_w = |v: usize, g: usize, more: bool| -> f32 {
+        let count = v + g + usize::from(more);
+        if count == 0 {
+            return 0.0;
+        }
+        let sum: f32 = view_widths[..v].iter().sum::<f32>()
+            + global_widths[..g].iter().sum::<f32>()
+            + if more { more_width } else { 0.0 };
+        sum + gap * (count - 1) as f32
+    };
+
+    let mut v = view_widths.len();
+    let mut g = global_widths.len();
+    let mut more = has_secondary;
+    while total_w(v, g, more) > limit {
+        if v > 0 {
+            v -= 1;
+            more = true;
+        } else if g > 0 {
+            g -= 1;
+            more = true;
+        } else {
+            more = false;
+            break;
+        }
+    }
+    (v, g, more, total_w(v, g, more))
+}
+
+fn measure_text_width(window: &mut Window, font: &Font, text: &str, size: f32) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let run = TextRun {
+        len: text.len(),
+        font: font.clone(),
+        color: gpui::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    f32::from(window.text_system().shape_line(text.to_string().into(), px(size), &[run], None).width).ceil()
+}
 
 /// Whether the terminal panel header shows the inline active-terminal label, Split, and Kill buttons.
 /// Source: Code-OSS `terminalMenus.ts:435-499` (`singleTerminalOrNarrow` default + `shouldShowViewInlineActions`).
@@ -189,17 +334,93 @@ pub(crate) fn build_terminal_overflow_entries() -> Vec<MenuEntry> {
 }
 
 impl Workbench {
-    pub(crate) fn render_panel(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_panel(&mut self, r: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let active_bg = color(cx, "modernTab.activeBackground");
         let active_fg = color_or(cx, &["modernTab.activeForeground", "panelTitle.activeForeground"]);
         let hover_bg = color(cx, "modernTab.hoverBackground");
         let hover_fg = color_or(cx, &["modernTab.hoverForeground", "panelTitle.activeForeground"]);
         let inactive_fg = color(cx, "panelTitle.inactiveForeground");
-        let tabs: Vec<_> = TABS
+
+        let mut font = window.text_style().font();
+        font.family = "Segoe UI".into();
+        let tab_widths: Vec<f32> = TABS
             .iter()
-            .enumerate()
-            .map(|(i, name)| {
+            .map(|name| measure_text_width(window, &font, name, 13. * s) + 2.0 * (PILL_INSET_X + PILL_PADDING_X) * s)
+            .collect();
+
+        // Collect right-side view actions and global panel actions with their widths.
+        let mut view_actions: Vec<(PanelAction, f32)> = Vec::new();
+        let mut terminal_label_info: Option<(String, String)> = None;
+        let has_secondary = self.panel_tab == 3;
+        if self.panel_tab == 3 {
+            let show_inline = terminal_header_shows_inline_actions(
+                self.terminals.group_count(),
+                self.terminals.instance_count(),
+                self.terminals.tabs_width,
+            );
+            if show_inline && let Some(active) = self.terminals.active_view() {
+                let view = active.read(cx);
+                let title = view.title().to_string();
+                let glyph = view.icon().to_string();
+                let label_w = measure_text_width(window, &font, &title, 13. * s) + (12.0 + 16.0 + 4.0) * s;
+                terminal_label_info = Some((glyph, title));
+                view_actions.push((PanelAction::TerminalLabel, label_w));
+            }
+            view_actions.push((PanelAction::NewTerminalSplit, (ACTION_SIZE + 14.0) * s));
+            if show_inline {
+                view_actions.push((PanelAction::SplitTerminal, ACTION_SIZE * s));
+                view_actions.push((PanelAction::KillTerminal, ACTION_SIZE * s));
+            }
+        }
+        let global_actions = [(PanelAction::Maximize, ACTION_SIZE * s), (PanelAction::Hide, ACTION_SIZE * s)];
+
+        // Panel has 1px border on left/right and pl(2*s) + pr(4*s) on panel-title.
+        let inner_w = (r.w - 2.0 - 6.0 * s).max(0.0);
+        let view_widths: Vec<f32> = view_actions.iter().map(|(_, w)| *w).collect();
+        let global_widths: Vec<f32> = global_actions.iter().map(|(_, w)| *w).collect();
+        let (_, _, _, full_actions_w) = fit_panel_actions(
+            &view_widths,
+            &global_widths,
+            has_secondary,
+            f32::INFINITY,
+            ACTION_SIZE * s,
+            ACTION_GAP * s,
+        );
+
+        // Code-OSS `paneCompositePart.ts:698-704`: reserve space for the active tab + overflow button
+        // (at least MIN_COMPOSITE_BAR_WIDTH), while still leaving room for the title `More Actions...`
+        // button so overflowed title actions stay reachable even at very narrow widths.
+        let max_tabs_reserve = (inner_w - HEADER_GAP * s - ACTION_SIZE * s).max(0.0);
+        let min_tabs_w = tab_widths
+            .get(self.panel_tab)
+            .map(|&w| w + TAB_OVERFLOW_WIDTH * s)
+            .unwrap_or(0.0)
+            .max(MIN_COMPOSITE_BAR_WIDTH * s)
+            .min(max_tabs_reserve);
+        let actions_budget = if full_actions_w + HEADER_GAP * s + min_tabs_w <= inner_w {
+            full_actions_w
+        } else {
+            (inner_w - min_tabs_w - HEADER_GAP * s).max(0.0)
+        };
+        let (vis_view, vis_global, show_more, actions_w) = fit_panel_actions(
+            &view_widths,
+            &global_widths,
+            has_secondary,
+            actions_budget,
+            ACTION_SIZE * s,
+            ACTION_GAP * s,
+        );
+
+        let tabs_gap = if actions_w > 0.0 { HEADER_GAP * s } else { 0.0 };
+        let tabs_limit = (inner_w - actions_w - tabs_gap).max(0.0);
+        let visible_tabs = visible_panel_tabs(&tab_widths, self.panel_tab, tabs_limit, TAB_OVERFLOW_WIDTH * s);
+        let hidden_tabs: Vec<usize> = (0..TABS.len()).filter(|i| !visible_tabs.contains(i)).collect();
+
+        let mut tabs: Vec<AnyElement> = visible_tabs
+            .iter()
+            .map(|&i| {
+                let name = TABS[i];
                 let active = self.panel_tab == i;
                 let hovered = !active && self.hover_panel_tab == Some(i);
                 let fg = if active {
@@ -214,6 +435,7 @@ impl Workbench {
                     .debug_selector(move || format!("panel-tab:{name}"))
                     .h(px(PANEL_TITLE_HEIGHT * s))
                     .px(px(PILL_INSET_X * s))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .child(
@@ -224,11 +446,12 @@ impl Workbench {
                             .rounded(px(PILL_RADIUS * s))
                             .flex()
                             .items_center()
+                            .whitespace_nowrap()
                             .text_size(px(13. * s))
                             .text_color(fg)
                             .when(active, |d| d.bg(active_bg))
                             .when(hovered, |d| d.bg(hover_bg))
-                            .child(div().when(active, |d| d.debug_selector(|| "panel-tab-active-label".into())).child(*name)),
+                            .child(div().when(active, |d| d.debug_selector(|| "panel-tab-active-label".into())).child(name)),
                     )
                     .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                         if *over {
@@ -245,10 +468,68 @@ impl Workbench {
                         }
                         cx.notify();
                     }))
+                    .into_any_element()
             })
             .collect();
 
-        let header_actions = self.render_panel_actions(cx);
+        // Code-OSS `compositeBar.ts:616-635`: show "..." ("Additional Views") right after visible tabs.
+        if !hidden_tabs.is_empty() && tabs_limit >= TAB_OVERFLOW_WIDTH * s {
+            let overflow_tabs = hidden_tabs.clone();
+            tabs.push(
+                div()
+                    .id("panel-tabs-overflow")
+                    .debug_selector(|| "panel-tabs-overflow".into())
+                    .h(px(PANEL_TITLE_HEIGHT * s))
+                    .px(px(PILL_INSET_X * s))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .tooltip(tooltip("Additional Views"))
+                    .child(
+                        div()
+                            .size(px(ACTION_SIZE * s))
+                            .rounded(px(PILL_RADIUS * s))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(hover_bg))
+                            .child(icon("ellipsis", 16. * s, inactive_fg)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.show_context_menu(
+                                ContextMenu {
+                                    at: ev.position,
+                                    entries: build_hidden_panel_tab_entries(&overflow_tabs),
+                                    above: false,
+                                    open_submenu: None,
+                                },
+                                cx,
+                            );
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let visible_view: Vec<PanelAction> = view_actions[..vis_view].iter().map(|(a, _)| *a).collect();
+        let hidden_actions: Vec<PanelAction> = view_actions[vis_view..]
+            .iter()
+            .chain(global_actions[vis_global..].iter())
+            .map(|(a, _)| *a)
+            .collect();
+        let visible_global: Vec<PanelAction> = global_actions[..vis_global].iter().map(|(a, _)| *a).collect();
+        let header_actions = self.render_panel_actions(
+            &visible_view,
+            &visible_global,
+            &hidden_actions,
+            show_more,
+            terminal_label_info,
+            cx,
+        );
         let tabs_shown = self.terminals.instance_count() > 1;
         let logical_w = (r.w / s).max(0.0);
         self.terminals.pane_area_width = if tabs_shown {
@@ -271,6 +552,8 @@ impl Workbench {
                 div()
                     .debug_selector(|| "panel-title".into())
                     .h(px(PANEL_TITLE_HEIGHT * s))
+                    .w_full()
+                    .overflow_hidden()
                     .flex_none()
                     .flex()
                     .items_stretch()
@@ -284,7 +567,15 @@ impl Workbench {
             .when(self.panel_tab == 3, |d| d.child(self.render_terminal_tab(cx)))
     }
 
-    fn render_panel_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_panel_actions(
+        &self,
+        visible_view: &[PanelAction],
+        visible_global: &[PanelAction],
+        hidden_actions: &[PanelAction],
+        show_more: bool,
+        terminal_label: Option<(String, String)>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let s = ui_scale(cx);
         let fg = color_or(cx, &["surface.foreground", "foreground"]);
         let hover = color(cx, "toolbar.hoverBackground");
@@ -295,6 +586,7 @@ impl Workbench {
                 .debug_selector(move || format!("panel-action:{label}"))
                 .size(px(ACTION_SIZE * s))
                 .rounded(px(PILL_RADIUS * s))
+                .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -307,110 +599,118 @@ impl Workbench {
                 }))
         };
 
-        let mut bar = div().ml_auto().flex().items_center().gap(px(2. * s));
+        let mut bar = div().ml_auto().flex_none().flex().items_center().gap(px(ACTION_GAP * s));
 
-        if self.panel_tab == 3 {
-            let show_inline = terminal_header_shows_inline_actions(
-                self.terminals.group_count(),
-                self.terminals.instance_count(),
-                self.terminals.tabs_width,
-            );
-
-            // Order 0: active terminal label "$(icon) title" (when 1 group or narrow tabs list).
-            if show_inline && let Some(active) = self.terminals.active_view() {
-                let view = active.read(cx);
-                let title = view.title().to_string();
-                let glyph = view.icon().to_string();
-                bar = bar.child(
-                    div()
-                        .id("panel-action-terminal-label")
-                        .debug_selector(|| "panel-action:terminal-label".into())
-                        .h(px(ACTION_SIZE * s))
-                        .px(px(6. * s))
-                        .rounded(px(PILL_RADIUS * s))
-                        .flex()
-                        .items_center()
-                        .gap(px(4. * s))
-                        .cursor_pointer()
-                        .text_size(px(13. * s))
-                        .text_color(fg)
-                        .hover(move |d| d.bg(hover))
-                        .tooltip(tooltip("Focus Terminal"))
-                        .child(icon(&glyph, 16. * s, fg))
-                        .child(title)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.run_command("workbench.action.terminal.focus", window, cx);
-                        })),
-                );
-            }
-
-            // Order 0: "+" with chevron dropdown ("New Terminal" / "Launch Profile...").
-            bar = bar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(icon_action("panel-action-new-terminal", "New Terminal", "add", "workbench.action.terminal.new", cx))
-                    .child(
+        for &action in visible_view {
+            match action {
+                PanelAction::TerminalLabel => {
+                    if let Some((ref glyph, ref title)) = terminal_label {
+                        bar = bar.child(
+                            div()
+                                .id("panel-action-terminal-label")
+                                .debug_selector(|| "panel-action:terminal-label".into())
+                                .h(px(ACTION_SIZE * s))
+                                .px(px(6. * s))
+                                .rounded(px(PILL_RADIUS * s))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(4. * s))
+                                .whitespace_nowrap()
+                                .cursor_pointer()
+                                .text_size(px(13. * s))
+                                .text_color(fg)
+                                .hover(move |d| d.bg(hover))
+                                .tooltip(tooltip("Focus Terminal"))
+                                .child(icon(glyph, 16. * s, fg))
+                                .child(title.clone())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.run_command("workbench.action.terminal.focus", window, cx);
+                                })),
+                        );
+                    }
+                }
+                PanelAction::NewTerminalSplit => {
+                    bar = bar.child(
                         div()
-                            .id("panel-action-launch-profile")
-                            .debug_selector(|| "panel-action:Launch Profile...".into())
-                            .h(px(ACTION_SIZE * s))
-                            .w(px(14. * s))
-                            .rounded(px(PILL_RADIUS * s))
+                            .flex_none()
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .hover(move |d| d.bg(hover))
-                            .tooltip(tooltip("Launch Profile..."))
-                            .child(icon("chevron-down", 12. * s, fg))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    let (profiles, default_name) = this.terminal_profiles(cx);
-                                    let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
-                                    let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref());
-                                    this.show_context_menu(
-                                        ContextMenu {
-                                            at: ev.position,
-                                            entries,
-                                            above: false,
-                                            open_submenu: None,
-                                        },
-                                        cx,
-                                    );
-                                }),
+                            .child(icon_action("panel-action-new-terminal", "New Terminal", "add", "workbench.action.terminal.new", cx))
+                            .child(
+                                div()
+                                    .id("panel-action-launch-profile")
+                                    .debug_selector(|| "panel-action:Launch Profile...".into())
+                                    .h(px(ACTION_SIZE * s))
+                                    .w(px(14. * s))
+                                    .rounded(px(PILL_RADIUS * s))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(move |d| d.bg(hover))
+                                    .tooltip(tooltip("Launch Profile..."))
+                                    .child(icon("chevron-down", 12. * s, fg))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            let (profiles, default_name) = this.terminal_profiles(cx);
+                                            let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
+                                            let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref());
+                                            this.show_context_menu(
+                                                ContextMenu {
+                                                    at: ev.position,
+                                                    entries,
+                                                    above: false,
+                                                    open_submenu: None,
+                                                },
+                                                cx,
+                                            );
+                                        }),
+                                    ),
                             ),
-                    ),
-            );
-
-            // Order 2 & 3: Split Terminal and Kill Terminal (only when inline actions are shown).
-            if show_inline {
-                bar = bar
-                    .child(icon_action(
+                    );
+                }
+                PanelAction::SplitTerminal => {
+                    bar = bar.child(icon_action(
                         "panel-action-split-terminal",
                         "Split Terminal",
                         "split-horizontal",
                         "workbench.action.terminal.split",
                         cx,
-                    ))
-                    .child(icon_action(
+                    ));
+                }
+                PanelAction::KillTerminal => {
+                    bar = bar.child(icon_action(
                         "panel-action-kill-terminal",
                         "Kill Terminal",
                         "trash",
                         "workbench.action.terminal.kill",
                         cx,
                     ));
+                }
+                PanelAction::Maximize | PanelAction::Hide => {}
             }
+        }
 
-            // Overflow "..." ("More Actions...").
+        // Code-OSS `toolbar.ts:719-727`: overflow "..." ("More Actions...") lists hidden primary
+        // actions in original order, then a separator and any secondary actions.
+        let (max_label, max_icon) = if self.layout.panel_maximized {
+            ("Restore Panel", "screen-normal")
+        } else {
+            ("Maximize Panel", "screen-full")
+        };
+        if show_more {
+            let hidden = hidden_actions.to_vec();
+            let include_terminal_secondary = self.panel_tab == 3;
             bar = bar.child(
                 div()
                     .id("panel-action-more")
                     .debug_selector(|| "panel-action:More Actions...".into())
                     .size(px(ACTION_SIZE * s))
                     .rounded(px(PILL_RADIUS * s))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -420,12 +720,39 @@ impl Workbench {
                     .child(icon("ellipsis", 16. * s, fg))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
+                            let mut entries: Vec<MenuEntry> = hidden
+                                .iter()
+                                .map(|a| {
+                                    let (label, command) = match a {
+                                        PanelAction::TerminalLabel => ("Focus Terminal", "workbench.action.terminal.focus"),
+                                        PanelAction::NewTerminalSplit => ("New Terminal", "workbench.action.terminal.new"),
+                                        PanelAction::SplitTerminal => ("Split Terminal", "workbench.action.terminal.split"),
+                                        PanelAction::KillTerminal => ("Kill Terminal", "workbench.action.terminal.kill"),
+                                        PanelAction::Maximize => (max_label, "workbench.action.toggleMaximizedPanel"),
+                                        PanelAction::Hide => ("Hide Panel", "workbench.action.togglePanel"),
+                                    };
+                                    MenuEntry::Action {
+                                        label: label.to_string(),
+                                        keys: None,
+                                        enabled: true,
+                                        run: Rc::new(move |wb, window, cx| {
+                                            wb.run_command(command, window, cx);
+                                        }),
+                                    }
+                                })
+                                .collect();
+                            if include_terminal_secondary {
+                                if !entries.is_empty() {
+                                    entries.push(MenuEntry::Separator);
+                                }
+                                entries.extend(build_terminal_overflow_entries());
+                            }
                             this.show_context_menu(
                                 ContextMenu {
                                     at: ev.position,
-                                    entries: build_terminal_overflow_entries(),
+                                    entries,
                                     above: false,
                                     open_submenu: None,
                                 },
@@ -437,26 +764,29 @@ impl Workbench {
         }
 
         // Panel's own actions (Code-OSS `panelActions.ts`): Maximize/Restore Panel and Hide Panel.
-        let (max_label, max_icon) = if self.layout.panel_maximized {
-            ("Restore Panel", "screen-normal")
-        } else {
-            ("Maximize Panel", "screen-full")
-        };
-        bar = bar
-            .child(icon_action(
-                "panel-action-maximize",
-                max_label,
-                max_icon,
-                "workbench.action.toggleMaximizedPanel",
-                cx,
-            ))
-            .child(icon_action(
-                "panel-action-hide",
-                "Hide Panel",
-                "close",
-                "workbench.action.togglePanel",
-                cx,
-            ));
+        for &action in visible_global {
+            match action {
+                PanelAction::Maximize => {
+                    bar = bar.child(icon_action(
+                        "panel-action-maximize",
+                        max_label,
+                        max_icon,
+                        "workbench.action.toggleMaximizedPanel",
+                        cx,
+                    ));
+                }
+                PanelAction::Hide => {
+                    bar = bar.child(icon_action(
+                        "panel-action-hide",
+                        "Hide Panel",
+                        "close",
+                        "workbench.action.togglePanel",
+                        cx,
+                    ));
+                }
+                _ => {}
+            }
+        }
 
         bar.into_any_element()
     }
@@ -807,5 +1137,34 @@ mod tests {
             });
             vcx.run_until_parked();
         }
+    }
+
+    #[test]
+    fn visible_panel_tabs_keeps_active_and_hides_tail_first() {
+        let widths = [80.0, 60.0, 110.0, 70.0, 50.0];
+        // Wide enough for all 5 tabs (370): no overflow.
+        assert_eq!(visible_panel_tabs(&widths, 0, 400.0, 26.0), vec![0, 1, 2, 3, 4]);
+        // Active tab 0, limit 180: fits 0 (80) + 1 (60) + overflow (26) = 166 <= 180; hides 2, 3, 4.
+        assert_eq!(visible_panel_tabs(&widths, 0, 180.0, 26.0), vec![0, 1]);
+        // Active tab 3 ("Terminal"), limit 240: 0 (80) + 1 (60) + 3 (70) + overflow (26) = 236 <= 240.
+        assert_eq!(visible_panel_tabs(&widths, 3, 240.0, 26.0), vec![0, 1, 3]);
+        // Active tab 3 ("Terminal"), limit 110: only active tab (70) + overflow (26) = 96 <= 110.
+        assert_eq!(visible_panel_tabs(&widths, 3, 110.0, 26.0), vec![3]);
+        // Too narrow even for active tab + overflow: hides all tabs so only "..." remains.
+        assert_eq!(visible_panel_tabs(&widths, 3, 50.0, 26.0), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn fit_panel_actions_hides_view_actions_from_end_before_global() {
+        let view = [60.0, 36.0, 22.0, 22.0];
+        let global = [22.0, 22.0];
+        // Wide: all 4 view + more + 2 global = 60+36+22+22+22+22+22 + 6*2 = 218.
+        assert_eq!(fit_panel_actions(&view, &global, true, 300.0, 22.0, 2.0), (4, 2, true, 218.0));
+        // Narrow to 175: drops Kill (22) and Split (22) from view actions, keeps label + New + More + Max + Hide (170).
+        assert_eq!(fit_panel_actions(&view, &global, true, 175.0, 22.0, 2.0), (2, 2, true, 170.0));
+        // Non-terminal tab wide: no More button.
+        assert_eq!(fit_panel_actions(&[], &global, false, 100.0, 22.0, 2.0), (0, 2, false, 46.0));
+        // Non-terminal tab ultra-narrow (40): hides Hide into More (Max 22 + gap 2 + More 22 = 46 > 40 -> hides Max too, leaves More 22).
+        assert_eq!(fit_panel_actions(&[], &global, false, 40.0, 22.0, 2.0), (0, 0, true, 22.0));
     }
 }
