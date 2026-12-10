@@ -26,8 +26,16 @@ const PILL_INSET_X: f32 = 2.0;
 const PILL_PADDING_X: f32 = 8.0;
 const PILL_RADIUS: f32 = 4.0;
 const ACTION_SIZE: f32 = 22.0;
-const ACTION_GAP: f32 = 2.0;
-const TAB_OVERFLOW_WIDTH: f32 = ACTION_SIZE + 2.0 * PILL_INSET_X;
+/// Horizontal margin between toolbar action items (`paneCompositePart.css:10-14`, `paneCompositePart.ts:725-727`).
+const ACTION_GAP: f32 = 4.0;
+/// Trailing toolbar separator (`actionbar.css:89-97`: 1px wide, 4px horizontal margin each side).
+const SEPARATOR_WIDTH: f32 = 1.0 + 2.0 * 4.0;
+/// Rendered width of the "..." ("Additional Views") button.
+const TAB_OVERFLOW_BUTTON_WIDTH: f32 = ACTION_SIZE + 2.0 * PILL_INSET_X;
+/// Overflow action size reserved by `CompositeBar` (`panelPart.ts:152`: `overflowActionSize: 44`).
+const TAB_OVERFLOW_ACTION_SIZE: f32 = 44.0;
+/// Composite bar horizontal padding in title position (`paneCompositePart.ts:699`).
+const COMPOSITE_BAR_PADDING: f32 = 16.0;
 /// Minimum space between composite tabs and title actions (`paneCompositePart.ts:728`).
 const HEADER_GAP: f32 = 8.0;
 /// Minimum composite bar width (`paneCompositePart.ts:111`).
@@ -119,6 +127,8 @@ pub(crate) fn build_hidden_panel_tab_entries(hidden_tabs: &[usize]) -> Vec<MenuE
 
 /// Selects how many right-side view actions and global panel actions fit within `limit`.
 /// Hides view actions from the end first, then global actions, creating `More Actions...` as needed.
+/// Accounts for the trailing toolbar separator (`panelPart.ts:88`, `toolbar.ts:318-320,350`) when both
+/// view/more actions and global actions are visible.
 /// Source: Code-OSS `src/vs/base/browser/ui/toolbar/toolbar.ts:648-728`.
 fn fit_panel_actions(
     view_widths: &[f32],
@@ -126,16 +136,19 @@ fn fit_panel_actions(
     has_secondary: bool,
     limit: f32,
     more_width: f32,
+    separator_width: f32,
     gap: f32,
 ) -> (usize, usize, bool, f32) {
     let total_w = |v: usize, g: usize, more: bool| -> f32 {
-        let count = v + g + usize::from(more);
+        let has_sep = (v > 0 || more) && g > 0 && separator_width > 0.0;
+        let count = v + g + usize::from(more) + usize::from(has_sep);
         if count == 0 {
             return 0.0;
         }
         let sum: f32 = view_widths[..v].iter().sum::<f32>()
             + global_widths[..g].iter().sum::<f32>()
-            + if more { more_width } else { 0.0 };
+            + if more { more_width } else { 0.0 }
+            + if has_sep { separator_width } else { 0.0 };
         sum + gap * (count - 1) as f32
     };
 
@@ -376,7 +389,8 @@ impl Workbench {
         let global_actions = [(PanelAction::Maximize, ACTION_SIZE * s), (PanelAction::Hide, ACTION_SIZE * s)];
 
         // Panel has 1px border on left/right and pl(2*s) + pr(4*s) on panel-title.
-        let inner_w = (r.w - 2.0 - 6.0 * s).max(0.0);
+        let content_w = (r.w - 2.0).max(0.0);
+        let inner_w = (content_w - 6.0 * s).max(0.0);
         let view_widths: Vec<f32> = view_actions.iter().map(|(_, w)| *w).collect();
         let global_widths: Vec<f32> = global_actions.iter().map(|(_, w)| *w).collect();
         let (_, _, _, full_actions_w) = fit_panel_actions(
@@ -385,19 +399,14 @@ impl Workbench {
             has_secondary,
             f32::INFINITY,
             ACTION_SIZE * s,
+            SEPARATOR_WIDTH * s,
             ACTION_GAP * s,
         );
 
-        // Code-OSS `paneCompositePart.ts:698-704`: reserve space for the active tab + overflow button
-        // (at least MIN_COMPOSITE_BAR_WIDTH), while still leaving room for the title `More Actions...`
-        // button so overflowed title actions stay reachable even at very narrow widths.
+        // Code-OSS `paneCompositePart.ts:111,695-729`: title actions keep priority over view tabs
+        // down to `MIN_COMPOSITE_BAR_WIDTH` (50px); never reserve extra space for the active tab.
         let max_tabs_reserve = (inner_w - HEADER_GAP * s - ACTION_SIZE * s).max(0.0);
-        let min_tabs_w = tab_widths
-            .get(self.panel_tab)
-            .map(|&w| w + TAB_OVERFLOW_WIDTH * s)
-            .unwrap_or(0.0)
-            .max(MIN_COMPOSITE_BAR_WIDTH * s)
-            .min(max_tabs_reserve);
+        let min_tabs_w = (MIN_COMPOSITE_BAR_WIDTH * s).min(max_tabs_reserve);
         let actions_budget = if full_actions_w + HEADER_GAP * s + min_tabs_w <= inner_w {
             full_actions_w
         } else {
@@ -409,12 +418,16 @@ impl Workbench {
             has_secondary,
             actions_budget,
             ACTION_SIZE * s,
+            SEPARATOR_WIDTH * s,
             ACTION_GAP * s,
         );
 
         let tabs_gap = if actions_w > 0.0 { HEADER_GAP * s } else { 0.0 };
-        let tabs_limit = (inner_w - actions_w - tabs_gap).max(0.0);
-        let visible_tabs = visible_panel_tabs(&tab_widths, self.panel_tab, tabs_limit, TAB_OVERFLOW_WIDTH * s);
+        let max_tabs_w = (inner_w - actions_w - tabs_gap).max(0.0);
+        let tabs_limit = (content_w - COMPOSITE_BAR_PADDING * s - actions_w - tabs_gap)
+            .max(min_tabs_w)
+            .min(max_tabs_w);
+        let visible_tabs = visible_panel_tabs(&tab_widths, self.panel_tab, tabs_limit, TAB_OVERFLOW_ACTION_SIZE * s);
         let hidden_tabs: Vec<usize> = (0..TABS.len()).filter(|i| !visible_tabs.contains(i)).collect();
 
         let mut tabs: Vec<AnyElement> = visible_tabs
@@ -473,7 +486,7 @@ impl Workbench {
             .collect();
 
         // Code-OSS `compositeBar.ts:616-635`: show "..." ("Additional Views") right after visible tabs.
-        if !hidden_tabs.is_empty() && tabs_limit >= TAB_OVERFLOW_WIDTH * s {
+        if !hidden_tabs.is_empty() && max_tabs_w >= TAB_OVERFLOW_BUTTON_WIDTH * s {
             let overflow_tabs = hidden_tabs.clone();
             tabs.push(
                 div()
@@ -760,6 +773,20 @@ impl Workbench {
                             );
                         }),
                     ),
+            );
+        }
+
+        // Code-OSS `panelPart.ts:88` (`trailingSeparator: true`), `toolbar.ts:318-320`,
+        // `actionbar.css:89-97` (`1px x 16px`, `margin: 5px 4px`, `disabledForeground`).
+        if (!visible_view.is_empty() || show_more) && !visible_global.is_empty() {
+            bar = bar.child(
+                div()
+                    .debug_selector(|| "panel-actions-separator".into())
+                    .flex_none()
+                    .w(px(1.0 * s))
+                    .h(px(16.0 * s))
+                    .mx(px(4.0 * s))
+                    .bg(color(cx, "disabledForeground")),
             );
         }
 
@@ -1143,28 +1170,43 @@ mod tests {
     fn visible_panel_tabs_keeps_active_and_hides_tail_first() {
         let widths = [80.0, 60.0, 110.0, 70.0, 50.0];
         // Wide enough for all 5 tabs (370): no overflow.
-        assert_eq!(visible_panel_tabs(&widths, 0, 400.0, 26.0), vec![0, 1, 2, 3, 4]);
-        // Active tab 0, limit 180: fits 0 (80) + 1 (60) + overflow (26) = 166 <= 180; hides 2, 3, 4.
-        assert_eq!(visible_panel_tabs(&widths, 0, 180.0, 26.0), vec![0, 1]);
-        // Active tab 3 ("Terminal"), limit 240: 0 (80) + 1 (60) + 3 (70) + overflow (26) = 236 <= 240.
-        assert_eq!(visible_panel_tabs(&widths, 3, 240.0, 26.0), vec![0, 1, 3]);
-        // Active tab 3 ("Terminal"), limit 110: only active tab (70) + overflow (26) = 96 <= 110.
-        assert_eq!(visible_panel_tabs(&widths, 3, 110.0, 26.0), vec![3]);
-        // Too narrow even for active tab + overflow: hides all tabs so only "..." remains.
-        assert_eq!(visible_panel_tabs(&widths, 3, 50.0, 26.0), Vec::<usize>::new());
+        assert_eq!(visible_panel_tabs(&widths, 0, 400.0, TAB_OVERFLOW_ACTION_SIZE), vec![0, 1, 2, 3, 4]);
+        // Active tab 0, limit 190: fits 0 (80) + 1 (60) + overflow (44) = 184 <= 190; hides 2, 3, 4.
+        assert_eq!(visible_panel_tabs(&widths, 0, 190.0, TAB_OVERFLOW_ACTION_SIZE), vec![0, 1]);
+        // Active tab 3 ("Terminal"), limit 260: 0 (80) + 1 (60) + 3 (70) + overflow (44) = 254 <= 260.
+        assert_eq!(visible_panel_tabs(&widths, 3, 260.0, TAB_OVERFLOW_ACTION_SIZE), vec![0, 1, 3]);
+        // Active tab 3 ("Terminal"), limit 120: only active tab (70) + overflow (44) = 114 <= 120.
+        assert_eq!(visible_panel_tabs(&widths, 3, 120.0, TAB_OVERFLOW_ACTION_SIZE), vec![3]);
+        // Narrow (~100px, e.g. ~430px panel at 1.25x): active tab (70) + overflow (44) = 114 > 100 ->
+        // pops even the active tab so only "..." remains (`compositeBar.ts:575-579`).
+        assert_eq!(visible_panel_tabs(&widths, 3, 100.0, TAB_OVERFLOW_ACTION_SIZE), Vec::<usize>::new());
+        // At MIN_COMPOSITE_BAR_WIDTH (50): hides all tabs so only "..." remains.
+        assert_eq!(visible_panel_tabs(&widths, 3, MIN_COMPOSITE_BAR_WIDTH, TAB_OVERFLOW_ACTION_SIZE), Vec::<usize>::new());
     }
 
     #[test]
     fn fit_panel_actions_hides_view_actions_from_end_before_global() {
         let view = [60.0, 36.0, 22.0, 22.0];
         let global = [22.0, 22.0];
-        // Wide: all 4 view + more + 2 global = 60+36+22+22+22+22+22 + 6*2 = 218.
-        assert_eq!(fit_panel_actions(&view, &global, true, 300.0, 22.0, 2.0), (4, 2, true, 218.0));
-        // Narrow to 175: drops Kill (22) and Split (22) from view actions, keeps label + New + More + Max + Hide (170).
-        assert_eq!(fit_panel_actions(&view, &global, true, 175.0, 22.0, 2.0), (2, 2, true, 170.0));
-        // Non-terminal tab wide: no More button.
-        assert_eq!(fit_panel_actions(&[], &global, false, 100.0, 22.0, 2.0), (0, 2, false, 46.0));
-        // Non-terminal tab ultra-narrow (40): hides Hide into More (Max 22 + gap 2 + More 22 = 46 > 40 -> hides Max too, leaves More 22).
-        assert_eq!(fit_panel_actions(&[], &global, false, 40.0, 22.0, 2.0), (0, 0, true, 22.0));
+        // Wide: 4 view + more + sep (9) + 2 global = 60+36+22+22+22+9+22+22 + 7*4 = 243.
+        assert_eq!(
+            fit_panel_actions(&view, &global, true, 300.0, ACTION_SIZE, SEPARATOR_WIDTH, ACTION_GAP),
+            (4, 2, true, 243.0)
+        );
+        // Narrow to 200: drops Kill (22+4) and Split (22+4) from view actions, keeps label + New + More + sep + Max + Hide (191).
+        assert_eq!(
+            fit_panel_actions(&view, &global, true, 200.0, ACTION_SIZE, SEPARATOR_WIDTH, ACTION_GAP),
+            (2, 2, true, 191.0)
+        );
+        // Non-terminal tab wide: no More button and no separator (22 + 4 + 22 = 48).
+        assert_eq!(
+            fit_panel_actions(&[], &global, false, 100.0, ACTION_SIZE, SEPARATOR_WIDTH, ACTION_GAP),
+            (0, 2, false, 48.0)
+        );
+        // Non-terminal tab ultra-narrow (40): hides Hide and Max into More (no separator when vis_global == 0).
+        assert_eq!(
+            fit_panel_actions(&[], &global, false, 40.0, ACTION_SIZE, SEPARATOR_WIDTH, ACTION_GAP),
+            (0, 0, true, 22.0)
+        );
     }
 }

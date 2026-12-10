@@ -2299,6 +2299,10 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
     }
 
     // Switch to Terminal tab so all terminal title actions are active.
+    assert!(
+        vcx.debug_bounds("panel-actions-separator").is_none(),
+        "Problems tab has no view actions so no toolbar separator should render"
+    );
     let terminal_tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab");
     vcx.simulate_click(terminal_tab.center(), Modifiers::none());
     vcx.run_until_parked();
@@ -2306,18 +2310,90 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
         vcx.debug_bounds("panel-tabs-overflow").is_none(),
         "wide Terminal panel must not show view-tab overflow button"
     );
+    let wide_more = vcx.debug_bounds("panel-action:More Actions...").expect("wide More Actions");
+    let wide_sep = vcx
+        .debug_bounds("panel-actions-separator")
+        .expect("wide Terminal panel must show separator between view and global actions");
+    let wide_max = vcx.debug_bounds("panel-action:Maximize Panel").expect("wide Maximize Panel");
+    assert!(
+        wide_more.right() <= wide_sep.left() && wide_sep.right() <= wide_max.left(),
+        "separator ({wide_sep:?}) must sit between More Actions ({wide_more:?}) and Maximize ({wide_max:?})"
+    );
 
-    // Narrow window so the panel is ~204px wide (sidebar 300px + activity bar 44px + gaps).
+    // At ~430px panel width (sidebar hidden, 1.25x scale, 515px window -> ~430px panel, matching VS Code):
+    // title actions keep priority over view tabs so NO view tab is visible (only "..." overflow),
+    // while every terminal action, the separator, and global actions stay visible.
+    wb.update(vcx, |wb, cx| {
+        wb.layout.sidebar_visible = false;
+        cx.set_global(UiScale(1.25));
+        cx.notify();
+    });
+    vcx.simulate_resize(gpui::size(gpui::px(515.0), gpui::px(600.0)));
+    vcx.run_until_parked();
+
+    let panel_430 = vcx.debug_bounds("panel").expect("panel at ~430px");
+    let panel_430_w = f32::from(panel_430.size.width);
+    assert!(
+        (410.0..=460.0).contains(&panel_430_w),
+        "expected ~430px panel width, got {panel_430_w}"
+    );
+    for sel in [
+        "panel-tab:Problems",
+        "panel-tab:Output",
+        "panel-tab:Debug Console",
+        "panel-tab:Terminal",
+        "panel-tab:Ports",
+    ] {
+        assert!(
+            vcx.debug_bounds(sel).is_none(),
+            "at ~430px panel no view tab should be visible, found {sel}"
+        );
+    }
+    assert!(
+        vcx.debug_bounds("panel-tabs-overflow").is_some(),
+        "at ~430px panel view-tab overflow button must be visible"
+    );
+    for sel in [
+        "panel-action:terminal-label",
+        "panel-action:New Terminal",
+        "panel-action:Launch Profile...",
+        "panel-action:Split Terminal",
+        "panel-action:Kill Terminal",
+        "panel-action:More Actions...",
+        "panel-actions-separator",
+        "panel-action:Maximize Panel",
+        "panel-action:Hide Panel",
+    ] {
+        assert!(
+            vcx.debug_bounds(sel).is_some(),
+            "at ~430px panel all actions and separator must stay visible, missing {sel}"
+        );
+    }
+    let narrow_more = vcx.debug_bounds("panel-action:More Actions...").expect("More Actions");
+    let narrow_sep = vcx.debug_bounds("panel-actions-separator").expect("separator");
+    let narrow_max = vcx.debug_bounds("panel-action:Maximize Panel").expect("Maximize Panel");
+    assert!(
+        narrow_more.right() <= narrow_sep.left() && narrow_sep.right() <= narrow_max.left(),
+        "separator ({narrow_sep:?}) must sit between More Actions ({narrow_more:?}) and Maximize ({narrow_max:?})"
+    );
+
+    // Restore 1.0x scale and sidebar, then narrow window so the panel is ~204px wide
+    // (sidebar 300px + activity bar 44px + gaps).
+    wb.update(vcx, |wb, cx| {
+        wb.layout.sidebar_visible = true;
+        cx.set_global(UiScale(1.0));
+        cx.notify();
+    });
     vcx.simulate_resize(gpui::size(gpui::px(560.0), gpui::px(600.0)));
     vcx.run_until_parked();
 
     let panel = vcx.debug_bounds("panel").expect("panel");
     let panel_right = f32::from(panel.right());
 
-    // Active view tab ("Terminal") stays visible and overflow button appears.
+    // Even the active view tab ("Terminal") hides into the overflow button when too narrow.
     assert!(
-        vcx.debug_bounds("panel-tab:Terminal").is_some(),
-        "active Terminal tab must stay visible when narrow"
+        vcx.debug_bounds("panel-tab:Terminal").is_none(),
+        "active Terminal tab must hide into overflow when panel is ~204px wide"
     );
     let tabs_overflow = vcx
         .debug_bounds("panel-tabs-overflow")
@@ -2337,6 +2413,7 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
         "panel-action:Split Terminal",
         "panel-action:Kill Terminal",
         "panel-action:More Actions...",
+        "panel-actions-separator",
         "panel-action:Maximize Panel",
         "panel-action:Restore Panel",
         "panel-action:Hide Panel",
@@ -2351,7 +2428,7 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
         }
     }
 
-    // Clicking the view-tab overflow button opens a menu listing the hidden view tabs in order.
+    // Clicking the view-tab overflow button opens a menu listing all hidden view tabs in order.
     vcx.simulate_click(tabs_overflow.center(), Modifiers::none());
     vcx.run_until_parked();
     let tab_menu_labels: Vec<String> = wb.read_with(vcx, |wb, _| {
@@ -2367,12 +2444,10 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
             .collect()
     });
     assert!(
-        tab_menu_labels.contains(&"Problems".to_string()) && tab_menu_labels.contains(&"Ports".to_string()),
-        "overflow menu must list hidden view tabs, got {tab_menu_labels:?}"
-    );
-    assert!(
-        !tab_menu_labels.contains(&"Terminal".to_string()),
-        "visible active tab must not be listed in overflow menu, got {tab_menu_labels:?}"
+        tab_menu_labels.contains(&"Problems".to_string())
+            && tab_menu_labels.contains(&"Terminal".to_string())
+            && tab_menu_labels.contains(&"Ports".to_string()),
+        "overflow menu must list all hidden view tabs including active Terminal, got {tab_menu_labels:?}"
     );
 
     // Dismiss the view-tab overflow menu, then check "More Actions...".
