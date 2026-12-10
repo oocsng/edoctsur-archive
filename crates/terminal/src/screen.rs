@@ -7,12 +7,48 @@ use vte::{Params, Parser, Perform};
 
 use crate::cell::{Cell, Color, Flags};
 
+/// Cursor shape requested by DECSCUSR (`CSI Ps SP q`, xterm.js `InputHandler.ts:2857-2881`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorShape {
+    Block,
+    Underline,
+    Bar,
+}
+
+/// Active mouse tracking protocol (xterm.js `MouseStateService.ts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MouseProtocol {
+    #[default]
+    None,
+    /// DECSET 9: button down only, no modifiers.
+    X10,
+    /// DECSET 1000: down, up, wheel.
+    Vt200,
+    /// DECSET 1002: VT200 + motion with a button held.
+    Drag,
+    /// DECSET 1003: all motion.
+    Any,
+}
+
+/// Active mouse coordinate encoding (xterm.js `MouseStateService.ts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MouseEncoding {
+    #[default]
+    Default,
+    /// DECSET 1006: SGR `\x1b[<b;col;rowM/m`.
+    Sgr,
+    /// DECSET 1016: SGR pixel coordinates `\x1b[<b;x;yM/m`.
+    SgrPixels,
+}
+
 /// Active terminal modes exposed to callers (e.g. key/paste encoders and UI).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
     pub app_cursor: bool,
     pub bracketed_paste: bool,
     pub alt_screen: bool,
+    pub mouse_protocol: MouseProtocol,
+    pub mouse_encoding: MouseEncoding,
 }
 
 #[derive(Clone)]
@@ -33,6 +69,79 @@ impl Line {
         self.wrapped = false;
         self.cells.fill(Cell::blank_with_bg(bg));
     }
+
+    fn trimmed_len(&self) -> usize {
+        for i in (0..self.cells.len()).rev() {
+            let cell = &self.cells[i];
+            if cell.ch != ' ' || cell.combining.is_some() {
+                return i + usize::from(cell.width);
+            }
+        }
+        0
+    }
+}
+
+/// xterm.js `BufferReflow.ts:getWrappedLineTrimmedLength`.
+fn wrapped_line_trimmed_len(lines: &VecDeque<Line>, start: usize, run_len: usize, i: usize, cols: usize) -> usize {
+    if i + 1 == run_len {
+        return lines[start + i].trimmed_len();
+    }
+    let line = &lines[start + i];
+    let last = &line.cells[cols - 1];
+    let ends_in_null = last.ch == ' ' && last.combining.is_none() && last.width == 1;
+    let next_starts_wide = lines[start + i + 1].cells.first().is_some_and(|c| c.width == 2);
+    if ends_in_null && next_starts_wide {
+        cols - 1
+    } else {
+        cols
+    }
+}
+
+/// xterm.js `BufferReflow.ts:reflowSmallerGetNewLineLengths`.
+fn reflow_smaller_new_line_lengths(
+    lines: &VecDeque<Line>,
+    start: usize,
+    run_len: usize,
+    old_cols: usize,
+    new_cols: usize,
+) -> Vec<usize> {
+    let mut new_lengths = Vec::new();
+    let mut cells_needed = 0usize;
+    for i in 0..run_len {
+        cells_needed += wrapped_line_trimmed_len(lines, start, run_len, i, old_cols);
+    }
+    let mut src_col = 0usize;
+    let mut src_line = 0usize;
+    let mut cells_available = 0usize;
+    while cells_available < cells_needed {
+        if cells_needed - cells_available < new_cols {
+            new_lengths.push(cells_needed - cells_available);
+            break;
+        }
+        src_col += new_cols;
+        loop {
+            let old_trimmed = wrapped_line_trimmed_len(lines, start, run_len, src_line, old_cols);
+            if src_col > old_trimmed && src_line + 1 < run_len {
+                src_col -= old_trimmed;
+                src_line += 1;
+            } else {
+                break;
+            }
+        }
+        let ends_with_wide = new_cols > 1
+            && src_col > 0
+            && lines[start + src_line]
+                .cells
+                .get(src_col - 1)
+                .is_some_and(|c| c.width == 2);
+        if ends_with_wide {
+            src_col -= 1;
+        }
+        let line_len = if ends_with_wide { new_cols - 1 } else { new_cols };
+        new_lengths.push(line_len);
+        cells_available += line_len;
+    }
+    new_lengths
 }
 
 #[derive(Clone, Copy)]
@@ -84,13 +193,14 @@ impl Buffer {
         count: u16,
         bg: Color,
         push_scrollback: bool,
-    ) {
+    ) -> usize {
         let region_len = bottom.saturating_sub(top) + 1;
         let count = count.min(region_len) as usize;
         if count == 0 {
-            return;
+            return 0;
         }
         let base = self.scrollback_len(rows);
+        let mut trimmed = 0usize;
         if push_scrollback && top == 0 && bottom + 1 == rows && self.max_scrollback > 0 {
             let max_total = self.max_scrollback + usize::from(rows);
             for _ in 0..count {
@@ -98,6 +208,7 @@ impl Buffer {
                     let mut line = self.lines.pop_front().expect("buffer non-empty");
                     line.reset(bg);
                     self.lines.push_back(line);
+                    trimmed += 1;
                 } else {
                     self.lines.push_back(Line::blank(cols, bg));
                 }
@@ -111,6 +222,7 @@ impl Buffer {
                 self.lines.insert(bottom_idx, line);
             }
         }
+        trimmed
     }
 
     fn scroll_down(&mut self, _cols: u16, rows: u16, top: u16, bottom: u16, count: u16, bg: Color) {
@@ -129,26 +241,316 @@ impl Buffer {
         }
     }
 
-    fn resize(&mut self, new_cols: u16, new_rows: u16) {
-        let cols_usize = usize::from(new_cols);
-        for line in &mut self.lines {
-            line.cells.resize_with(cols_usize, Cell::blank);
-        }
-        let rows_usize = usize::from(new_rows);
-        if self.lines.len() < rows_usize {
-            let add = rows_usize - self.lines.len();
-            for _ in 0..add {
-                self.lines.push_back(Line::blank(new_cols, Color::Default));
+    /// Resize and reflow buffer. Matches xterm.js `Buffer.ts:resize` with `windowsPty`
+    /// (`backend: 'conpty'`, `buildNumber >= 21376`) and `reflowCursorLine: true`
+    /// (Code-OSS `terminalInstance.ts:912-914`). Returns lines trimmed from the top.
+    fn resize(&mut self, old_cols: u16, old_rows: u16, new_cols: u16, new_rows: u16, is_alt: bool) -> usize {
+        let old_cols_usize = usize::from(old_cols);
+        let new_cols_usize = usize::from(new_cols);
+        let new_rows_usize = usize::from(new_rows);
+        let new_max_len = if is_alt {
+            new_rows_usize
+        } else {
+            self.max_scrollback + new_rows_usize
+        };
+        let mut ybase = self.scrollback_len(old_rows);
+        let mut trimmed = 0usize;
+
+        if !self.lines.is_empty() {
+            // Widen lines before row/reflow adjustments (Buffer.ts:182-186).
+            if old_cols < new_cols {
+                for line in &mut self.lines {
+                    line.cells.resize_with(new_cols_usize, Cell::blank);
+                }
             }
-        } else if self.max_scrollback == 0 && self.lines.len() > rows_usize {
-            self.lines.truncate(rows_usize);
+
+            // Rows grow: with windowsPty set just push blank lines (Buffer.ts:194-197).
+            // Rows shrink: pop blank lines below cursor, else advance ybase (Buffer.ts:217-229).
+            let current_width = old_cols.max(new_cols);
+            if old_rows < new_rows {
+                let target = new_rows_usize + ybase;
+                while self.lines.len() < target {
+                    self.lines.push_back(Line::blank(current_width, Color::Default));
+                }
+            } else if old_rows > new_rows {
+                for _ in new_rows..old_rows {
+                    if self.lines.len() > new_rows_usize + ybase {
+                        if self.lines.len() > ybase + usize::from(self.cursor_y) + 1 {
+                            self.lines.pop_back();
+                        } else {
+                            ybase += 1;
+                        }
+                    }
+                }
+            }
+
+            // Trim to max length and adjust ybase / saved cursor (Buffer.ts:233-243).
+            if self.lines.len() > new_max_len {
+                let amount = self.lines.len() - new_max_len;
+                self.lines.drain(..amount);
+                ybase = ybase.saturating_sub(amount);
+                if let Some(saved) = &mut self.saved {
+                    saved.y = saved.y.saturating_sub(amount as u16);
+                }
+                if !is_alt {
+                    trimmed += amount;
+                }
+            }
+
+            // Clamp cursor and saved cursor (Buffer.ts:246-251).
+            self.cursor_x = self.cursor_x.min(new_cols.saturating_sub(1));
+            self.cursor_y = self.cursor_y.min(new_rows.saturating_sub(1));
+            if let Some(saved) = &mut self.saved {
+                saved.x = saved.x.min(new_cols.saturating_sub(1));
+            }
         }
-        let max_total = self.max_scrollback + rows_usize;
-        while self.lines.len() > max_total {
-            self.lines.pop_front();
+
+        // Reflow primary buffer (alternate buffer has no scrollback and never reflows).
+        if !is_alt && old_cols != new_cols {
+            if new_cols > old_cols {
+                self.reflow_larger(old_cols_usize, new_cols_usize, new_rows_usize, &mut ybase);
+            } else {
+                trimmed += self.reflow_smaller(
+                    old_cols_usize,
+                    new_cols_usize,
+                    new_rows_usize,
+                    new_max_len,
+                    &mut ybase,
+                );
+            }
         }
-        self.cursor_x = self.cursor_x.min(new_cols.saturating_sub(1));
-        self.cursor_y = self.cursor_y.min(new_rows.saturating_sub(1));
+
+        // Cut line ends if cols shrank (Buffer.ts:261-267).
+        if old_cols > new_cols {
+            for line in &mut self.lines {
+                line.cells.truncate(new_cols_usize);
+                if let Some(last) = line.cells.last_mut()
+                    && last.width == 2
+                {
+                    *last = Cell::blank();
+                }
+            }
+        }
+
+        // Ensure cursor stays within buffer bounds (Buffer.ts:275-278).
+        if !self.lines.is_empty() {
+            let actual_ybase = self.scrollback_len(new_rows);
+            let max_y = self.lines.len().saturating_sub(actual_ybase).saturating_sub(1);
+            self.cursor_y = self.cursor_y.min(max_y as u16);
+        }
+
+        trimmed
+    }
+
+    /// xterm.js `Buffer.ts:_reflowLarger` + `BufferReflow.ts:25-109`.
+    fn reflow_larger(&mut self, old_cols: usize, new_cols: usize, new_rows: usize, ybase: &mut usize) {
+        let mut to_remove: Vec<(usize, usize)> = Vec::new();
+        let mut y = 0usize;
+        while y + 1 < self.lines.len() {
+            if !self.lines[y + 1].wrapped {
+                y += 1;
+                continue;
+            }
+            let mut end = y + 1;
+            while end < self.lines.len() && self.lines[end].wrapped {
+                end += 1;
+            }
+            let run_len = end - y;
+
+            let mut dest_line = 0usize;
+            let mut dest_col = wrapped_line_trimmed_len(&self.lines, y, run_len, 0, old_cols);
+            let mut src_line = 1usize;
+            let mut src_col = 0usize;
+            while src_line < run_len {
+                let src_trimmed = wrapped_line_trimmed_len(&self.lines, y, run_len, src_line, old_cols);
+                if src_trimmed == 0 {
+                    src_line += 1;
+                    src_col = 0;
+                    continue;
+                }
+                let cells_to_copy = (src_trimmed - src_col).min(new_cols - dest_col);
+                for k in 0..cells_to_copy {
+                    let cell = self.lines[y + src_line].cells[src_col + k].clone();
+                    self.lines[y + dest_line].cells[dest_col + k] = cell;
+                }
+                dest_col += cells_to_copy;
+                if dest_col == new_cols {
+                    dest_line += 1;
+                    dest_col = 0;
+                }
+                src_col += cells_to_copy;
+                if src_col == src_trimmed {
+                    src_line += 1;
+                    src_col = 0;
+                }
+                if dest_col == 0
+                    && dest_line != 0
+                    && dest_line < run_len
+                    && self.lines[y + dest_line - 1].cells[new_cols - 1].width == 2
+                {
+                    let wide = self.lines[y + dest_line - 1].cells[new_cols - 1].clone();
+                    self.lines[y + dest_line].cells[0] = wide;
+                    self.lines[y + dest_line - 1].cells[new_cols - 1] = Cell::blank();
+                    dest_col = 1;
+                }
+            }
+
+            if dest_line < run_len {
+                for cell in &mut self.lines[y + dest_line].cells[dest_col..new_cols] {
+                    *cell = Cell::blank();
+                }
+            }
+
+            let mut count_to_remove = 0usize;
+            for i in (1..run_len).rev() {
+                if i > dest_line || self.lines[y + i].trimmed_len() == 0 {
+                    count_to_remove += 1;
+                } else {
+                    break;
+                }
+            }
+            if count_to_remove > 0 {
+                to_remove.push((y + run_len - count_to_remove, count_to_remove));
+            }
+            y = end;
+        }
+
+        if to_remove.is_empty() {
+            return;
+        }
+
+        let mut count_removed = 0usize;
+        for (start, count) in to_remove.into_iter().rev() {
+            self.lines.drain(start..start + count);
+            count_removed += count;
+        }
+
+        // Adjust viewport (Buffer.ts:341-362).
+        for _ in 0..count_removed {
+            if *ybase == 0 {
+                self.cursor_y = self.cursor_y.saturating_sub(1);
+                if self.lines.len() < new_rows {
+                    self.lines.push_back(Line::blank(new_cols as u16, Color::Default));
+                }
+            } else {
+                *ybase -= 1;
+            }
+        }
+        if let Some(saved) = &mut self.saved {
+            saved.y = saved.y.saturating_sub(count_removed as u16);
+        }
+    }
+
+    /// xterm.js `Buffer.ts:_reflowSmaller` (lines 364-520). Returns lines trimmed from the top.
+    fn reflow_smaller(
+        &mut self,
+        old_cols: usize,
+        new_cols: usize,
+        new_rows: usize,
+        new_max_len: usize,
+        ybase: &mut usize,
+    ) -> usize {
+        let mut to_insert: Vec<(usize, Vec<Line>)> = Vec::new();
+        let mut count_to_insert = 0usize;
+        let mut y = self.lines.len();
+        while y > 0 {
+            y -= 1;
+            if !self.lines[y].wrapped && self.lines[y].trimmed_len() <= new_cols {
+                continue;
+            }
+            let end = y;
+            while self.lines[y].wrapped && y > 0 {
+                y -= 1;
+            }
+            let start = y;
+            let run_len = end - start + 1;
+
+            let dest_lengths = reflow_smaller_new_line_lengths(&self.lines, start, run_len, old_cols, new_cols);
+            if dest_lengths.is_empty() {
+                continue;
+            }
+            let lines_to_add = dest_lengths.len().saturating_sub(run_len);
+            let trimmed_lines = if *ybase == 0 && usize::from(self.cursor_y) != self.lines.len() - 1 {
+                (usize::from(self.cursor_y) + lines_to_add).saturating_sub(new_max_len)
+            } else {
+                (self.lines.len() + lines_to_add).saturating_sub(new_max_len)
+            };
+
+            // Flatten trimmed cells of this wrapped run and redistribute per dest_lengths.
+            let mut flat = Vec::new();
+            for i in 0..run_len {
+                let len = wrapped_line_trimmed_len(&self.lines, start, run_len, i, old_cols);
+                flat.extend_from_slice(&self.lines[start + i].cells[..len]);
+            }
+
+            let mut new_lines = Vec::with_capacity(lines_to_add);
+            for _ in 0..lines_to_add {
+                let mut line = Line::blank(old_cols as u16, Color::Default);
+                line.wrapped = true;
+                new_lines.push(line);
+            }
+
+            let mut offset = 0usize;
+            for (dest_idx, &len) in dest_lengths.iter().enumerate() {
+                let dest = if dest_idx < run_len {
+                    &mut self.lines[start + dest_idx]
+                } else {
+                    &mut new_lines[dest_idx - run_len]
+                };
+                dest.cells.fill(Cell::blank());
+                let slice_end = (offset + len).min(flat.len());
+                for (col, cell) in flat[offset..slice_end].iter().enumerate() {
+                    dest.cells[col] = cell.clone();
+                }
+                offset = slice_end;
+            }
+
+            if !new_lines.is_empty() {
+                to_insert.push((end + 1, new_lines));
+                count_to_insert += lines_to_add;
+            }
+
+            // Adjust viewport (Buffer.ts:461-481).
+            let viewport_adjustments = lines_to_add.saturating_sub(trimmed_lines);
+            for _ in 0..viewport_adjustments {
+                if *ybase == 0 {
+                    if usize::from(self.cursor_y) < new_rows - 1 {
+                        self.cursor_y += 1;
+                        self.lines.pop_back();
+                    } else {
+                        *ybase += 1;
+                    }
+                } else if *ybase < (self.lines.len() + count_to_insert).min(new_max_len).saturating_sub(new_rows) {
+                    *ybase += 1;
+                }
+            }
+            if let Some(saved) = &mut self.saved {
+                saved.y = saved
+                    .y
+                    .saturating_add(lines_to_add as u16)
+                    .min((*ybase + new_rows - 1) as u16);
+            }
+        }
+
+        if to_insert.is_empty() {
+            return 0;
+        }
+
+        // `to_insert` is ordered from highest index to lowest, so inserting in order preserves earlier indices.
+        for (idx, lines) in to_insert {
+            let insert_at = idx.min(self.lines.len());
+            for (offset, line) in lines.into_iter().enumerate() {
+                self.lines.insert(insert_at + offset, line);
+            }
+        }
+
+        if self.lines.len() > new_max_len {
+            let excess = self.lines.len() - new_max_len;
+            self.lines.drain(..excess);
+            excess
+        } else {
+            0
+        }
     }
 }
 
@@ -163,15 +565,21 @@ struct ScreenState {
     bg: Color,
     flags: Flags,
     cursor_visible: bool,
+    cursor_style: Option<CursorShape>,
+    cursor_blink: Option<bool>,
     autowrap: bool,
     insert_mode: bool,
     app_cursor: bool,
     bracketed_paste: bool,
+    mouse_protocol: MouseProtocol,
+    mouse_encoding: MouseEncoding,
     scroll_top: u16,
     scroll_bottom: u16,
     tab_stops: Vec<bool>,
     title: String,
     responses: Vec<u8>,
+    /// Primary-buffer lines trimmed from the top since the last `take_trimmed_lines` call.
+    trimmed_lines: usize,
 }
 
 impl ScreenState {
@@ -189,15 +597,20 @@ impl ScreenState {
             bg: Color::Default,
             flags: Flags::default(),
             cursor_visible: true,
+            cursor_style: None,
+            cursor_blink: None,
             autowrap: true,
             insert_mode: false,
             app_cursor: false,
             bracketed_paste: false,
+            mouse_protocol: MouseProtocol::None,
+            mouse_encoding: MouseEncoding::Default,
             scroll_top: 0,
             scroll_bottom: rows - 1,
             tab_stops: default_tab_stops(cols),
             title: String::new(),
             responses: Vec::new(),
+            trimmed_lines: 0,
         }
     }
 
@@ -232,9 +645,13 @@ impl ScreenState {
         let top = self.scroll_top;
         let bottom = self.scroll_bottom;
         let bg = self.bg;
+        let alt = self.alt_active;
         let buf = self.buf_mut();
         if buf.cursor_y == bottom {
-            buf.scroll_up(cols, rows, (top, bottom), 1, bg, true);
+            let trimmed = buf.scroll_up(cols, rows, (top, bottom), 1, bg, true);
+            if !alt {
+                self.trimmed_lines += trimmed;
+            }
         } else if buf.cursor_y + 1 < rows {
             buf.cursor_y += 1;
         }
@@ -479,11 +896,38 @@ impl ScreenState {
         }
     }
 
+    fn soft_reset(&mut self) {
+        // xterm.js `InputHandler.ts:softReset` (DECSTR, CSI ! p).
+        self.cursor_visible = true;
+        self.cursor_style = None;
+        self.cursor_blink = None;
+        self.scroll_top = 0;
+        self.scroll_bottom = self.rows - 1;
+        self.fg = Color::Default;
+        self.bg = Color::Default;
+        self.flags = Flags::default();
+        self.app_cursor = false;
+        self.bracketed_paste = false;
+        self.insert_mode = false;
+        self.autowrap = true;
+        self.mouse_protocol = MouseProtocol::None;
+        self.mouse_encoding = MouseEncoding::Default;
+        self.buf_mut().saved = None;
+    }
+
     fn set_private_mode(&mut self, mode: u16, enabled: bool) {
+        // xterm.js `InputHandler.ts:1976-2009` (DECSET) and `:2235-2255` (DECRST).
         match mode {
             1 => self.app_cursor = enabled,
             7 => self.autowrap = enabled,
+            9 => self.mouse_protocol = if enabled { MouseProtocol::X10 } else { MouseProtocol::None },
             25 => self.cursor_visible = enabled,
+            1000 => self.mouse_protocol = if enabled { MouseProtocol::Vt200 } else { MouseProtocol::None },
+            1002 => self.mouse_protocol = if enabled { MouseProtocol::Drag } else { MouseProtocol::None },
+            1003 => self.mouse_protocol = if enabled { MouseProtocol::Any } else { MouseProtocol::None },
+            1005 | 1015 => {} // unsupported in xterm.js (#2507)
+            1006 => self.mouse_encoding = if enabled { MouseEncoding::Sgr } else { MouseEncoding::Default },
+            1016 => self.mouse_encoding = if enabled { MouseEncoding::SgrPixels } else { MouseEncoding::Default },
             1049 => {
                 if enabled {
                     self.enter_alt_screen();
@@ -641,6 +1085,34 @@ impl Perform for ScreenState {
             }
             return;
         }
+        if intermediates == b"!" && action == 'p' {
+            self.soft_reset();
+            return;
+        }
+        if intermediates == b" " && action == 'q' {
+            // DECSCUSR: xterm.js `InputHandler.ts:2857-2881`.
+            let p = param_raw(params, 0, 1);
+            match p {
+                0 => {
+                    self.cursor_style = None;
+                    self.cursor_blink = None;
+                }
+                1 | 2 => {
+                    self.cursor_style = Some(CursorShape::Block);
+                    self.cursor_blink = Some(p == 1);
+                }
+                3 | 4 => {
+                    self.cursor_style = Some(CursorShape::Underline);
+                    self.cursor_blink = Some(p == 3);
+                }
+                5 | 6 => {
+                    self.cursor_style = Some(CursorShape::Bar);
+                    self.cursor_blink = Some(p == 5);
+                }
+                _ => {}
+            }
+            return;
+        }
         if !intermediates.is_empty() {
             return;
         }
@@ -760,6 +1232,9 @@ impl Perform for ScreenState {
                     3 => {
                         let sb = buf.scrollback_len(rows);
                         buf.lines.drain(..sb);
+                        if !self.alt_active {
+                            self.trimmed_lines += sb;
+                        }
                     }
                     _ => {}
                 }
@@ -957,6 +1432,11 @@ impl Screen {
         std::mem::take(&mut self.state.responses)
     }
 
+    /// Returns and resets how many primary-buffer lines were trimmed from the top.
+    pub fn take_trimmed_lines(&mut self) -> usize {
+        std::mem::take(&mut self.state.trimmed_lines)
+    }
+
     /// VS Code's "Clear": the cursor's line becomes the first line; everything else, scrollback included, goes.
     // shortcut: ConPTY isn't told, so a full repaint from it can bring old rows back; call ClearPseudoConsole if users see that.
     pub fn clear(&mut self) {
@@ -971,14 +1451,16 @@ impl Screen {
         buf.cursor_y = 0;
     }
 
-    // shortcut: no reflow on resize; ConPTY repaints the screen after a resize, so only old scrollback keeps its old wrapping. Upgrade if users see it.
     pub fn resize(&mut self, cols: u16, rows: u16) {
+        let old_cols = self.state.cols;
+        let old_rows = self.state.rows;
         let cols = cols.max(1);
         let rows = rows.max(1);
         self.state.cols = cols;
         self.state.rows = rows;
-        self.state.primary.resize(cols, rows);
-        self.state.alternate.resize(cols, rows);
+        let trimmed = self.state.primary.resize(old_cols, old_rows, cols, rows, false);
+        self.state.trimmed_lines += trimmed;
+        let _ = self.state.alternate.resize(old_cols, old_rows, cols, rows, true);
         self.state.scroll_top = 0;
         self.state.scroll_bottom = rows - 1;
         self.state.tab_stops = default_tab_stops(cols);
@@ -1013,6 +1495,14 @@ impl Screen {
         self.state.cursor_visible
     }
 
+    pub fn cursor_style(&self) -> Option<CursorShape> {
+        self.state.cursor_style
+    }
+
+    pub fn cursor_blink(&self) -> Option<bool> {
+        self.state.cursor_blink
+    }
+
     pub fn title(&self) -> &str {
         &self.state.title
     }
@@ -1022,6 +1512,8 @@ impl Screen {
             app_cursor: self.state.app_cursor,
             bracketed_paste: self.state.bracketed_paste,
             alt_screen: self.state.alt_active,
+            mouse_protocol: self.state.mouse_protocol,
+            mouse_encoding: self.state.mouse_encoding,
         }
     }
 
@@ -1103,5 +1595,196 @@ mod tests {
         let mut screen = Screen::new(10, 3, 10);
         screen.advance(b"abcdefghijkl");
         assert_eq!(screen.text_range((0, 0), (1, 2)), "abcdefghijkl");
+    }
+
+    fn line_str(screen: &Screen, idx: usize) -> String {
+        screen
+            .line(idx)
+            .iter()
+            .filter(|c| c.width > 0)
+            .map(|c| c.ch)
+            .collect::<String>()
+            .trim_end_matches(' ')
+            .to_string()
+    }
+
+    #[test]
+    fn reflow_widen_and_narrow() {
+        let mut screen = Screen::new(80, 10, 100);
+        screen.advance(&[b'a'; 100]);
+        assert_eq!(line_str(&screen, 0).len(), 80);
+        assert_eq!(line_str(&screen, 1).len(), 20);
+        assert!(screen.is_wrapped(1));
+        assert_eq!(screen.cursor(), (20, 1));
+
+        // Widen to 120: unwraps into a single line, cursor moves up to row 0.
+        screen.resize(120, 10);
+        assert_eq!(line_str(&screen, 0).len(), 100);
+        assert_eq!(line_str(&screen, 1), "");
+        assert!(!screen.is_wrapped(1));
+        assert_eq!(screen.cursor().1, 0);
+
+        // Narrow to 40: wraps into 3 lines (40, 40, 20), cursor moves down to row 2.
+        screen.resize(40, 10);
+        assert_eq!(line_str(&screen, 0).len(), 40);
+        assert_eq!(line_str(&screen, 1).len(), 40);
+        assert_eq!(line_str(&screen, 2).len(), 20);
+        assert!(!screen.is_wrapped(0));
+        assert!(screen.is_wrapped(1));
+        assert!(screen.is_wrapped(2));
+        assert_eq!(screen.cursor().1, 2);
+    }
+
+    #[test]
+    fn reflow_wide_char_does_not_split() {
+        let mut screen = Screen::new(6, 5, 20);
+        // "aaa界b" = 3 + 2 + 1 = 6 cells on one line
+        screen.advance("aaa界b".as_bytes());
+        assert_eq!(line_str(&screen, 0), "aaa界b");
+
+        // Narrow to 4 cols: "aaa" (3 cells, wide char '界' would split at col 3 -> moves to next line)
+        screen.resize(4, 5);
+        assert_eq!(line_str(&screen, 0), "aaa");
+        assert_eq!(line_str(&screen, 1), "界b");
+        assert!(screen.is_wrapped(1));
+
+        // Widen back to 6 cols: rejoins cleanly into "aaa界b"
+        screen.resize(6, 5);
+        assert_eq!(line_str(&screen, 0), "aaa界b");
+        assert!(!screen.is_wrapped(1));
+    }
+
+    #[test]
+    fn reflow_alt_screen_does_not_reflow() {
+        let mut screen = Screen::new(10, 5, 20);
+        screen.advance(b"\x1b[?1049h");
+        screen.advance(b"abcdefghijkl");
+        assert_eq!(line_str(&screen, 0), "abcdefghij");
+        assert_eq!(line_str(&screen, 1), "kl");
+
+        // Widen: alt buffer must NOT unwrap.
+        screen.resize(20, 5);
+        assert_eq!(line_str(&screen, 0), "abcdefghij");
+        assert_eq!(line_str(&screen, 1), "kl");
+    }
+
+    #[test]
+    fn resize_rows_shrink_pops_blanks_then_scrolls() {
+        let mut screen = Screen::new(10, 5, 20);
+        screen.advance(b"L0\r\nL1\r\nL2");
+        assert_eq!(screen.cursor(), (2, 2));
+        assert_eq!(screen.scrollback_len(), 0);
+
+        // Shrink 5 -> 3: 2 blank lines below cursor are popped, scrollback stays 0.
+        screen.resize(10, 3);
+        assert_eq!(screen.scrollback_len(), 0);
+        assert_eq!(screen.cursor().1, 2);
+        assert_eq!(line_str(&screen, 0), "L0");
+
+        // Shrink 3 -> 2: cursor is on bottom row (2), so L0 moves to scrollback.
+        screen.resize(10, 2);
+        assert_eq!(screen.scrollback_len(), 1);
+        assert_eq!(screen.cursor().1, 1);
+        assert_eq!(line_str(&screen, 0), "L0");
+        assert_eq!(line_str(&screen, 1), "L1");
+        assert_eq!(line_str(&screen, 2), "L2");
+    }
+
+    #[test]
+    fn mouse_modes_parse_and_reset() {
+        let mut screen = Screen::new(80, 24, 10);
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::None);
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::Default);
+
+        screen.advance(b"\x1b[?9h");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::X10);
+        screen.advance(b"\x1b[?1000h");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::Vt200);
+        screen.advance(b"\x1b[?1002h");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::Drag);
+        screen.advance(b"\x1b[?1003h");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::Any);
+
+        // 1005 / 1015 ignored; 1006 SGR, 1016 SGR-pixels.
+        screen.advance(b"\x1b[?1005h\x1b[?1015h");
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::Default);
+        screen.advance(b"\x1b[?1006h");
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::Sgr);
+        screen.advance(b"\x1b[?1016h");
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::SgrPixels);
+
+        // DECSTR resets mouse protocol and encoding.
+        screen.advance(b"\x1b[!p");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::None);
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::Default);
+
+        // RIS resets mouse protocol and encoding.
+        screen.advance(b"\x1b[?1000;1006h");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::Vt200);
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::Sgr);
+        screen.advance(b"\x1bc");
+        assert_eq!(screen.modes().mouse_protocol, MouseProtocol::None);
+        assert_eq!(screen.modes().mouse_encoding, MouseEncoding::Default);
+    }
+
+    #[test]
+    fn decscusr_sets_cursor_style_and_blink() {
+        let mut screen = Screen::new(80, 24, 10);
+        assert_eq!(screen.cursor_style(), None);
+        assert_eq!(screen.cursor_blink(), None);
+
+        screen.advance(b"\x1b[1 q");
+        assert_eq!(screen.cursor_style(), Some(CursorShape::Block));
+        assert_eq!(screen.cursor_blink(), Some(true));
+
+        screen.advance(b"\x1b[2 q");
+        assert_eq!(screen.cursor_style(), Some(CursorShape::Block));
+        assert_eq!(screen.cursor_blink(), Some(false));
+
+        screen.advance(b"\x1b[3 q");
+        assert_eq!(screen.cursor_style(), Some(CursorShape::Underline));
+        assert_eq!(screen.cursor_blink(), Some(true));
+
+        screen.advance(b"\x1b[4 q");
+        assert_eq!(screen.cursor_style(), Some(CursorShape::Underline));
+        assert_eq!(screen.cursor_blink(), Some(false));
+
+        screen.advance(b"\x1b[5 q");
+        assert_eq!(screen.cursor_style(), Some(CursorShape::Bar));
+        assert_eq!(screen.cursor_blink(), Some(true));
+
+        screen.advance(b"\x1b[6 q");
+        assert_eq!(screen.cursor_style(), Some(CursorShape::Bar));
+        assert_eq!(screen.cursor_blink(), Some(false));
+
+        // 0 and empty param reset to option.
+        screen.advance(b"\x1b[0 q");
+        assert_eq!(screen.cursor_style(), None);
+        assert_eq!(screen.cursor_blink(), None);
+
+        screen.advance(b"\x1b[3 q\x1b[ q");
+        assert_eq!(screen.cursor_style(), None);
+        assert_eq!(screen.cursor_blink(), None);
+
+        // DECSTR resets DECSCUSR.
+        screen.advance(b"\x1b[5 q\x1b[!p");
+        assert_eq!(screen.cursor_style(), None);
+        assert_eq!(screen.cursor_blink(), None);
+    }
+
+    #[test]
+    fn trimmed_lines_reported_on_scroll_and_resize() {
+        let mut screen = Screen::new(10, 3, 2);
+        // 3 rows + 2 scrollback = max 5 lines. Writing 7 lines trims 2.
+        for i in 0..7 {
+            screen.advance(format!("L{i}\r\n").as_bytes());
+        }
+        assert_eq!(screen.take_trimmed_lines(), 3);
+        assert_eq!(screen.take_trimmed_lines(), 0);
+
+        // Narrowing reflow that overflows max_total also reports trimmed lines.
+        screen.advance(b"abcdefghij");
+        screen.resize(5, 3);
+        assert!(screen.take_trimmed_lines() > 0);
     }
 }

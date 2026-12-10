@@ -1,20 +1,24 @@
 //! Terminal grid painting, colour resolution, selection highlight, cursor and IME preedit.
 use super::view::TerminalView;
-use crate::colors::{ThemeGlobal, color_or, hsla};
+use crate::colors::{ThemeGlobal, color_or, hsla, mix_srgb, rgba_or};
 use crate::editor_view::EditorFont;
 use crate::scale::ui_scale;
 use crate::settings::CursorStyle;
-use edoctsur_terminal::{Color, Flags};
+use edoctsur_terminal::{Color, CursorShape, Flags};
 use edoctsur_theme::{Rgba, Theme};
 use gpui::{
     App, Bounds, Context, ElementInputHandler, FontWeight, Hsla, TextAlign, TextRun,
     UnderlineStyle, Window, fill, point, px, quad, size,
 };
+use std::time::Instant;
 
 /// Code-OSS `terminal.css`: "All terminals have at least 20px left padding".
 pub(super) const LEFT_PADDING: f32 = 20.0;
 /// Code-OSS `TerminalScrollbarWidth.ModernUI`, kept free on the right of the grid.
 const SCROLLBAR_WIDTH: f32 = 10.0;
+/// Code-OSS `terminalConfiguration.ts:239-243` default for `terminal.integrated.minimumContrastRatio`.
+// shortcut: setting not in schema (adding it requires golden regeneration); upgrade when schema is regenerated.
+pub(super) const MINIMUM_CONTRAST_RATIO: f64 = 4.5;
 
 const ANSI_KEYS: [&str; 16] = [
     "terminal.ansiBlack",
@@ -72,7 +76,6 @@ impl TerminalPalette {
     }
 
     fn cell_colors(self, fg: Color, bg: Color, flags: Flags) -> (Rgba, Rgba) {
-        // shortcut: terminal.integrated.minimumContrastRatio (4.5 in VS Code) is not applied, so some dim colours look darker than in VS Code. Upgrade if the side-by-side check shows it in normal use.
         let bold = flags.contains(Flags::BOLD);
         let fg_rgba = self.resolve(fg, true, bold);
         let bg_rgba = self.resolve(bg, false, false);
@@ -82,6 +85,84 @@ impl TerminalPalette {
             (fg_rgba, bg_rgba)
         }
     }
+}
+
+/// WCAG relative luminance (xterm.js `common/Color.ts:251-259`).
+pub(super) fn relative_luminance(c: Rgba) -> f64 {
+    let lin = |v: u8| {
+        let s = f64::from(v) / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// WCAG contrast ratio `(Lhi + 0.05) / (Llo + 0.05)` (xterm.js `common/Color.ts`).
+pub(super) fn contrast_ratio(l1: f64, l2: f64) -> f64 {
+    (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+}
+
+fn reduce_luminance(bg: Rgba, fg: Rgba, ratio: f64) -> Rgba {
+    let bg_l = relative_luminance(bg);
+    let (mut r, mut g, mut b) = (fg.r, fg.g, fg.b);
+    let mut cr = contrast_ratio(relative_luminance(Rgba { r, g, b, a: 255 }), bg_l);
+    while cr < ratio && (r > 0 || g > 0 || b > 0) {
+        r = r.saturating_sub((f64::from(r) * 0.1).ceil() as u8);
+        g = g.saturating_sub((f64::from(g) * 0.1).ceil() as u8);
+        b = b.saturating_sub((f64::from(b) * 0.1).ceil() as u8);
+        cr = contrast_ratio(relative_luminance(Rgba { r, g, b, a: 255 }), bg_l);
+    }
+    Rgba { r, g, b, a: fg.a }
+}
+
+fn increase_luminance(bg: Rgba, fg: Rgba, ratio: f64) -> Rgba {
+    let bg_l = relative_luminance(bg);
+    let (mut r, mut g, mut b) = (fg.r, fg.g, fg.b);
+    let mut cr = contrast_ratio(relative_luminance(Rgba { r, g, b, a: 255 }), bg_l);
+    while cr < ratio && (r < 255 || g < 255 || b < 255) {
+        r = r.saturating_add((f64::from(255 - r) * 0.1).ceil() as u8);
+        g = g.saturating_add((f64::from(255 - g) * 0.1).ceil() as u8);
+        b = b.saturating_add((f64::from(255 - b) * 0.1).ceil() as u8);
+        cr = contrast_ratio(relative_luminance(Rgba { r, g, b, a: 255 }), bg_l);
+    }
+    Rgba { r, g, b, a: fg.a }
+}
+
+/// Adjusts `fg` luminance until `ratio` against `bg` is met, or returns `None` if already met.
+/// Matches xterm.js `common/Color.ts:296-360`.
+pub(super) fn ensure_contrast_ratio(bg: Rgba, fg: Rgba, ratio: f64) -> Option<Rgba> {
+    let bg_l = relative_luminance(bg);
+    let fg_l = relative_luminance(fg);
+    if contrast_ratio(bg_l, fg_l) >= ratio {
+        return None;
+    }
+    if fg_l < bg_l {
+        let a = reduce_luminance(bg, fg, ratio);
+        let ar = contrast_ratio(bg_l, relative_luminance(a));
+        if ar < ratio {
+            let b = increase_luminance(bg, fg, ratio);
+            let br = contrast_ratio(bg_l, relative_luminance(b));
+            return Some(if ar > br { a } else { b });
+        }
+        Some(a)
+    } else {
+        let a = increase_luminance(bg, fg, ratio);
+        let ar = contrast_ratio(bg_l, relative_luminance(a));
+        if ar < ratio {
+            let b = reduce_luminance(bg, fg, ratio);
+            let br = contrast_ratio(bg_l, relative_luminance(b));
+            return Some(if ar > br { a } else { b });
+        }
+        Some(a)
+    }
+}
+
+/// Powerline (U+E0A4..=U+E0D6) and box/block (U+2500..=U+259F) glyphs skip contrast adjustment.
+pub(super) fn is_contrast_excluded(ch: char) -> bool {
+    matches!(ch as u32, 0xE0A4..=0xE0D6 | 0x2500..=0x259F)
 }
 
 fn xterm_256(idx: u8) -> Rgba {
@@ -186,6 +267,8 @@ impl TerminalView {
             let rows = ((avail_h / cell_h).floor() as u16).max(1);
             if cols != self.instance.screen.cols() || rows != self.instance.screen.rows() {
                 self.instance.screen.resize(cols, rows);
+                let trimmed = self.instance.screen.take_trimmed_lines();
+                self.apply_scrollback_trim(trimmed);
                 if let Some(pty) = &self.instance.pty {
                     let _ = pty.resize(cols, rows);
                 }
@@ -202,11 +285,20 @@ impl TerminalView {
         let default_bg = hsla(default_bg_rgba);
         window.paint_quad(fill(b, default_bg));
 
+        let now = Instant::now();
         let focused = self.focus.is_focused(window);
-        let sel_bg = if focused {
-            color_or(cx, &["terminal.selectionBackground", "editor.selectionBackground"])
+        self.blink.set_focused(focused, now);
+        let cur_pos = self.instance.screen.cursor();
+        if cur_pos != self.last_cursor {
+            self.last_cursor = cur_pos;
+            self.blink.restart(now);
+        }
+        self.sync_blink_timer(cx);
+
+        let sel_bg_rgba = if focused {
+            rgba_or(cx, &["terminal.selectionBackground", "editor.selectionBackground"])
         } else {
-            color_or(
+            rgba_or(
                 cx,
                 &[
                     "terminal.inactiveSelectionBackground",
@@ -214,7 +306,9 @@ impl TerminalView {
                     "editor.selectionBackground",
                 ],
             )
-        };
+        }
+        .unwrap_or(Rgba { r: 38, g: 79, b: 120, a: 255 });
+        let sel_bg = hsla(sel_bg_rgba);
 
         let scrollback_len = self.instance.screen.scrollback_len();
         if self.instance.screen.modes().alt_screen {
@@ -265,19 +359,21 @@ impl TerminalView {
             }
 
             // Pass 1.5: paint selection highlight on this line.
-            if let Some((start, end)) = self.selection
-                && line_idx >= start.0
-                && line_idx <= end.0
-            {
-                let c0 = if line_idx == start.0 { start.1 } else { 0 };
-                let c1 = if line_idx == end.0 { end.1 } else { cols };
-                if c1 > c0 {
-                    let rect = Bounds::new(
-                        point(b.origin.x + px(left_pad + c0 as f32 * cell_w), y),
-                        size(px((c1 - c0) as f32 * cell_w), px(cell_h)),
-                    );
-                    window.paint_quad(fill(rect, sel_bg));
+            let sel_cols = self.selection.and_then(|(start, end)| {
+                if line_idx >= start.0 && line_idx <= end.0 {
+                    let c0 = if line_idx == start.0 { start.1 } else { 0 };
+                    let c1 = if line_idx == end.0 { end.1 } else { cols };
+                    (c1 > c0).then_some((usize::from(c0), usize::from(c1)))
+                } else {
+                    None
                 }
+            });
+            if let Some((c0, c1)) = sel_cols {
+                let rect = Bounds::new(
+                    point(b.origin.x + px(left_pad + c0 as f32 * cell_w), y),
+                    size(px((c1 - c0) as f32 * cell_w), px(cell_h)),
+                );
+                window.paint_quad(fill(rect, sel_bg));
             }
 
             // Pass 2: shape the row's text, then put every glyph on its cell's column.
@@ -289,9 +385,25 @@ impl TerminalView {
                 if cell.width == 0 {
                     continue;
                 }
-                let (fg_rgba, _) = palette.cell_colors(cell.fg, cell.bg, cell.flags);
+                let (mut fg_rgba, bg_rgba) = palette.cell_colors(cell.fg, cell.bg, cell.flags);
+                let dim = cell.flags.contains(Flags::DIM);
+                if !is_contrast_excluded(cell.ch) {
+                    let effective_bg = if sel_cols.is_some_and(|(c0, c1)| col_idx >= c0 && col_idx < c1) {
+                        mix_srgb(sel_bg_rgba, bg_rgba, 1.0)
+                    } else {
+                        bg_rgba
+                    };
+                    let key = ((effective_bg.r, effective_bg.g, effective_bg.b), (fg_rgba.r, fg_rgba.g, fg_rgba.b), dim);
+                    let adjusted = *self.contrast_cache.entry(key).or_insert_with(|| {
+                        let ratio = if dim { MINIMUM_CONTRAST_RATIO / 2.0 } else { MINIMUM_CONTRAST_RATIO };
+                        ensure_contrast_ratio(effective_bg, fg_rgba, ratio)
+                    });
+                    if let Some(adj) = adjusted {
+                        fg_rgba = adj;
+                    }
+                }
                 let mut fg = hsla(fg_rgba);
-                if cell.flags.contains(Flags::DIM) {
+                if dim {
                     fg.a *= 0.5;
                 }
                 let start = text.len();
@@ -381,7 +493,10 @@ impl TerminalView {
         }
 
         // Paint cursor when the shell is alive, cursor is visible, and viewport is at the bottom.
-        if self.instance.pty.is_some() && screen.cursor_visible() && self.scroll_offset == 0 {
+        let blink_enabled = self.effective_cursor_blinking();
+        let blink_shown = self.blink.is_visible(now, blink_enabled);
+        let screen = &self.instance.screen;
+        if self.instance.pty.is_some() && screen.cursor_visible() && self.scroll_offset == 0 && (!focused || blink_shown) {
             let (col, row) = screen.cursor();
             let cursor_color = color_or(cx, &["terminalCursor.foreground", "terminal.foreground", "foreground"]);
             let x = b.origin.x + px(left_pad + col as f32 * cell_w);
@@ -397,7 +512,13 @@ impl TerminalView {
                     gpui::BorderStyle::Solid,
                 ));
             } else {
-                match self.settings.cursor_style {
+                let style = match screen.cursor_style() {
+                    Some(CursorShape::Block) => CursorStyle::Block,
+                    Some(CursorShape::Underline) => CursorStyle::Underline,
+                    Some(CursorShape::Bar) => CursorStyle::Line,
+                    None => self.settings.cursor_style,
+                };
+                match style {
                     CursorStyle::Block => {
                         window.paint_quad(fill(cursor_rect, cursor_color));
                         // The character under the block, redrawn so it stays readable.

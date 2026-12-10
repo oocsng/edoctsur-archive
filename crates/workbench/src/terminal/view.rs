@@ -5,7 +5,9 @@ use crate::app::ChordPending;
 use crate::colors::{ThemeGlobal, hsla};
 use crate::settings::{RightClick, TerminalSettings};
 use edoctsur_terminal::{
-    Color, KeyMods, Profile, Pty, PtyEvent, Screen, ShellTitleTracker, encode_key, encode_paste,
+    Color, KeyMods, MouseEncoding, MouseProtocol, MouseReport, MouseReportAction,
+    MouseReportButton, Profile, Pty, PtyEvent, Screen, ShellTitleTracker, encode_key, encode_mouse,
+    encode_paste,
 };
 use gpui::{
     App, AsyncApp, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, EventEmitter,
@@ -13,12 +15,71 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, ScrollEvent,
     Styled, UTF16Selection, WeakEntity, Window, canvas, div, point, prelude::*, px, size,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Threshold for classifying a non-zero exit as a launch failure (`terminalProcessManager.ts:54`).
 const ERROR_LAUNCH_THRESHOLD_MS: u64 = 500;
+
+/// xterm.js `addon-webgl/src/CursorBlinkStateManager.ts:13`.
+pub(super) const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(600);
+/// xterm.js `browser/renderer/shared/Constants.ts:12` (5 minutes).
+pub(super) const CURSOR_BLINK_IDLE_TIMEOUT: Duration = Duration::from_millis(5 * 60 * 1000);
+
+/// Cursor blink phase and idle-pause state (xterm.js `CursorBlinkStateManager.ts`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CursorBlinkState {
+    pub(super) restarted_at: Instant,
+    pub(super) focused: bool,
+}
+
+impl CursorBlinkState {
+    pub(super) fn new(now: Instant) -> Self {
+        Self { restarted_at: now, focused: false }
+    }
+
+    pub(super) fn restart(&mut self, now: Instant) {
+        self.restarted_at = now;
+    }
+
+    pub(super) fn set_focused(&mut self, focused: bool, now: Instant) {
+        if focused && !self.focused {
+            self.restarted_at = now;
+        }
+        self.focused = focused;
+    }
+
+    /// True while cursor should be painted (solid when disabled, unfocused, or after 5 min idle).
+    pub(super) fn is_visible(&self, now: Instant, enabled: bool) -> bool {
+        if !enabled || !self.focused {
+            return true;
+        }
+        let elapsed = now.saturating_duration_since(self.restarted_at);
+        if elapsed >= CURSOR_BLINK_IDLE_TIMEOUT {
+            return true;
+        }
+        let interval = CURSOR_BLINK_INTERVAL.as_millis() as u64;
+        ((elapsed.as_millis() as u64) / interval).is_multiple_of(2)
+    }
+
+    /// Time until the next blink toggle, or `None` if steady/unfocused/idle-stopped.
+    pub(super) fn next_toggle(&self, now: Instant, enabled: bool) -> Option<Duration> {
+        if !enabled || !self.focused {
+            return None;
+        }
+        let elapsed = now.saturating_duration_since(self.restarted_at);
+        if elapsed >= CURSOR_BLINK_IDLE_TIMEOUT {
+            return None;
+        }
+        let interval = CURSOR_BLINK_INTERVAL.as_millis() as u64;
+        let rem = interval - (elapsed.as_millis() as u64 % interval);
+        Some(Duration::from_millis(rem.max(1)))
+    }
+}
+
+pub(super) type ContrastCacheKey = ((u8, u8, u8), (u8, u8, u8), bool);
 
 /// Events emitted by a `TerminalView` to its owning `Workbench`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,11 +305,18 @@ pub struct TerminalView {
     /// Last bytes written to the PTY (`terminalInstance.ts:1788` `xterm.lastInputEvent`).
     last_input: Option<Vec<u8>>,
     _reader: Option<gpui::Task<()>>,
+    _blink_task: Option<gpui::Task<()>>,
+    pub(super) blink: CursorBlinkState,
+    pub(super) last_cursor: (u16, u16),
+    /// Per-(bg, fg, dim) contrast adjustment cache (xterm.js `TextureAtlas.ts:434-466`).
+    pub(super) contrast_cache: HashMap<ContrastCacheKey, Option<edoctsur_theme::Rgba>>,
     title_tracker: ShellTitleTracker,
     _title_check: Option<gpui::Task<()>>,
     /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
     pub(super) selection: Option<((usize, u16), (usize, u16))>,
     drag: Option<DragState>,
+    /// Last mouse report sent, for deduplicating motion in the same cell (MouseService.ts:520-525).
+    last_mouse_report: Option<MouseReport>,
     /// Lines scrolled up from the bottom of the normal screen (0 = live bottom).
     pub(super) scroll_offset: usize,
     /// Wheel movement not yet worth a whole line (precision touchpads send fractions).
@@ -282,6 +350,7 @@ impl TerminalView {
         reader: Option<gpui::Task<()>>,
         initial_exe: &str,
     ) -> Self {
+        let cursor = instance.screen.cursor();
         Self {
             instance,
             focus,
@@ -291,10 +360,15 @@ impl TerminalView {
             _launch_timer: None,
             last_input: None,
             _reader: reader,
+            _blink_task: None,
+            blink: CursorBlinkState::new(Instant::now()),
+            last_cursor: cursor,
+            contrast_cache: HashMap::new(),
             title_tracker: ShellTitleTracker::new(initial_exe),
             _title_check: None,
             selection: None,
             drag: None,
+            last_mouse_report: None,
             scroll_offset: 0,
             scroll_accum: 0.0,
             marked_text: String::new(),
@@ -425,9 +499,62 @@ impl TerminalView {
         }
     }
 
-    fn apply_pty_events(&mut self, chunks: Vec<Vec<u8>>, exited: Option<Option<u32>>, cx: &mut Context<Self>) {
+    /// Effective cursor blink: DECSCUSR overrides `terminal.integrated.cursorBlinking`
+    /// (xterm.js `WebglRenderer.ts:407`).
+    pub(super) fn effective_cursor_blinking(&self) -> bool {
+        self.instance.screen.cursor_blink().unwrap_or(self.settings.cursor_blinking)
+    }
+
+    pub(super) fn sync_blink_timer(&mut self, cx: &mut Context<Self>) {
+        let enabled = self.effective_cursor_blinking();
+        if self.blink.next_toggle(Instant::now(), enabled).is_some() {
+            if self._blink_task.is_none() {
+                self._blink_task = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+                    loop {
+                        let wait = this.read_with(cx, |v, _| {
+                            v.blink.next_toggle(Instant::now(), v.effective_cursor_blinking())
+                        });
+                        let Ok(Some(wait)) = wait else {
+                            let _ = this.update(cx, |v, _| {
+                                v._blink_task = None;
+                            });
+                            break;
+                        };
+                        cx.background_executor().timer(wait).await;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
+                    }
+                }));
+            }
+        } else {
+            self._blink_task = None;
+        }
+    }
+
+    /// Adjusts selection when `trimmed` lines drop off the top of scrollback
+    /// (xterm.js `SelectionModel.ts:handleTrim`, lines 123-144).
+    pub(super) fn apply_scrollback_trim(&mut self, trimmed: usize) {
+        if trimmed == 0 {
+            return;
+        }
+        let Some((start, end)) = self.selection else {
+            return;
+        };
+        if end.0 < trimmed {
+            self.selection = None;
+            self.drag = None;
+        } else if start.0 < trimmed {
+            self.selection = Some(((0, 0), (end.0 - trimmed, end.1)));
+        } else {
+            self.selection = Some(((start.0 - trimmed, start.1), (end.0 - trimmed, end.1)));
+        }
+    }
+
+    pub(super) fn apply_pty_events(&mut self, chunks: Vec<Vec<u8>>, exited: Option<Option<u32>>, cx: &mut Context<Self>) {
         let old_scrollback = self.instance.screen.scrollback_len();
         let was_alt = self.instance.screen.modes().alt_screen;
+        let old_cursor = self.instance.screen.cursor();
         let mut changed = false;
         for bytes in chunks {
             if !bytes.is_empty() {
@@ -435,10 +562,18 @@ impl TerminalView {
                 changed = true;
             }
         }
+        let trimmed = self.instance.screen.take_trimmed_lines();
         // A selection's line numbers mean nothing in the other buffer.
         if self.instance.screen.modes().alt_screen != was_alt {
             self.selection = None;
             self.drag = None;
+        } else {
+            self.apply_scrollback_trim(trimmed);
+        }
+        let new_cursor = self.instance.screen.cursor();
+        if new_cursor != old_cursor {
+            self.last_cursor = new_cursor;
+            self.blink.restart(Instant::now());
         }
         if self.scroll_offset > 0 {
             let new_scrollback = self.instance.screen.scrollback_len();
@@ -741,9 +876,72 @@ impl TerminalView {
         ((start, 0), (end, screen.cols()))
     }
 
+    fn mouse_report_coords(&self, p: Point<Pixels>) -> (u16, u16, u16, u16) {
+        let screen = &self.instance.screen;
+        let cols = screen.cols().max(1);
+        let rows = screen.rows().max(1);
+        let rel_x = (f32::from(p.x - self.bounds.origin.x) - self.left_pad).max(0.0);
+        let rel_y = f32::from(p.y - self.bounds.origin.y).max(0.0);
+        let col = ((rel_x / self.cell_w.max(1.0)).floor() as u16).min(cols - 1) + 1;
+        let row = ((rel_y / self.cell_h.max(1.0)).floor() as u16).min(rows - 1) + 1;
+        (col, row, rel_x.floor() as u16, rel_y.floor() as u16)
+    }
+
+    fn send_mouse_report(
+        &mut self,
+        button: MouseReportButton,
+        action: MouseReportAction,
+        p: Point<Pixels>,
+        m: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let modes = self.instance.screen.modes();
+        if modes.mouse_protocol == MouseProtocol::None {
+            return false;
+        }
+        let (col, row, x, y) = self.mouse_report_coords(p);
+        let report = MouseReport {
+            button,
+            action,
+            col,
+            row,
+            x,
+            y,
+            mods: KeyMods { ctrl: m.control, alt: m.alt, shift: m.shift },
+        };
+        // Debounce motion events in the same cell/pixel (xterm.js MouseService.ts:520-525).
+        if action == MouseReportAction::Move
+            && let Some(prev) = self.last_mouse_report
+        {
+            let same_pos = if modes.mouse_encoding == MouseEncoding::SgrPixels {
+                prev.x == report.x && prev.y == report.y
+            } else {
+                prev.col == report.col && prev.row == report.row
+            };
+            if same_pos && prev.button == report.button && prev.action == report.action && prev.mods == report.mods {
+                return true;
+            }
+        }
+        let Some(bytes) = encode_mouse(modes.mouse_protocol, modes.mouse_encoding, report) else {
+            return false;
+        };
+        self.last_mouse_report = Some(report);
+        self.write_bytes(&bytes, cx);
+        true
+    }
+
     fn on_left_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         cx.emit(TerminalEvent::Focused(self.instance.id));
+        self.blink.restart(Instant::now());
+        // xterm.js SelectionService.ts:437-447: Shift forces local selection while tracking.
+        let tracking = self.instance.screen.modes().mouse_protocol != MouseProtocol::None;
+        if tracking && !ev.modifiers.shift {
+            self.drag = None;
+            self.send_mouse_report(MouseReportButton::Left, MouseReportAction::Down, ev.position, ev.modifiers, cx);
+            cx.stop_propagation();
+            return;
+        }
         let cell = self.cell_at(ev.position);
         match ev.click_count {
             2 => {
@@ -769,9 +967,28 @@ impl TerminalView {
         cx.stop_propagation();
     }
 
+    fn on_middle_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        cx.emit(TerminalEvent::Focused(self.instance.id));
+        self.blink.restart(Instant::now());
+        let tracking = self.instance.screen.modes().mouse_protocol != MouseProtocol::None;
+        if tracking && !ev.modifiers.shift {
+            self.send_mouse_report(MouseReportButton::Middle, MouseReportAction::Down, ev.position, ev.modifiers, cx);
+            cx.stop_propagation();
+        }
+    }
+
     fn on_right_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         cx.emit(TerminalEvent::Focused(self.instance.id));
+        self.blink.restart(Instant::now());
+        // xterm.js SelectionService.ts:457-459: right-click with an existing selection keeps local behavior.
+        let tracking = self.instance.screen.modes().mouse_protocol != MouseProtocol::None;
+        if tracking && !ev.modifiers.shift && !self.has_selection() {
+            self.send_mouse_report(MouseReportButton::Right, MouseReportAction::Down, ev.position, ev.modifiers, cx);
+            cx.stop_propagation();
+            return;
+        }
         match self.settings.right_click {
             RightClick::CopyPaste => {
                 if self.has_selection() {
@@ -797,7 +1014,19 @@ impl TerminalView {
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut drag) = self.drag else { return };
+        let Some(mut drag) = self.drag else {
+            let modes = self.instance.screen.modes();
+            if modes.mouse_protocol != MouseProtocol::None {
+                let button = match ev.pressed_button {
+                    Some(MouseButton::Left) => MouseReportButton::Left,
+                    Some(MouseButton::Middle) => MouseReportButton::Middle,
+                    Some(MouseButton::Right) => MouseReportButton::Right,
+                    _ => MouseReportButton::None,
+                };
+                self.send_mouse_report(button, MouseReportAction::Move, ev.position, ev.modifiers, cx);
+            }
+            return;
+        };
         if ev.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
             return;
@@ -819,17 +1048,58 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn on_left_mouse_up(&mut self, _ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(drag) = self.drag.take()
-            && drag.moved
-            && self.settings.copy_on_selection
-        {
-            self.copy_selection(cx);
+    fn on_left_mouse_up(&mut self, ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(drag) = self.drag.take() {
+            if drag.moved && self.settings.copy_on_selection {
+                self.copy_selection(cx);
+            }
+            return;
+        }
+        if self.instance.screen.modes().mouse_protocol != MouseProtocol::None {
+            self.send_mouse_report(MouseReportButton::Left, MouseReportAction::Up, ev.position, ev.modifiers, cx);
+        }
+    }
+
+    fn on_middle_mouse_up(&mut self, ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.instance.screen.modes().mouse_protocol != MouseProtocol::None {
+            self.send_mouse_report(MouseReportButton::Middle, MouseReportAction::Up, ev.position, ev.modifiers, cx);
+        }
+    }
+
+    fn on_right_mouse_up(&mut self, ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.instance.screen.modes().mouse_protocol != MouseProtocol::None {
+            self.send_mouse_report(MouseReportButton::Right, MouseReportAction::Up, ev.position, ev.modifiers, cx);
         }
     }
 
     fn on_scroll_wheel(&mut self, ev: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        let modes = self.instance.screen.modes();
+        let tracks_wheel = matches!(
+            modes.mouse_protocol,
+            MouseProtocol::Vt200 | MouseProtocol::Drag | MouseProtocol::Any
+        );
+        if tracks_wheel {
+            // xterm.js MouseService.ts:138-156, 203-207, 459: Shift+wheel sends nothing;
+            // otherwise one wheel report per event and no local scroll.
+            if ev.modifiers.shift {
+                return;
+            }
+            let dy = match ev.delta {
+                ScrollDelta::Lines(d) => d.y,
+                ScrollDelta::Pixels(d) => f32::from(d.y),
+            };
+            if dy == 0.0 {
+                return;
+            }
+            let button = if dy > 0.0 {
+                MouseReportButton::WheelUp
+            } else {
+                MouseReportButton::WheelDown
+            };
+            self.send_mouse_report(button, MouseReportAction::Down, ev.position, ev.modifiers, cx);
+            return;
+        }
         self.scroll_accum += match ev.delta {
             ScrollDelta::Lines(d) => d.y,
             ScrollDelta::Pixels(d) => f32::from(d.y) / self.cell_h.max(1.0),
@@ -839,7 +1109,6 @@ impl TerminalView {
         if lines == 0 {
             return;
         }
-        let modes = self.instance.screen.modes();
         if modes.alt_screen {
             // xterm.js (MouseService._handlePassiveWheel) sends a single arrow per wheel event.
             let key = if lines > 0 { "up" } else { "down" };
@@ -994,10 +1263,13 @@ impl Render for TerminalView {
             .bg(bg)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_left_mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_left_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_left_mouse_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_middle_mouse_up))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::on_right_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll_wheel))
             .child(
                 canvas(
