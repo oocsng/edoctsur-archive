@@ -122,7 +122,17 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
             items
         }
         TokenType::Argument => {
-            if let Some(spec) = specs::complete_spec(&parsed, req.cwd) {
+            // Gate command specs on available commands (shell builtins + PATH executables,
+            // stripping Windows executable extensions).
+            // Matches `extensions/terminal-suggest/src/fig/figInterface.ts:51-101`
+            // and `extensions/terminal-suggest/src/terminalSuggestMain.ts:488-495,556-559`.
+            let cmd = specs::strip_exe_ext(parsed.command).to_ascii_lowercase();
+            let command_available = builtins::is_builtin(&cmd)
+                || req
+                    .path_env
+                    .is_some_and(|p| path_exec::has_path_command(p, &cmd, None));
+
+            if command_available && let Some(spec) = specs::complete_spec(&parsed, req.cwd) {
                 let mut items = spec.items;
                 if spec.show_files || spec.show_directories {
                     items.extend(fs::resolve_resources(

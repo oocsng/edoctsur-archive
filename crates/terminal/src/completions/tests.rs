@@ -42,6 +42,30 @@ fn req<'a>(value: &'a str, cwd: Option<&'a Path>) -> CompletionRequest<'a> {
     }
 }
 
+fn req_with_path<'a>(
+    value: &'a str,
+    cwd: Option<&'a Path>,
+    path_env: &'a str,
+) -> CompletionRequest<'a> {
+    CompletionRequest {
+        value,
+        cursor: value.chars().count(),
+        cwd,
+        path_env: Some(path_env),
+        home: None,
+        explicit: true,
+    }
+}
+
+fn fake_path_dir(prefix: &str, executables: &[&str]) -> (TempDir, String) {
+    let dir = TempDir::new(prefix);
+    for exe in executables {
+        fs::write(dir.path().join(exe), b"").unwrap();
+    }
+    let path_str = dir.path().to_string_lossy().into_owned();
+    (dir, path_str)
+}
+
 #[test]
 fn command_position_after_reset_operators() {
     let dir = TempDir::new("reset_ops");
@@ -334,6 +358,7 @@ fn cd_spec_suggests_folders_only() {
 
 #[test]
 fn git_subcommands_flags_and_branches_from_temp_repo() {
+    let (_bin, path_str) = fake_path_dir("git_bin", &["git.exe"]);
     let dir = TempDir::new("git_repo");
     let git_dir = dir.path().join(".git");
     fs::create_dir_all(git_dir.join("refs").join("heads").join("feat")).unwrap();
@@ -358,7 +383,7 @@ fn git_subcommands_flags_and_branches_from_temp_repo() {
     fs::create_dir_all(&sub).unwrap();
 
     // 1. Subcommands (`git ch`)
-    let subs = complete(&req("git ch", Some(dir.path())));
+    let subs = complete(&req_with_path("git ch", Some(dir.path()), &path_str));
     let checkout = subs
         .iter()
         .find(|c| c.label == "checkout")
@@ -370,7 +395,7 @@ fn git_subcommands_flags_and_branches_from_temp_repo() {
     assert!(subs.iter().any(|c| c.label == "cherry-pick"));
 
     // 2. Flags (`git checkout -`, `git switch -`, `git commit -`, `git push -`, `git pull -`, `git branch -`)
-    let co_flags = complete(&req("git checkout -", Some(dir.path())));
+    let co_flags = complete(&req_with_path("git checkout -", Some(dir.path()), &path_str));
     assert!(
         co_flags.iter().any(|c| c.label == "-b"),
         "missing -b in git checkout flags"
@@ -389,7 +414,7 @@ fn git_subcommands_flags_and_branches_from_temp_repo() {
         ("git pull -", "--rebase"),
         ("git branch -", "-d"),
     ] {
-        let flags = complete(&req(cmd, Some(dir.path())));
+        let flags = complete(&req_with_path(cmd, Some(dir.path()), &path_str));
         assert!(
             flags.iter().any(|c| c.label == expected_flag),
             "missing {expected_flag} for `{cmd}`"
@@ -397,7 +422,7 @@ fn git_subcommands_flags_and_branches_from_temp_repo() {
     }
 
     // 3. Branches read from `.git/refs/heads` + `.git/packed-refs` (even from a nested subdir!)
-    let branches = complete(&req("git checkout ", Some(&sub)));
+    let branches = complete(&req_with_path("git checkout ", Some(&sub), &path_str));
     let branch_labels: Vec<&str> = branches
         .iter()
         .filter(|c| c.kind == CompletionKind::Branch)
@@ -418,7 +443,11 @@ fn git_subcommands_flags_and_branches_from_temp_repo() {
     );
 
     // 4. Already-used flags are excluded
-    let co_used = complete(&req("git checkout -b new -", Some(dir.path())));
+    let co_used = complete(&req_with_path(
+        "git checkout -b new -",
+        Some(dir.path()),
+        &path_str,
+    ));
     assert!(
         !co_used.iter().any(|c| c.label == "-b"),
         "-b was already passed and should not be suggested again"
@@ -563,6 +592,7 @@ fn symlink_detail_shows_target_when_symlinks_allowed() {
 
 #[test]
 fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
+    let (_bin, path_str) = fake_path_dir("npm_bin", &["npm.cmd"]);
     let dir = TempDir::new("npm_spec");
     fs::write(
         dir.path().join("package.json"),
@@ -590,7 +620,7 @@ fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
     fs::create_dir_all(&sub).unwrap();
 
     // 1. Top-level subcommands include install / run / test with Code-OSS descriptions.
-    let top = complete(&req("npm ", Some(dir.path())));
+    let top = complete(&req_with_path("npm ", Some(dir.path()), &path_str));
     for (label, expected_desc) in [
         ("install", "Install a package and its dependencies"),
         ("run", "Run arbitrary package scripts"),
@@ -607,7 +637,7 @@ fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
 
     // 2. `npm run ` lists package.json scripts from cwd and nested subdirs, plus `npm.cmd`.
     for cmd in ["npm run ", "npm.cmd run "] {
-        let scripts = complete(&req(cmd, Some(&sub)));
+        let scripts = complete(&req_with_path(cmd, Some(&sub), &path_str));
         let build = scripts
             .iter()
             .find(|c| c.label == "build")
@@ -624,7 +654,7 @@ fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
     }
 
     // 3. `npm install --` lists flags and excludes already-used flags.
-    let flags = complete(&req("npm install --", Some(dir.path())));
+    let flags = complete(&req_with_path("npm install --", Some(dir.path()), &path_str));
     let save_dev = flags
         .iter()
         .find(|c| c.label == "--save-dev")
@@ -641,31 +671,44 @@ fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
     assert_eq!(registry.kind, CompletionKind::Option);
     assert_eq!(registry.detail.as_deref(), Some(" <registry>"));
 
-    let used = complete(&req("npm install --save-dev --", Some(dir.path())));
+    let used = complete(&req_with_path(
+        "npm install --save-dev --",
+        Some(dir.path()),
+        &path_str,
+    ));
     assert!(!used.iter().any(|c| c.label == "--save-dev" || c.label == "-D"));
 
     // 4. Option values (`--omit`), workspaces (`-w`), local deps (`uninstall`), nested (`config`).
-    let omit_vals = complete(&req("npm install --omit ", Some(dir.path())));
+    let omit_vals = complete(&req_with_path(
+        "npm install --omit ",
+        Some(dir.path()),
+        &path_str,
+    ));
     assert!(omit_vals.iter().any(|c| c.label == "dev" && c.kind == CompletionKind::OptionValue));
     assert!(omit_vals.iter().any(|c| c.label == "optional"));
     assert!(omit_vals.iter().any(|c| c.label == "peer"));
 
-    let ws_vals = complete(&req("npm run -w ", Some(dir.path())));
+    let ws_vals = complete(&req_with_path("npm run -w ", Some(dir.path()), &path_str));
     assert!(ws_vals.iter().any(|c| c.label == "packages/web" && c.kind == CompletionKind::OptionValue));
 
-    let deps = complete(&req("npm uninstall ", Some(dir.path())));
+    let deps = complete(&req_with_path(
+        "npm uninstall ",
+        Some(dir.path()),
+        &path_str,
+    ));
     assert!(deps.iter().any(|c| c.label == "react" && c.detail.as_deref() == Some("dependency")));
     assert!(deps.iter().any(|c| c.label == "vitest" && c.detail.as_deref() == Some("devDependency")));
 
-    let cfg_subs = complete(&req("npm config ", Some(dir.path())));
+    let cfg_subs = complete(&req_with_path("npm config ", Some(dir.path()), &path_str));
     assert!(cfg_subs.iter().any(|c| c.label == "list" && c.kind == CompletionKind::Method));
     assert!(cfg_subs.iter().any(|c| c.label == "set" && c.kind == CompletionKind::Method));
 }
 
 #[test]
 fn cargo_spec_subcommands_flags_values_and_exe_ext() {
+    let (_bin, path_str) = fake_path_dir("cargo_bin", &["cargo.exe"]);
     // 1. Top-level subcommands include build / run / test / check with Code-OSS descriptions.
-    let top = complete(&req("cargo ", None));
+    let top = complete(&req_with_path("cargo ", None, &path_str));
     for (label, expected_desc) in [
         ("build", "Compile a local package and all of its dependencies"),
         ("run", "Run a binary or example of the local package"),
@@ -689,7 +732,7 @@ fn cargo_spec_subcommands_flags_values_and_exe_ext() {
 
     // 2. `cargo build --`, alias `cargo b --`, and `cargo.exe build --` list `--release`.
     for cmd in ["cargo build --", "cargo b --", "cargo.exe build --"] {
-        let flags = complete(&req(cmd, None));
+        let flags = complete(&req_with_path(cmd, None, &path_str));
         let release = flags
             .iter()
             .find(|c| c.label == "--release")
@@ -708,17 +751,17 @@ fn cargo_spec_subcommands_flags_values_and_exe_ext() {
     }
 
     // 3. Non-repeatable flags are excluded after use, repeatable flags stay available.
-    let used = complete(&req("cargo build --release -v --", None));
+    let used = complete(&req_with_path("cargo build --release -v --", None, &path_str));
     assert!(!used.iter().any(|c| c.label == "--release" || c.label == "-r"));
     assert!(used.iter().any(|c| c.label == "--verbose"));
 
     // 4. Option values (`--color`, `--edition`, `--config`) and top-level options (`cargo -`).
-    let colors = complete(&req("cargo build --color ", None));
+    let colors = complete(&req_with_path("cargo build --color ", None, &path_str));
     assert!(colors.iter().any(|c| c.label == "always" && c.kind == CompletionKind::OptionValue));
     assert!(colors.iter().any(|c| c.label == "auto"));
     assert!(colors.iter().any(|c| c.label == "never"));
 
-    let editions = complete(&req("cargo init --edition ", None));
+    let editions = complete(&req_with_path("cargo init --edition ", None, &path_str));
     let e2021 = editions
         .iter()
         .find(|c| c.label == "2021")
@@ -726,18 +769,30 @@ fn cargo_spec_subcommands_flags_values_and_exe_ext() {
     assert_eq!(e2021.kind, CompletionKind::OptionValue);
     assert_eq!(e2021.detail.as_deref(), Some("2021 edition"));
 
-    let cfg = complete(&req("cargo build --config ", None));
+    let cfg = complete(&req_with_path("cargo build --config ", None, &path_str));
     assert!(cfg.iter().any(|c| c.label == "build.jobs" && c.kind == CompletionKind::OptionValue));
 
-    let top_flags = complete(&req("cargo -", None));
+    let top_flags = complete(&req_with_path("cargo -", None, &path_str));
     assert!(top_flags.iter().any(|c| c.label == "--version" && c.kind == CompletionKind::Flag));
     assert!(top_flags.iter().any(|c| c.label == "--list" && c.kind == CompletionKind::Flag));
 }
 
 #[test]
 fn docker_ls_ssh_and_load_spec_and_aliases() {
+    let (_bin, path_str) = fake_path_dir(
+        "specs_bin",
+        &[
+            "docker.exe",
+            "ls.exe",
+            "ssh.exe",
+            "npm.cmd",
+            "sudo.exe",
+            "pnpm.cmd",
+        ],
+    );
+
     // 1. `docker ` top-level subcommands
-    let docker_top = complete(&req("docker ", None));
+    let docker_top = complete(&req_with_path("docker ", None, &path_str));
     for sub in ["build", "run", "ps", "compose", "exec"] {
         let item = docker_top
             .iter()
@@ -748,7 +803,7 @@ fn docker_ls_ssh_and_load_spec_and_aliases() {
     }
 
     // 2. `loadSpec`: `docker compose` delegates to `docker-compose.json`
-    let compose_subs = complete(&req("docker compose ", None));
+    let compose_subs = complete(&req_with_path("docker compose ", None, &path_str));
     for sub in ["up", "down", "build", "logs", "ps"] {
         assert!(
             compose_subs
@@ -757,7 +812,7 @@ fn docker_ls_ssh_and_load_spec_and_aliases() {
             "missing `docker compose {sub}` via loadSpec"
         );
     }
-    let compose_up_flags = complete(&req("docker compose up --", None));
+    let compose_up_flags = complete(&req_with_path("docker compose up --", None, &path_str));
     assert!(
         compose_up_flags
             .iter()
@@ -766,12 +821,12 @@ fn docker_ls_ssh_and_load_spec_and_aliases() {
     );
 
     // 3. `ls -` flags
-    let ls_flags = complete(&req("ls -", None));
+    let ls_flags = complete(&req_with_path("ls -", None, &path_str));
     assert!(ls_flags.iter().any(|c| c.label == "-a" && c.kind == CompletionKind::Flag));
     assert!(ls_flags.iter().any(|c| c.label == "-l" && c.kind == CompletionKind::Flag));
 
     // 4. `ssh -` options
-    let ssh_opts = complete(&req("ssh -", None));
+    let ssh_opts = complete(&req_with_path("ssh -", None, &path_str));
     let port = ssh_opts
         .iter()
         .find(|c| c.label == "-p")
@@ -781,9 +836,9 @@ fn docker_ls_ssh_and_load_spec_and_aliases() {
     assert!(ssh_opts.iter().any(|c| c.label == "-v" && c.kind == CompletionKind::Flag));
 
     // 5. Subcommand alias (`npm i --`) and `isCommand` wrapper (`sudo docker `)
-    let npm_i = complete(&req("npm i --", None));
+    let npm_i = complete(&req_with_path("npm i --", None, &path_str));
     assert!(npm_i.iter().any(|c| c.label == "--save-dev"));
-    let sudo_docker = complete(&req("sudo docker ", None));
+    let sudo_docker = complete(&req_with_path("sudo docker ", None, &path_str));
     assert!(
         sudo_docker
             .iter()
@@ -798,7 +853,7 @@ fn docker_ls_ssh_and_load_spec_and_aliases() {
         r#"{ "scripts": { "check": "tsc --noEmit" } }"#,
     )
     .unwrap();
-    let pnpm_scripts = complete(&req("pnpm run ", Some(dir.path())));
+    let pnpm_scripts = complete(&req_with_path("pnpm run ", Some(dir.path()), &path_str));
     let check = pnpm_scripts
         .iter()
         .find(|c| c.label == "check")
@@ -855,4 +910,90 @@ fn every_json_spec_in_assets_parses() {
             "failed to load spec `{stem}` via engine cache"
         );
     }
+}
+
+#[test]
+fn spec_gating_requires_command_in_path_or_builtins() {
+    let cwd = TempDir::new("spec_gate_cwd");
+    fs::write(cwd.path().join("notes.txt"), b"").unwrap();
+    fs::create_dir_all(cwd.path().join("src")).unwrap();
+
+    // Empty PATH (no docker, no git): `docker ` and `git ` fall back to cwd files/folders.
+    let (_empty_bin, empty_path) = fake_path_dir("spec_gate_empty", &[]);
+    let docker_missing = complete(&req_with_path("docker ", Some(cwd.path()), &empty_path));
+    assert!(
+        !docker_missing
+            .iter()
+            .any(|c| c.kind == CompletionKind::Method && (c.label == "build" || c.label == "attach")),
+        "docker spec must not apply when docker is absent from PATH"
+    );
+    assert!(docker_missing.iter().any(|c| c.label == "./notes.txt"));
+    assert!(docker_missing.iter().any(|c| c.label == "./src/"));
+
+    let git_missing = complete(&req_with_path("git ", Some(cwd.path()), &empty_path));
+    assert!(
+        !git_missing
+            .iter()
+            .any(|c| c.kind == CompletionKind::Method && c.label == "checkout"),
+        "git spec must not apply when git is absent from PATH"
+    );
+    assert!(git_missing.iter().any(|c| c.label == "./notes.txt"));
+
+    // Builtin `cd` always applies even with an empty PATH.
+    let cd_items = complete(&req_with_path("cd ", Some(cwd.path()), &empty_path));
+    assert!(cd_items.iter().any(|c| c.label == "-" && c.kind == CompletionKind::Argument));
+    assert!(cd_items.iter().any(|c| c.label == "./src/" && c.kind == CompletionKind::Folder));
+    assert!(!cd_items.iter().any(|c| c.label == "./notes.txt"));
+
+    // With fake `docker.exe`, `npm.cmd`, and `GIT.EXE` in PATH: specs apply (with or without ext).
+    let (_full_bin, full_path) = fake_path_dir(
+        "spec_gate_full",
+        &["docker.exe", "npm.cmd", "GIT.EXE"],
+    );
+    for cmd in ["docker ", "docker.exe "] {
+        let items = complete(&req_with_path(cmd, Some(cwd.path()), &full_path));
+        assert!(
+            items
+                .iter()
+                .any(|c| c.label == "build" && c.kind == CompletionKind::Method),
+            "expected docker subcommands for `{cmd}` when docker.exe is in PATH"
+        );
+    }
+    for cmd in ["npm ", "npm.cmd "] {
+        let items = complete(&req_with_path(cmd, Some(cwd.path()), &full_path));
+        assert!(
+            items
+                .iter()
+                .any(|c| c.label == "install" && c.kind == CompletionKind::Method),
+            "expected npm subcommands for `{cmd}` when npm.cmd is in PATH"
+        );
+    }
+    let git_present = complete(&req_with_path("git ", Some(cwd.path()), &full_path));
+    assert!(
+        git_present
+            .iter()
+            .any(|c| c.label == "checkout" && c.kind == CompletionKind::Method),
+        "expected git subcommands when GIT.EXE is in PATH"
+    );
+}
+
+#[test]
+fn command_position_offers_cwd_files_and_folders() {
+    let cwd = TempDir::new("cmd_pos_cwd");
+    fs::write(cwd.path().join(".node_repl_history"), b"").unwrap();
+    fs::create_dir_all(cwd.path().join("notes")).unwrap();
+
+    let items = complete(&req("not", Some(cwd.path())));
+    assert!(
+        items
+            .iter()
+            .any(|c| c.label == "./.node_repl_history" && c.kind == CompletionKind::File),
+        "expected cwd files at command position"
+    );
+    assert!(
+        items
+            .iter()
+            .any(|c| c.label == "./notes/" && c.kind == CompletionKind::Folder),
+        "expected cwd folders at command position"
+    );
 }
