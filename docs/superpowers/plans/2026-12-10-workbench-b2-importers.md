@@ -78,10 +78,11 @@ How an import merges into edoctsur's existing files (my call; nothing in the spe
 | VSCodium | `C:\A\VSCodium\User` | `C:\U\.vscode-oss\extensions` |
 | Cursor | `C:\A\Cursor\User` | `C:\U\.cursor\extensions` |
 | Windsurf | `C:\A\Windsurf\User` | `C:\U\.windsurf\extensions` |
-| Code - OSS | `C:\A\Code - OSS\User` | `C:\U\.vscode-oss-dev\extensions` |
+| Code - OSS | `C:\A\Code - OSS\User` | `C:\U\.vscode-oss\extensions` (same folder as VSCodium) |
 | Zed | `C:\A\Zed` (`settings.json` or `keymap.json`) | none |
 
-    Claude checks the Code - OSS row against `.cache/code-oss/product.json` (`nameLong`, `dataFolderName`) and VSCodium's and Cursor's published `product.json` values before handing the task out, and fixes the table if it differs.
+    Checked: VS Code (this machine), Code - OSS (`product.json`: `nameLong` "Code - OSS", `dataFolderName` ".vscode-oss") and VSCodium (its migration docs). Not confirmed: Cursor and Windsurf (no official source; Windsurf is now Devin Desktop and its docs name `%USERPROFILE%\.codeium\windsurf`). A wrong path only means "not found", so keep both rows and confirm them on a machine that has them.
+    - VSCodium and Code - OSS share the extensions folder, so the same extension list can show under both.
   - `reads_settings_keybindings_snippets_extensions`: a User folder with JSONC `settings.json` (a comment and a trailing comma), `keybindings.json` (two entries), `snippets/rust.json` and `snippets/all.code-snippets`, and an extensions folder whose `extensions.json` lists `a.b`, `c.d` and `e.f`, with `.obsolete` = `{"c.d-1.0.0": true}` → settings and keybindings parsed, both snippet paths, extensions `["a.b", "e.f"]` (ids lowercased; `.obsolete` keys are folder names, `<id>-<version>`).
   - `broken_file_is_reported`: a `settings.json` that doesn't parse → no settings, one `Failed` line for "settings.json", and keybindings still read.
   - `profiles_are_reported`: a `User/profiles/x1/settings.json` → one `Skipped` line: "Profiles other than the default profile are not imported."
@@ -105,8 +106,8 @@ How an import merges into edoctsur's existing files (my call; nothing in the spe
 - [ ] **Step 1: Write the failing tests.**
   - `maps_settings`: one assertion per row of the settings table below.
   - `maps_keymap`: one assertion per row of the actions table, plus:
-    - `"ctrl-shift-p"` → `"ctrl+shift+p"`; `"ctrl-k ctrl-s"` → `"ctrl+k ctrl+s"`; `"cmd-p"`/`"super-p"`/`"win-p"` → `"win+p"`; `` "alt-`" `` → `` "alt+`" ``.
-    - Context `"Editor"` or `"Editor && mode == full"` → `"when": "editorTextFocus"`; `"Terminal"` → `"terminalFocus"`; `"ProjectPanel"` → `"filesExplorerFocus"`; `"Workspace"` or none → no `when`. Any other context → the binding is reported, not imported.
+    - Modifier order in Zed isn't fixed (`shift-alt-enter`, `ctrl-shift-alt-c`): write them in Code-OSS order, ctrl, shift, alt, then meta/win. `"ctrl-shift-p"` → `"ctrl+shift+p"`; `"shift-alt-f"` → `"shift+alt+f"`; `"ctrl-k ctrl-s"` → `"ctrl+k ctrl+s"`; `"cmd-p"`/`"super-p"`/`"win-p"` → `"win+p"`; `` "alt-`" `` → `` "alt+`" ``.
+    - Context `"Editor"` or `"Editor && mode == full"` → `"when": "editorTextFocus"`; `"Terminal"` → `"terminalFocus"`; `"ProjectPanel"` → `"filesExplorerFocus"`; `"!Terminal"` → `"!terminalFocus"`; `"Workspace"`, `"Pane"` or none → no `when`. Any other context → the binding is reported, not imported.
     - An action with arguments (`["editor::Foo", {...}]`), an unmapped action, and a `null` binding → each one `NotAvailable` line with the key and action.
   - `unmapped_setting_reported`: `"vim_mode": true` → `NotAvailable` "vim_mode" with note "Vim mode needs the Vim extension (vscodevim.vim)."; `"telemetry"` → `NotAvailable` with note "No equivalent."
   - `theme_only_when_known`: `"theme": "Solarized Dark"` with `known_themes = ["Solarized Dark"]` → `workbench.colorTheme`; `"One Dark"` unknown → reported. For `{"mode": "system", "light": …, "dark": …}` the `dark` name is used for modes `dark` and `system`, `light` for `light`.
@@ -120,19 +121,19 @@ Settings table (Zed → VS Code):
 | `buffer_line_height`: `"comfortable"` / `"standard"` / `{"custom": n}` | `editor.lineHeight`: 1.618 / 1.3 / n |
 | `tab_size` | `editor.tabSize` |
 | `hard_tabs` | `editor.insertSpaces` = not `hard_tabs` |
-| `soft_wrap`: `none` / `editor_width` / `preferred_line_length` / `bounded` | `editor.wordWrap`: `off` / `on` / `wordWrapColumn` / `bounded` |
+| `soft_wrap`: `none` or `prefer_line` (deprecated) / `editor_width` / `preferred_line_length` / `bounded` | `editor.wordWrap`: `off` / `on` / `wordWrapColumn` / `bounded` |
 | `preferred_line_length` | `editor.wordWrapColumn` |
 | `show_whitespaces`: `selection` / `none` / `all` / `boundary` / `trailing` | `editor.renderWhitespace`, same values |
-| `format_on_save`: `"on"` / `"off"` | `editor.formatOnSave`: true / false |
+| `format_on_save`: `"on"` / `"off"` / `"modifications"` / `"modifications_if_available"` | `editor.formatOnSave`: true / false / true plus `editor.formatOnSaveMode` `"modifications"` / true plus `"modificationsIfAvailable"` |
 | `autosave`: `"off"` / `"on_focus_change"` / `"on_window_change"` / `{"after_delay": {"milliseconds": n}}` | `files.autoSave`: `off` / `onFocusChange` / `onWindowChange` / `afterDelay` plus `files.autoSaveDelay` = n |
 | `remove_trailing_whitespace_on_save` | `files.trimTrailingWhitespace` |
 | `ensure_final_newline_on_save` | `files.insertFinalNewline` |
 | `cursor_blink`: false | `editor.cursorBlinking`: `"solid"` (true → `"blink"`) |
-| `relative_line_numbers`: true | `editor.lineNumbers`: `"relative"` |
+| `relative_line_numbers`: `"enabled"`, `"wrapped"` or (older) true | `editor.lineNumbers`: `"relative"` (`"disabled"`/false: nothing) |
 | `gutter.line_numbers`: false | `editor.lineNumbers`: `"off"` |
 | `minimap.show`: `"never"` / `"always"` | `editor.minimap.enabled`: false / true (`"auto"` is reported) |
 | `indent_guides.enabled` | `editor.guides.indentation` |
-| `file_scan_exclusions` (glob list) | `files.exclude`: each glob → true |
+| `file_scan_exclusions` (glob list) | `files.exclude`: each glob → true; the `"..."` entry (Zed's "keep the defaults") is skipped |
 | `theme` | `workbench.colorTheme` (only a known theme, see the test) |
 | `terminal.font_family` / `terminal.font_size` | `terminal.integrated.fontFamily` / `terminal.integrated.fontSize` |
 | `terminal.line_height`: `"comfortable"` / `"standard"` / `{"custom": n}` | `terminal.integrated.lineHeight`: 1.618 / 1.3 / n |
@@ -149,7 +150,7 @@ Actions table (Zed → VS Code command):
 | `go_to_line::Toggle` | `workbench.action.gotoLine` |
 | `workspace::ToggleLeftDock` | `workbench.action.toggleSidebarVisibility` |
 | `workspace::ToggleBottomDock` | `workbench.action.togglePanel` |
-| `terminal_panel::ToggleFocus` | `workbench.action.terminal.toggleTerminal` |
+| `terminal_panel::Toggle` (also accept the older `terminal_panel::ToggleFocus`) | `workbench.action.terminal.toggleTerminal` |
 | `workspace::NewTerminal` | `workbench.action.terminal.new` |
 | `workspace::NewFile` | `workbench.action.files.newUntitledFile` |
 | `workspace::Open` | `workbench.action.files.openFolder` |
@@ -179,7 +180,7 @@ Actions table (Zed → VS Code command):
 | `editor::AddSelectionAbove` / `editor::AddSelectionBelow` | `editor.action.insertCursorAbove` / `editor.action.insertCursorBelow` |
 | `editor::ToggleFold` | `editor.toggleFold` |
 
-Claude checks the Zed names against Zed's current default keymap (`assets/keymaps/default-windows.json` in Zed's repository) before handing the task out. Names only: no Zed code is copied.
+Checked against Zed's `assets/keymaps/default-windows.json` (main) and the all-settings docs: every action exists except `terminal_panel::ToggleFocus`, now `terminal_panel::Toggle`. Zed keys use `ctrl-`, `shift-`, `alt-`, `super-`, and chords are space-separated. Zed keeps `settings.json` and `keymap.json` in `%APPDATA%\Zed` on Windows (seen on this machine). Names only: no Zed code is copied.
 
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement.** Both tables are `const` slices in `zed.rs`. VS Code commands edoctsur doesn't have yet are still written: `keybindings.json` ignores unknown commands, and they start working when the command lands.
@@ -206,11 +207,14 @@ Claude checks the Zed names against Zed's current default keymap (`assets/keymap
   - `pub fn install(id: &str, ext_dir: &Path, fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<String, String>`: returns the installed version. `fetch` is an HTTP GET; the real one (`pub fn http_get`) uses `ureq` with a 30 s timeout and a generic User-Agent ("edoctsur").
 - Consumes: `user_extensions_dir()` (edoctsur-extensions).
 
-- [ ] **Step 0 (Claude, before handing the task out):** check the Open VSX API on one public extension and paste the facts into this step: the metadata URL (`https://open-vsx.org/api/{namespace}/{name}` and the platform-specific `…/{name}/win32-x64`), the JSON fields for the version and the download URL, and the reply for an unknown id.
+- Open VSX facts (checked live):
+  - `GET https://open-vsx.org/api/{namespace}/{name}` → 200 JSON with `version`, `targetPlatform` (`"universal"` here) and `files.download` (the `.vsix` URL). Namespaces match case-insensitively.
+  - `GET https://open-vsx.org/api/{namespace}/{name}/win32-x64` → 200 with `targetPlatform: "win32-x64"` and that build's `files.download` when a Windows build exists; **404** for a universal-only extension. So: try `win32-x64` first, and on 404 fall back to the plain URL.
+  - An unknown extension → 404 on the plain URL (don't rely on the body).
 - [ ] **Step 1: Write the failing tests** (a fake `fetch` serving canned JSON and a `.vsix` built in the test with `zip`).
   - `classify_table`: each row above, plus `redhat.java` → `Install`.
   - `installs_into_versioned_folder`: the `.vsix` has `extension/package.json`, `extension/themes/t.json` and `[Content_Types].xml` → `<ext_dir>/a.b-1.2.3/package.json` and `themes/t.json` exist, `[Content_Types].xml` isn't copied, and `installed(ext_dir, "a.b")` is true.
-  - `platform_build_preferred`: when the `win32-x64` metadata answers, its download is used and the folder is `a.b-1.2.3-win32-x64`.
+  - `platform_build_preferred`: when the `win32-x64` metadata answers, its download is used and the folder is `a.b-1.2.3-win32-x64`; when it is 404, the plain metadata's download is used and the folder is `a.b-1.2.3`.
   - `zip_slip_refused`: an entry `extension/../../evil.txt` (and one with an absolute path) → `Err`, nothing outside `ext_dir` is written, and no `a.b-*` folder is left.
   - `not_on_open_vsx`: a 404 from `fetch` → `Err("Not found on Open VSX.")` and nothing written.
   - `failed_download_leaves_nothing`: `fetch` fails on the `.vsix` → `Err`, and `ext_dir` has no new entries (the temp folder is removed).
