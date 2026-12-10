@@ -1,0 +1,552 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::*;
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        let id = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let path = std::env::temp_dir().join(format!("edoctsur_term_comp_{prefix}_{pid}_{id}"));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn req<'a>(value: &'a str, cwd: Option<&'a Path>) -> CompletionRequest<'a> {
+    CompletionRequest {
+        value,
+        cursor: value.chars().count(),
+        cwd,
+        path_env: None,
+        home: None,
+        explicit: true,
+    }
+}
+
+#[test]
+fn command_position_after_reset_operators() {
+    let dir = TempDir::new("reset_ops");
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("grep.exe"), b"").unwrap();
+    let path_str = bin.to_string_lossy().to_string();
+
+    for cmd in [
+        "echo hi | gr",
+        "true && gr",
+        "false || gr",
+        "echo a; gr",
+        "echo a > out && gr",
+    ] {
+        let r = CompletionRequest {
+            value: cmd,
+            cursor: cmd.chars().count(),
+            cwd: Some(dir.path()),
+            path_env: Some(&path_str),
+            home: None,
+            explicit: true,
+        };
+        let items = complete(&r);
+        let grep = items
+            .iter()
+            .find(|c| c.label == "grep.exe")
+            .unwrap_or_else(|| panic!("expected grep.exe for `{cmd}`"));
+        assert_eq!(grep.kind, CompletionKind::Method);
+        assert_eq!(grep.replacement_start, cmd.chars().count() - 2);
+        assert_eq!(grep.replacement_len, 2);
+    }
+}
+
+#[test]
+fn replacement_range_tracks_token_under_cursor_including_unicode() {
+    let dir = TempDir::new("repl_range");
+    fs::create_dir_all(dir.path().join("alpha")).unwrap();
+
+    // Non-ASCII prefix before space ensures char indices (not byte indices) are used.
+    let value = "cd café al";
+    let r = req(value, Some(dir.path()));
+    let items = complete(&r);
+    let alpha = items
+        .iter()
+        .find(|c| c.label == "./alpha/")
+        .expect("expected ./alpha/");
+    // "cd café " is 8 chars (c, d, ' ', c, a, f, é, ' '); "al" is 2 chars.
+    assert_eq!(alpha.replacement_start, 8);
+    assert_eq!(alpha.replacement_len, 2);
+}
+
+#[test]
+fn relative_nested_parent_and_tilde_filesystem_completions() {
+    let dir = TempDir::new("fs_rel");
+    fs::create_dir_all(dir.path().join("src").join("nested")).unwrap();
+    fs::write(dir.path().join("src").join("main.rs"), b"").unwrap();
+    fs::write(dir.path().join("readme.md"), b"").unwrap();
+
+    // Root relative in argument position: `.`, `./src/`, `./readme.md`, `../`, `~`
+    let items = complete(&req("cat ", Some(dir.path())));
+    let labels: Vec<&str> = items.iter().map(|c| c.label.as_str()).collect();
+    assert!(labels.contains(&"."), "missing `.` in {labels:?}");
+    assert!(labels.contains(&"./src/"), "missing `./src/` in {labels:?}");
+    assert!(
+        labels.contains(&"./readme.md"),
+        "missing `./readme.md` in {labels:?}"
+    );
+    assert!(labels.contains(&"../"), "missing `../` in {labels:?}");
+    assert!(labels.contains(&"~"), "missing `~` in {labels:?}");
+
+    // Nested `./src/`
+    let nested = complete(&req("cat ./src/", Some(dir.path())));
+    let nested_labels: Vec<&str> = nested.iter().map(|c| c.label.as_str()).collect();
+    assert!(
+        nested_labels.contains(&"./src/nested/"),
+        "missing `./src/nested/` in {nested_labels:?}"
+    );
+    assert!(
+        nested_labels.contains(&"./src/main.rs"),
+        "missing `./src/main.rs` in {nested_labels:?}"
+    );
+    assert!(
+        nested_labels.contains(&"./src/../"),
+        "missing `./src/../` in {nested_labels:?}"
+    );
+    assert!(
+        !nested_labels.contains(&"~"),
+        "`~` should not appear once slash is typed: {nested_labels:?}"
+    );
+}
+
+#[test]
+fn tilde_home_resolution() {
+    let home = TempDir::new("home");
+    let cwd = TempDir::new("cwd");
+    fs::create_dir_all(home.path().join("projects")).unwrap();
+    fs::write(home.path().join(".bashrc"), b"").unwrap();
+
+    let r = CompletionRequest {
+        value: "cat ~/",
+        cursor: 6,
+        cwd: Some(cwd.path()),
+        path_env: None,
+        home: Some(home.path()),
+        explicit: true,
+    };
+    let items = complete(&r);
+    let labels: Vec<&str> = items.iter().map(|c| c.label.as_str()).collect();
+    assert!(
+        labels.contains(&"~/projects/"),
+        "missing ~/projects/ in {labels:?}"
+    );
+    assert!(
+        labels.contains(&"~/.bashrc"),
+        "missing ~/.bashrc in {labels:?}"
+    );
+}
+
+#[test]
+fn git_bash_absolute_path_and_windows_drive_path() {
+    let dir = TempDir::new("abs_path");
+    fs::create_dir_all(dir.path().join("sub")).unwrap();
+    fs::write(dir.path().join("file.txt"), b"").unwrap();
+
+    let win_str = dir.path().to_string_lossy().replace('\\', "/");
+    // Convert e.g. C:/Users/... -> /c/Users/...
+    let mut chars = win_str.chars();
+    let drive = chars.next().unwrap().to_ascii_lowercase();
+    assert_eq!(chars.next(), Some(':'));
+    let rest: String = chars.collect();
+    let git_bash_path = format!("/{drive}{rest}/");
+
+    let value_gb = format!("cat {git_bash_path}");
+    let items_gb = complete(&req(&value_gb, Some(dir.path())));
+    let labels_gb: Vec<&str> = items_gb.iter().map(|c| c.label.as_str()).collect();
+    assert!(
+        labels_gb.contains(&format!("{git_bash_path}sub/").as_str()),
+        "missing Git Bash abs folder in {labels_gb:?}"
+    );
+    assert!(
+        labels_gb.contains(&format!("{git_bash_path}file.txt").as_str()),
+        "missing Git Bash abs file in {labels_gb:?}"
+    );
+
+    let value_win = format!("cat {win_str}/");
+    let items_win = complete(&req(&value_win, Some(dir.path())));
+    let labels_win: Vec<&str> = items_win.iter().map(|c| c.label.as_str()).collect();
+    assert!(
+        labels_win.contains(&format!("{win_str}/sub/").as_str()),
+        "missing C:/ abs folder in {labels_win:?}"
+    );
+}
+
+#[test]
+fn bash_metacharacter_escaping_in_file_labels() {
+    let dir = TempDir::new("escape");
+    fs::write(dir.path().join("a[1](2).txt"), b"").unwrap();
+
+    let items = complete(&req("cat ", Some(dir.path())));
+    let labels: Vec<&str> = items.iter().map(|c| c.label.as_str()).collect();
+    assert!(
+        labels.contains(&r"./a\[1\]\(2\).txt"),
+        "expected escaped label in {labels:?}"
+    );
+}
+
+#[test]
+fn path_executables_filter_13_windows_extensions() {
+    let dir = TempDir::new("path_ext");
+    for name in [
+        "tool.exe",
+        "run.bat",
+        "go.cmd",
+        "old.com",
+        "inst.msi",
+        "scr.ps1",
+        "vb.vbs",
+        "app.js",
+        "lib.jar",
+        "py.py",
+        "rb.rb",
+        "pl.pl",
+        "sh.sh",
+        // Non-executables that must be excluded:
+        "notes.txt",
+        "lib.dll",
+        "main.rs",
+    ] {
+        fs::write(dir.path().join(name), b"").unwrap();
+    }
+
+    let path_str = dir.path().to_string_lossy().to_string();
+    let r = CompletionRequest {
+        value: "",
+        cursor: 0,
+        cwd: None,
+        path_env: Some(&path_str),
+        home: None,
+        explicit: true,
+    };
+    let items = complete(&r);
+    let labels: Vec<&str> = items.iter().map(|c| c.label.as_str()).collect();
+
+    for expected in [
+        "tool.exe", "run.bat", "go.cmd", "old.com", "inst.msi", "scr.ps1", "vb.vbs", "app.js",
+        "lib.jar", "py.py", "rb.rb", "pl.pl", "sh.sh",
+    ] {
+        assert!(labels.contains(&expected), "missing {expected} in {labels:?}");
+    }
+    for excluded in ["notes.txt", "lib.dll", "main.rs"] {
+        assert!(
+            !labels.contains(&excluded),
+            "should exclude {excluded} in {labels:?}"
+        );
+    }
+}
+
+#[test]
+fn bash_builtins_present_with_descriptions_and_before_path() {
+    let dir = TempDir::new("builtins");
+    fs::write(dir.path().join("zzz_custom.exe"), b"").unwrap();
+    let path_str = dir.path().to_string_lossy().to_string();
+
+    let r = CompletionRequest {
+        value: "",
+        cursor: 0,
+        cwd: None,
+        path_env: Some(&path_str),
+        home: None,
+        explicit: true,
+    };
+    let items = complete(&r);
+
+    let cd_idx = items
+        .iter()
+        .position(|c| c.label == "cd" && c.kind == CompletionKind::Method)
+        .expect("missing builtin `cd`");
+    assert!(
+        items[cd_idx].detail.is_some() || items[cd_idx].documentation.is_some(),
+        "builtin `cd` must have description"
+    );
+    let dot = items
+        .iter()
+        .find(|c| c.label == "." && c.kind == CompletionKind::Method)
+        .expect("missing builtin `.`");
+    assert!(dot.detail.is_some());
+
+    let path_idx = items
+        .iter()
+        .position(|c| c.label == "zzz_custom.exe")
+        .expect("missing PATH executable");
+    assert!(
+        cd_idx < path_idx,
+        "builtins should be ordered before PATH executables"
+    );
+}
+
+#[test]
+fn cd_spec_suggests_folders_only() {
+    let dir = TempDir::new("cd_folders");
+    fs::create_dir_all(dir.path().join("folder_a")).unwrap();
+    fs::write(dir.path().join("file_b.txt"), b"").unwrap();
+
+    let items = complete(&req("cd ", Some(dir.path())));
+    let labels: Vec<&str> = items.iter().map(|c| c.label.as_str()).collect();
+    assert!(
+        labels.contains(&"./folder_a/"),
+        "missing ./folder_a/ in {labels:?}"
+    );
+    assert!(
+        !labels.contains(&"./file_b.txt"),
+        "cd must not suggest files: {labels:?}"
+    );
+    assert!(items.iter().all(|c| matches!(
+        c.kind,
+        CompletionKind::Folder | CompletionKind::SymbolicLinkFolder
+    )));
+}
+
+#[test]
+fn git_subcommands_flags_and_branches_from_temp_repo() {
+    let dir = TempDir::new("git_repo");
+    let git_dir = dir.path().join(".git");
+    fs::create_dir_all(git_dir.join("refs").join("heads").join("feat")).unwrap();
+    fs::write(
+        git_dir.join("refs").join("heads").join("main"),
+        "0123456789abcdef0123456789abcdef01234567\n",
+    )
+    .unwrap();
+    fs::write(
+        git_dir.join("refs").join("heads").join("feat").join("login"),
+        "0123456789abcdef0123456789abcdef01234567\n",
+    )
+    .unwrap();
+    fs::write(
+        git_dir.join("packed-refs"),
+        "# pack-refs with: peeled fully-peeled sorted\n\
+         aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa refs/heads/release/1.0\n\
+         bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb refs/tags/v1.0.0\n",
+    )
+    .unwrap();
+    let sub = dir.path().join("subdir");
+    fs::create_dir_all(&sub).unwrap();
+
+    // 1. Subcommands (`git ch`)
+    let subs = complete(&req("git ch", Some(dir.path())));
+    let checkout = subs
+        .iter()
+        .find(|c| c.label == "checkout")
+        .expect("missing git checkout");
+    assert_eq!(checkout.kind, CompletionKind::Method);
+    assert!(checkout.documentation.is_some() || checkout.detail.is_some());
+    assert_eq!(checkout.replacement_start, 4);
+    assert_eq!(checkout.replacement_len, 2);
+    assert!(subs.iter().any(|c| c.label == "cherry-pick"));
+
+    // 2. Flags (`git checkout -`, `git switch -`, `git commit -`, `git push -`, `git pull -`, `git branch -`)
+    let co_flags = complete(&req("git checkout -", Some(dir.path())));
+    assert!(
+        co_flags.iter().any(|c| c.label == "-b"),
+        "missing -b in git checkout flags"
+    );
+    assert!(
+        co_flags
+            .iter()
+            .any(|c| c.label == "-q" || c.label == "--quiet"),
+        "missing quiet flag in git checkout"
+    );
+
+    for (cmd, expected_flag) in [
+        ("git switch -", "-c"),
+        ("git commit -", "-m"),
+        ("git push -", "--force"),
+        ("git pull -", "--rebase"),
+        ("git branch -", "-d"),
+    ] {
+        let flags = complete(&req(cmd, Some(dir.path())));
+        assert!(
+            flags.iter().any(|c| c.label == expected_flag),
+            "missing {expected_flag} for `{cmd}`"
+        );
+    }
+
+    // 3. Branches read from `.git/refs/heads` + `.git/packed-refs` (even from a nested subdir!)
+    let branches = complete(&req("git checkout ", Some(&sub)));
+    let branch_labels: Vec<&str> = branches
+        .iter()
+        .filter(|c| c.kind == CompletionKind::Branch)
+        .map(|c| c.label.as_str())
+        .collect();
+    assert!(branch_labels.contains(&"main"), "missing main in {branch_labels:?}");
+    assert!(
+        branch_labels.contains(&"feat/login"),
+        "missing feat/login in {branch_labels:?}"
+    );
+    assert!(
+        branch_labels.contains(&"release/1.0"),
+        "missing packed-refs branch release/1.0 in {branch_labels:?}"
+    );
+    assert!(
+        !branch_labels.contains(&"v1.0.0"),
+        "tags must not be listed as branches: {branch_labels:?}"
+    );
+
+    // 4. Already-used flags are excluded
+    let co_used = complete(&req("git checkout -b new -", Some(dir.path())));
+    assert!(
+        !co_used.iter().any(|c| c.label == "-b"),
+        "-b was already passed and should not be suggested again"
+    );
+}
+
+#[test]
+fn cdpath_suggests_git_bash_absolute_folders_for_cd() {
+    let cwd = TempDir::new("cdpath_cwd");
+    let cdroot = TempDir::new("cdpath_root");
+    fs::create_dir_all(cdroot.path().join("my_project")).unwrap();
+    fs::write(cdroot.path().join("not_a_dir.txt"), b"").unwrap();
+
+    let cdroot_gb = super::fs::windows_to_git_bash_path(&cdroot.path().to_string_lossy());
+    let items = super::fs::resolve_resources(
+        super::fs::ResourceOptions {
+            cwd: Some(cwd.path()),
+            home: None,
+            cdpath: Some(&cdroot_gb),
+            show_files: false,
+            show_directories: true,
+            is_cd_command: true,
+        },
+        "",
+        3,
+        0,
+    );
+    let expected_label = format!("{cdroot_gb}/my_project/");
+    let found = items
+        .iter()
+        .find(|c| c.label == expected_label)
+        .unwrap_or_else(|| panic!("expected CDPATH entry `{expected_label}` in {items:?}"));
+    assert_eq!(found.kind, CompletionKind::Folder);
+    assert_eq!(found.detail.as_deref(), Some("CDPATH"));
+    assert!(
+        !items.iter().any(|c| c.label.contains("not_a_dir.txt")),
+        "CDPATH must only suggest directories"
+    );
+}
+
+#[test]
+fn git_bash_path_conversion_helpers() {
+    assert_eq!(super::fs::git_bash_to_windows_path("/", Some("C:")), r"C:\");
+    assert_eq!(
+        super::fs::git_bash_to_windows_path("/c/", Some("C:")),
+        r"C:\"
+    );
+    assert_eq!(
+        super::fs::git_bash_to_windows_path("/d/work/repo", Some("C:")),
+        r"D:\work\repo"
+    );
+    assert_eq!(
+        super::fs::windows_to_git_bash_path(r"C:\Users\dev\repo"),
+        "/c/Users/dev/repo"
+    );
+}
+
+#[test]
+fn path_extension_overrides_and_directory_cache() {
+    use std::collections::HashMap;
+
+    let mut overrides = HashMap::new();
+    overrides.insert("exe".to_string(), false);
+    overrides.insert(".custom".to_string(), true);
+
+    assert!(!path_exec::is_windows_executable("a.exe", Some(&overrides)));
+    assert!(path_exec::is_windows_executable(
+        "a.custom",
+        Some(&overrides)
+    ));
+    assert!(path_exec::is_windows_executable("a.cmd", Some(&overrides)));
+
+    // Verify cached PATH scan returns executables consistently
+    let dir = TempDir::new("path_cache");
+    fs::write(dir.path().join("first.exe"), b"").unwrap();
+    let path_str = dir.path().to_string_lossy().to_string();
+    let r = CompletionRequest {
+        value: "",
+        cursor: 0,
+        cwd: None,
+        path_env: Some(&path_str),
+        home: None,
+        explicit: true,
+    };
+    let first = complete(&r);
+    let second = complete(&r);
+    assert!(first.iter().any(|c| c.label == "first.exe"));
+    assert_eq!(first, second);
+}
+
+#[test]
+fn git_worktree_file_resolves_branches_via_commondir() {
+    let root = TempDir::new("git_wt");
+    let main_git = root.path().join("main.git");
+    fs::create_dir_all(main_git.join("refs").join("heads")).unwrap();
+    fs::write(
+        main_git.join("refs").join("heads").join("develop"),
+        "0123456789abcdef0123456789abcdef01234567\n",
+    )
+    .unwrap();
+
+    let wt_git = main_git.join("worktrees").join("wt1");
+    fs::create_dir_all(&wt_git).unwrap();
+    fs::write(wt_git.join("commondir"), "../..\n").unwrap();
+
+    let wt_dir = root.path().join("wt1");
+    fs::create_dir_all(&wt_dir).unwrap();
+    fs::write(
+        wt_dir.join(".git"),
+        format!("gitdir: {}\n", wt_git.display()),
+    )
+    .unwrap();
+
+    let branches = specs::read_local_git_branches(&wt_dir);
+    assert_eq!(branches, vec!["develop".to_string()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn symlink_detail_shows_target_when_symlinks_allowed() {
+    let dir = TempDir::new("symlink");
+    let target = dir.path().join("real.txt");
+    fs::write(&target, b"hello").unwrap();
+    let link = dir.path().join("link.txt");
+    if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+        // Unprivileged Windows without Developer Mode cannot create symlinks.
+        return;
+    }
+
+    let items = complete(&req("cat ", Some(dir.path())));
+    let sym = items
+        .iter()
+        .find(|c| c.label == "./link.txt")
+        .expect("missing symlink ./link.txt");
+    assert_eq!(sym.kind, CompletionKind::SymbolicLinkFile);
+    let detail = sym.detail.as_deref().unwrap_or("");
+    assert!(
+        detail.contains(" -> "),
+        "expected `path -> target` in symlink detail, got `{detail}`"
+    );
+}
