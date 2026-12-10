@@ -17,27 +17,27 @@ use gpui::{
 };
 
 // source: .cache/code-oss/src/vs/editor/contrib/find/browser/findWidget.css and findWidget.ts
-const WIDGET_WIDTH: f32 = 419.0;
-const FIND_HEIGHT: f32 = 33.0;
+pub(crate) const WIDGET_WIDTH: f32 = 419.0;
+pub(crate) const FIND_HEIGHT: f32 = 33.0;
 const REPLACE_ROW_HEIGHT: f32 = 29.0;
-const WIDGET_TOP_MARGIN: f32 = 4.0;
-const WIDGET_RIGHT_GAP: f32 = 14.0;
-const WIDGET_PAD_LEFT: f32 = 9.0;
-const WIDGET_PAD_RIGHT: f32 = 4.0;
-const WIDGET_RADIUS: f32 = 6.0;
-const BORDER: f32 = 1.0;
+pub(crate) const WIDGET_TOP_MARGIN: f32 = 4.0;
+pub(crate) const WIDGET_RIGHT_GAP: f32 = 14.0;
+pub(crate) const WIDGET_PAD_LEFT: f32 = 9.0;
+pub(crate) const WIDGET_PAD_RIGHT: f32 = 4.0;
+pub(crate) const WIDGET_RADIUS: f32 = 6.0;
+pub(crate) const BORDER: f32 = 1.0;
 const TOGGLE_REPLACE_WIDTH: f32 = 18.0;
-const PART_MARGIN_TOP: f32 = 3.0;
+pub(crate) const PART_MARGIN_TOP: f32 = 3.0;
 const REPLACE_MARGIN_TOP: f32 = 4.0;
-const INPUT_HEIGHT: f32 = 25.0;
-const MATCH_COUNT_MIN_WIDTH: f32 = 69.0;
-const MATCH_COUNT_LINE_HEIGHT: f32 = 23.0;
-const BUTTON_ICON_SIZE: f32 = 16.0;
-const BUTTON_PAD: f32 = 3.0;
-const BUTTON_SIZE: f32 = BUTTON_ICON_SIZE + 2.0 * BUTTON_PAD;
-const BUTTON_RADIUS: f32 = 5.0;
-const BUTTON_MARGIN_LEFT: f32 = 3.0;
-const FONT_SIZE: f32 = 12.0;
+pub(crate) const INPUT_HEIGHT: f32 = 25.0;
+pub(crate) const MATCH_COUNT_MIN_WIDTH: f32 = 69.0;
+pub(crate) const MATCH_COUNT_LINE_HEIGHT: f32 = 23.0;
+pub(crate) const BUTTON_ICON_SIZE: f32 = 16.0;
+pub(crate) const BUTTON_PAD: f32 = 3.0;
+pub(crate) const BUTTON_SIZE: f32 = BUTTON_ICON_SIZE + 2.0 * BUTTON_PAD;
+pub(crate) const BUTTON_RADIUS: f32 = 5.0;
+pub(crate) const BUTTON_MARGIN_LEFT: f32 = 3.0;
+pub(crate) const FONT_SIZE: f32 = 12.0;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FindState {
@@ -110,6 +110,148 @@ pub(crate) fn tooltip(label: &'static str) -> impl Fn(&mut Window, &mut App) -> 
 pub(crate) fn tooltip_text(label: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
     let label = label.into();
     move |_, cx| cx.new(|_| SimpleTooltip(label.clone())).into()
+}
+
+/// Shared Code-OSS `SimpleFindWidget` toggle button (`Aa` / `ab` / `.*`).
+pub(crate) fn find_toggle_button(
+    id: &'static str,
+    glyph: &'static str,
+    active: bool,
+    tip: &'static str,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let scale = ui_scale(cx);
+    let fg = color(cx, "editorWidget.foreground");
+    let active_bg = color(cx, "inputOption.activeBackground");
+    let active_border = color(cx, "inputOption.activeBorder");
+    let active_fg = color(cx, "inputOption.activeForeground");
+    let icon_fg = if active { active_fg } else { fg };
+    div()
+        .id(id)
+        .w(px(20.0 * scale))
+        .h(px(20.0 * scale))
+        .rounded(px(3.0 * scale))
+        .border(px(BORDER))
+        .border_color(if active { active_border } else { gpui::transparent_black() })
+        .when(active, |d| d.bg(active_bg))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .tooltip(tooltip(tip))
+        .child(icon(glyph, BUTTON_ICON_SIZE * scale, icon_fg))
+}
+
+/// Shared Code-OSS `SimpleFindWidget` action button (prev/next/close/etc.).
+pub(crate) fn find_action_button(
+    id: &'static str,
+    glyph: &'static str,
+    enabled: bool,
+    active: bool,
+    tip: &'static str,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let scale = ui_scale(cx);
+    let fg = color(cx, "editorWidget.foreground");
+    let disabled_fg = color(cx, "disabledForeground");
+    let active_bg = color(cx, "inputOption.activeBackground");
+    let active_border = color(cx, "inputOption.activeBorder");
+    let icon_fg: Hsla = if !enabled {
+        disabled_fg
+    } else if active {
+        color(cx, "inputOption.activeForeground")
+    } else {
+        fg
+    };
+    div()
+        .id(id)
+        .ml(px(BUTTON_MARGIN_LEFT * scale))
+        .w(px(BUTTON_SIZE * scale))
+        .h(px(BUTTON_SIZE * scale))
+        .p(px(BUTTON_PAD * scale))
+        .rounded(px(BUTTON_RADIUS * scale))
+        .border(px(BORDER))
+        .border_color(if active { active_border } else { gpui::transparent_black() })
+        .when(active, |d| d.bg(active_bg))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(enabled, |d| d.cursor_pointer())
+        .tooltip(tooltip(tip))
+        .child(icon(glyph, BUTTON_ICON_SIZE * scale, icon_fg))
+}
+
+/// Shared Code-OSS `SimpleFindWidget` match count badge ("No results" / "1 of 3").
+pub(crate) fn find_count_badge(label: String, no_results_error: bool, cx: &App) -> gpui::Div {
+    let scale = ui_scale(cx);
+    let count_color = if no_results_error {
+        color(cx, "errorForeground")
+    } else {
+        color(cx, "editorWidget.foreground")
+    };
+    div()
+        .min_w(px(MATCH_COUNT_MIN_WIDTH * scale))
+        .ml(px(BUTTON_MARGIN_LEFT * scale))
+        .pt(px(2.0 * scale))
+        .pl(px(2.0 * scale))
+        .h(px(INPUT_HEIGHT * scale))
+        .line_height(px(MATCH_COUNT_LINE_HEIGHT * scale))
+        .text_color(count_color)
+        .whitespace_nowrap()
+        .child(label)
+}
+
+/// Shared Code-OSS `SimpleFindWidget` regex error banner.
+pub(crate) fn find_error_banner(msg: &str, cx: &App) -> gpui::Div {
+    let scale = ui_scale(cx);
+    div()
+        .mt(px(2.0 * scale))
+        .px(px(4.0 * scale))
+        .py(px(2.0 * scale))
+        .bg(color(cx, "inputValidation.errorBackground"))
+        .text_color(color(cx, "inputValidation.errorForeground"))
+        .border(px(BORDER))
+        .border_color(color(cx, "inputValidation.errorBorder"))
+        .text_size(px(FONT_SIZE * scale))
+        .child(msg.to_string())
+}
+
+/// Shared Code-OSS `SimpleFindWidget` floating container shell.
+pub(crate) fn find_widget_shell(
+    id: &'static str,
+    right_offset: Pixels,
+    min_h: f32,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let scale = ui_scale(cx);
+    let fg = color(cx, "editorWidget.foreground");
+    let shadow = rgba_or(cx, &["widget.shadow"]).map(hsla).unwrap_or_else(|| gpui::hsla(0.0, 0.0, 0.0, 0.36));
+    div()
+        .id(id)
+        .absolute()
+        .top(px(WIDGET_TOP_MARGIN * scale))
+        .right(right_offset)
+        .w(px(WIDGET_WIDTH * scale))
+        .min_h(px(min_h * scale))
+        .pl(px(WIDGET_PAD_LEFT * scale))
+        .pr(px(WIDGET_PAD_RIGHT * scale))
+        .bg(color(cx, "editorWidget.background"))
+        .text_color(fg)
+        .font_family("Segoe UI")
+        .border(px(BORDER))
+        .border_color(color(cx, "widget.border"))
+        .rounded(px(WIDGET_RADIUS * scale))
+        .shadow(vec![BoxShadow {
+            color: shadow,
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(8.0 * scale),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .flex()
+        .flex_col()
 }
 
 fn end_after_insert(start: Position, inserted: &str) -> Position {
@@ -493,65 +635,16 @@ impl EditorView {
         let scale = ui_scale(cx);
         let total_h = if w.replace_visible { FIND_HEIGHT + REPLACE_ROW_HEIGHT } else { FIND_HEIGHT };
         let fg = color(cx, "editorWidget.foreground");
-        let disabled_fg = color(cx, "disabledForeground");
         let has_matches = !w.state.matches.is_empty();
-        let count_color = if !has_matches && !w.state.query.pattern.is_empty() {
-            color(cx, "errorForeground")
-        } else {
-            fg
-        };
-        let shadow = rgba_or(cx, &["widget.shadow"]).map(hsla).unwrap_or_else(|| gpui::hsla(0.0, 0.0, 0.0, 0.36));
 
         let toggle_icon = |id: &'static str, glyph: &'static str, active: bool, tip: &'static str, on_click: fn(&mut EditorView, &mut Context<EditorView>) -> bool| {
-            let active_bg = color(cx, "inputOption.activeBackground");
-            let active_border = color(cx, "inputOption.activeBorder");
-            let active_fg = color(cx, "inputOption.activeForeground");
-            let icon_fg = if active { active_fg } else { fg };
-            div()
-                .id(id)
-                .w(px(20.0 * scale))
-                .h(px(20.0 * scale))
-                .rounded(px(3.0 * scale))
-                .border(px(BORDER))
-                .border_color(if active { active_border } else { gpui::transparent_black() })
-                .when(active, |d| d.bg(active_bg))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .tooltip(tooltip(tip))
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    on_click(v, cx);
-                }))
-                .child(icon(glyph, BUTTON_ICON_SIZE * scale, icon_fg))
+            find_toggle_button(id, glyph, active, tip, cx).on_click(cx.listener(move |v, _, _, cx| {
+                on_click(v, cx);
+            }))
         };
 
         let action_btn = |id: &'static str, glyph: &'static str, enabled: bool, active: bool, tip: &'static str| {
-            let active_bg = color(cx, "inputOption.activeBackground");
-            let active_border = color(cx, "inputOption.activeBorder");
-            let icon_fg: Hsla = if !enabled {
-                disabled_fg
-            } else if active {
-                color(cx, "inputOption.activeForeground")
-            } else {
-                fg
-            };
-            div()
-                .id(id)
-                .ml(px(BUTTON_MARGIN_LEFT * scale))
-                .w(px(BUTTON_SIZE * scale))
-                .h(px(BUTTON_SIZE * scale))
-                .p(px(BUTTON_PAD * scale))
-                .rounded(px(BUTTON_RADIUS * scale))
-                .border(px(BORDER))
-                .border_color(if active { active_border } else { gpui::transparent_black() })
-                .when(active, |d| d.bg(active_bg))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(enabled, |d| d.cursor_pointer())
-                .tooltip(tooltip(tip))
-                .child(icon(glyph, BUTTON_ICON_SIZE * scale, icon_fg))
+            find_action_button(id, glyph, enabled, active, tip, cx)
         };
 
         let find_box = div()
@@ -594,18 +687,11 @@ impl EditorView {
             .flex()
             .items_center()
             .text_size(px(FONT_SIZE * scale))
-            .child(
-                div()
-                    .min_w(px(MATCH_COUNT_MIN_WIDTH * scale))
-                    .ml(px(BUTTON_MARGIN_LEFT * scale))
-                    .pt(px(2.0 * scale))
-                    .pl(px(2.0 * scale))
-                    .h(px(INPUT_HEIGHT * scale))
-                    .line_height(px(MATCH_COUNT_LINE_HEIGHT * scale))
-                    .text_color(count_color)
-                    .whitespace_nowrap()
-                    .child(w.state.count_label()),
-            )
+            .child(find_count_badge(
+                w.state.count_label(),
+                !has_matches && !w.state.query.pattern.is_empty(),
+                cx,
+            ))
             .child(
                 action_btn("find-prev", "arrow-up", has_matches, false, "Previous Match").on_click(cx.listener(|v, _, window, cx| {
                     v.find_prev(window, cx);
@@ -646,18 +732,7 @@ impl EditorView {
                 )
         });
 
-        let error_row = w.state.error.as_ref().map(|msg| {
-            div()
-                .mt(px(2.0 * scale))
-                .px(px(4.0 * scale))
-                .py(px(2.0 * scale))
-                .bg(color(cx, "inputValidation.errorBackground"))
-                .text_color(color(cx, "inputValidation.errorForeground"))
-                .border(px(BORDER))
-                .border_color(color(cx, "inputValidation.errorBorder"))
-                .text_size(px(FONT_SIZE * scale))
-                .child(msg.clone())
-        });
+        let error_row = w.state.error.as_deref().map(|msg| find_error_banner(msg, cx));
 
         let toggle_replace = div()
             .id("find-toggle-replace")
@@ -679,33 +754,8 @@ impl EditorView {
         let right_offset: Pixels = px(scrollbar_width(scale) + WIDGET_RIGHT_GAP * scale);
 
         Some(
-            div()
-                .id("find-widget")
-                .absolute()
-                .top(px(WIDGET_TOP_MARGIN * scale))
-                .right(right_offset)
-                .w(px(WIDGET_WIDTH * scale))
-                .min_h(px(total_h * scale))
-                .pl(px(WIDGET_PAD_LEFT * scale))
-                .pr(px(WIDGET_PAD_RIGHT * scale))
-                .bg(color(cx, "editorWidget.background"))
-                .text_color(fg)
-                .font_family("Segoe UI")
-                .border(px(BORDER))
-                .border_color(color(cx, "widget.border"))
-                .rounded(px(WIDGET_RADIUS * scale))
-                .shadow(vec![BoxShadow {
-                    color: shadow,
-                    offset: point(px(0.0), px(0.0)),
-                    blur_radius: px(8.0 * scale),
-                    spread_radius: px(0.0),
-                    inset: false,
-                }])
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            find_widget_shell("find-widget", right_offset, total_h, cx)
                 .on_key_down(cx.listener(Self::on_find_key_down))
-                .flex()
-                .flex_col()
                 .child(
                     div()
                         .h(px(total_h * scale))

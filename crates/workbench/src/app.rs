@@ -1007,18 +1007,33 @@ impl Workbench {
 
         ctx.set_bool("editorTextFocus", editor_text_focus);
         ctx.set_bool("editorFocus", editor_focus);
-        let any_input = editor_text_focus || find_input_focus || quick_input_focus || search_focus || rename_input_visible;
-        ctx.set_bool("textInputFocus", any_input);
-        ctx.set_bool("inputFocus", any_input);
 
         ctx.set_bool("terminalProcessSupported", cfg!(windows));
         ctx.set_bool("terminalHasBeenCreated", self.terminals.created);
         let active_terminal = self.terminals.active_view();
         let terminal_focus = self.focused_terminal(window, cx).is_some();
+        let terminal_find_visible = active_terminal.is_some_and(|v| v.read(cx).find_is_visible());
+        let terminal_find_input_focused = self.terminal_shown()
+            && active_terminal.is_some_and(|v| v.read(cx).find_input_focused(window, cx));
+        let terminal_find_focused = self.terminal_shown()
+            && active_terminal.is_some_and(|v| v.read(cx).find_widget_focused(window, cx));
+        let terminal_focus_in_any = terminal_focus || terminal_find_focused;
+        let any_input = editor_text_focus
+            || find_input_focus
+            || quick_input_focus
+            || search_focus
+            || rename_input_visible
+            || terminal_find_input_focused;
+        ctx.set_bool("textInputFocus", any_input);
+        ctx.set_bool("inputFocus", any_input);
         let terminal_text_selected = active_terminal.is_some_and(|v| v.read(cx).has_selection());
         let terminal_alt_buffer = active_terminal.is_some_and(|v| v.read(cx).instance.screen.modes().alt_screen);
         ctx.set_bool("terminalIsOpen", !self.terminals.is_empty());
         ctx.set_bool("terminalFocus", terminal_focus);
+        ctx.set_bool("terminalFocusInAny", terminal_focus_in_any);
+        ctx.set_bool("terminalFindVisible", terminal_find_visible);
+        ctx.set_bool("terminalFindFocused", terminal_find_focused);
+        ctx.set_bool("terminalFindInputFocused", terminal_find_input_focused);
         ctx.set_bool("terminalSplitPaneActive", self.terminals.is_split());
         ctx.set_bool("terminalTextSelected", terminal_text_selected);
         ctx.set_bool("terminalAltBufferActive", terminal_alt_buffer);

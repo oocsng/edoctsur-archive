@@ -1,5 +1,6 @@
 //! Integrated terminal instances and view in the bottom panel.
 mod element;
+pub(crate) mod find;
 pub(crate) mod shell_ui;
 mod skip_shell;
 pub(crate) mod suggest;
@@ -8,6 +9,7 @@ mod tests;
 mod view;
 
 pub use element::resolve_color;
+pub use find::{TerminalFindState, TerminalMatch};
 use skip_shell::should_skip_shell;
 pub use view::{
     RESIZE_PANE_CELL_COUNT, SPLIT_PANE_MIN_SIZE, TERMINAL_TABS_ACTIONBAR_MIN_WIDTH,
@@ -119,6 +121,49 @@ impl Workbench {
             }
             "runRecentCommand" => {
                 self.open_run_recent_command(window, cx);
+            }
+            "focusFind" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| v.find_reveal(window, cx));
+                }
+            }
+            "hideFind" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| {
+                        v.find_hide(window, cx);
+                    });
+                }
+            }
+            "findNext" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| v.find_next(window, cx));
+                }
+            }
+            "findPrevious" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| v.find_previous(window, cx));
+                }
+            }
+            "toggleFindCaseSensitive" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| {
+                        v.find_toggle_case(cx);
+                    });
+                }
+            }
+            "toggleFindWholeWord" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| {
+                        v.find_toggle_whole_word(cx);
+                    });
+                }
+            }
+            "toggleFindRegex" => {
+                if let Some(v) = self.terminals.active_view().cloned() {
+                    v.update(cx, |v, cx| {
+                        v.find_toggle_regex(cx);
+                    });
+                }
             }
             _ => {
                 return match self.terminals.active_view() {

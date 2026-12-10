@@ -1,5 +1,6 @@
 //! Terminal view: PTY lifecycle, keyboard/IME input, mouse selection and scrollback.
 use super::element::{LEFT_PADDING, SCROLLBAR_WIDTH, resolve_color};
+use super::find::{FindHistory, TerminalFindWidget};
 use super::shell_ui::{
     DECORATION_DEFAULT_DIMENSION, compute_sticky_scroll, decoration_scale, decoration_style,
     decoration_tooltip, navigate_command_scroll_offset,
@@ -374,6 +375,9 @@ pub struct TerminalView {
     _paste_timer: Option<gpui::Task<()>>,
     last_prompt_input: PromptInputModel,
     pub(super) initial_hint_dismissed: bool,
+    pub(super) find: Option<TerminalFindWidget>,
+    pub(super) last_find_query: edoctsur_search::TextQuery,
+    pub(super) find_history: FindHistory,
     #[cfg(test)]
     pub(crate) test_writes: Option<Vec<Vec<u8>>>,
     #[cfg(test)]
@@ -438,6 +442,9 @@ impl TerminalView {
             _paste_timer: None,
             last_prompt_input: PromptInputModel::default(),
             initial_hint_dismissed: false,
+            find: None,
+            last_find_query: edoctsur_search::TextQuery::default(),
+            find_history: FindHistory::default(),
             #[cfg(test)]
             test_writes: None,
             #[cfg(test)]
@@ -699,6 +706,7 @@ impl TerminalView {
             self.schedule_title_check(cx);
         }
         if changed {
+            self.find_refresh_for_buffer_change(cx);
             cx.notify();
         }
     }
@@ -1121,6 +1129,7 @@ impl TerminalView {
                 self.drag = None;
                 self.scroll_offset = 0;
                 self.hide_suggest_widget(cx);
+                self.find_refresh_for_buffer_change(cx);
                 cx.notify();
             }
             "triggerSuggest" => {
@@ -1285,7 +1294,10 @@ impl TerminalView {
 
     /// Keys the workbench did not take (see `Workbench::on_key_capture`). Plain text is left to
     /// propagate so it arrives through the input handler.
-    fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find_input_focused(window, cx) {
+            return;
+        }
         if !self.initial_hint_dismissed {
             self.initial_hint_dismissed = true;
             cx.notify();
@@ -1447,6 +1459,7 @@ impl TerminalView {
         cx.emit(TerminalEvent::Focused(self.instance.id));
         self.blink.restart(Instant::now());
         self.hide_suggest_widget(cx);
+        self.clear_active_find_decoration();
         // xterm.js SelectionService.ts:437-447: Shift forces local selection while tracking.
         let tracking = self.instance.screen.modes().mouse_protocol != MouseProtocol::None;
         if tracking && !ev.modifiers.shift {
@@ -1932,6 +1945,7 @@ impl Render for TerminalView {
 
         let initial_hint = self.render_initial_hint(window, cx);
         let suggest_widget = self.render_suggest_widget(f32::from(window.viewport_size().height), cx);
+        let find_widget = self.render_find_widget(cx);
 
         div()
             .id(("terminal-view", self.instance.id))
@@ -1968,6 +1982,7 @@ impl Render for TerminalView {
             .children(gutter_overlays)
             .children(sticky_overlay)
             .children(initial_hint)
+            .children(find_widget)
             // Deferred so a widget flipped above a short panel paints over the editor instead of being clipped.
             .children(suggest_widget.map(|w| deferred(w).with_priority(1)))
     }
