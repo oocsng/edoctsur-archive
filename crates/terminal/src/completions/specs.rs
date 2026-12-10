@@ -450,6 +450,14 @@ pub fn read_local_git_branches(cwd: &Path) -> Vec<String> {
 /// Evaluates declarative command specs (`cd`, `git`, and all JSON specs under
 /// `assets/terminal/specs/`) for argument position.
 pub fn complete_spec(parsed: &ParsedLine<'_>, cwd: Option<&Path>) -> Option<SpecResult> {
+    complete_spec_with_env(parsed, cwd, None)
+}
+
+pub(super) fn complete_spec_with_env(
+    parsed: &ParsedLine<'_>,
+    cwd: Option<&Path>,
+    path_env: Option<&str>,
+) -> Option<SpecResult> {
     let cmd = strip_exe_ext(parsed.command).to_ascii_lowercase();
     match cmd.as_str() {
         "cd" => {
@@ -475,7 +483,7 @@ pub fn complete_spec(parsed: &ParsedLine<'_>, cwd: Option<&Path>) -> Option<Spec
             })
         }
         "git" => Some(complete_git(parsed, cwd)),
-        _ => super::spec_engine::complete_json_spec(&cmd, parsed, cwd),
+        _ => super::spec_engine::complete_json_spec_with_env(&cmd, parsed, cwd, path_env),
     }
 }
 

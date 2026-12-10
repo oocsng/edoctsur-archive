@@ -3,11 +3,16 @@
 
 pub mod builtins;
 pub mod fs;
+mod generators;
+mod generators_cargo;
+mod generators_docker;
 pub mod path_exec;
 mod spec_engine;
 pub mod specs;
 pub mod tokens;
 
+#[cfg(test)]
+mod generators_tests;
 #[cfg(test)]
 mod tests;
 
@@ -132,7 +137,9 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
                     .path_env
                     .is_some_and(|p| path_exec::has_path_command(p, &cmd, None));
 
-            if command_available && let Some(spec) = specs::complete_spec(&parsed, req.cwd) {
+            if command_available
+                && let Some(spec) = specs::complete_spec_with_env(&parsed, req.cwd, req.path_env)
+            {
                 let mut items = spec.items;
                 if spec.show_files || spec.show_directories {
                     items.extend(fs::resolve_resources(
