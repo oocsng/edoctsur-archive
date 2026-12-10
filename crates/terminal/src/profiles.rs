@@ -11,6 +11,8 @@ pub struct Profile {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, Option<String>)>,
+    /// Codicon name (Code-OSS `terminalPlatformConfiguration.ts:226-248`, default `terminal`).
+    pub icon: String,
 }
 
 /// Detect Windows shell profiles and merge `terminal.integrated.profiles.windows`.
@@ -32,6 +34,8 @@ pub fn windows_profiles(
             path: path.clone(),
             args: Vec::new(),
             env: Vec::new(),
+            // Code-OSS `terminalPlatformConfiguration.ts:235`.
+            icon: "terminal-powershell".to_string(),
         });
     }
     profiles.push(Profile {
@@ -39,6 +43,8 @@ pub fn windows_profiles(
         path: Path::new(&system_root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
         args: Vec::new(),
         env: Vec::new(),
+        // Code-OSS `terminalPlatformConfiguration.ts:235`.
+        icon: "terminal-powershell".to_string(),
     });
     if let Some(path) = &git_bash_path {
         profiles.push(Profile {
@@ -46,6 +52,8 @@ pub fn windows_profiles(
             path: path.clone(),
             args: vec!["--login".to_string(), "-i".to_string()],
             env: Vec::new(),
+            // Code-OSS `terminalPlatformConfiguration.ts:247`.
+            icon: "terminal-git-bash".to_string(),
         });
     }
     profiles.push(Profile {
@@ -53,6 +61,8 @@ pub fn windows_profiles(
         path: Path::new(&system_root).join(r"System32\cmd.exe"),
         args: Vec::new(),
         env: Vec::new(),
+        // Code-OSS `terminalPlatformConfiguration.ts:243`.
+        icon: "terminal-cmd".to_string(),
     });
 
     if let Some(Value::Object(map)) = user {
@@ -93,11 +103,24 @@ pub fn windows_profiles(
                 None => Vec::new(),
             };
 
+            // Code-OSS `terminal.integrated.tabs.defaultIcon` defaults to `terminal`.
+            let icon = obj
+                .get("icon")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| match source {
+                    Some("PowerShell") => "terminal-powershell".to_string(),
+                    Some("Git Bash") => "terminal-git-bash".to_string(),
+                    _ => "terminal".to_string(),
+                });
+
             let profile = Profile {
                 name: name.clone(),
                 path,
                 args,
                 env: env_vars,
+                icon,
             };
             if let Some(existing) = profiles.iter_mut().find(|p| p.name == *name) {
                 *existing = profile;
@@ -387,5 +410,23 @@ mod tests {
             "Windows PowerShell"
         );
         assert!(default_profile(&[], None).is_none());
+    }
+
+    #[test]
+    fn profile_icons_match_code_oss() {
+        let env = make_env(&[("SystemRoot", r"C:\Win"), ("ProgramFiles", r"C:\PF")]);
+        let exists = make_exists(&[r"C:\PF\PowerShell\7\pwsh.exe", r"C:\PF\Git\bin\bash.exe"]);
+        let user = serde_json::json!({
+            "Custom": { "path": r"C:\x\sh.exe" },
+            "With Icon": { "path": r"C:\x\sh.exe", "icon": "terminal-bash" }
+        });
+        let profiles = windows_profiles(Some(&user), &env, &exists);
+        let icon_of = |name: &str| profiles.iter().find(|p| p.name == name).unwrap().icon.as_str();
+        assert_eq!(icon_of("PowerShell"), "terminal-powershell");
+        assert_eq!(icon_of("Windows PowerShell"), "terminal-powershell");
+        assert_eq!(icon_of("Git Bash"), "terminal-git-bash");
+        assert_eq!(icon_of("Command Prompt"), "terminal-cmd");
+        assert_eq!(icon_of("Custom"), "terminal");
+        assert_eq!(icon_of("With Icon"), "terminal-bash");
     }
 }

@@ -41,11 +41,12 @@ pub struct LayoutState {
     pub panel_visible: bool,
     /// Stored or user-resized panel height in logical px; `None` derives from the window size.
     pub panel_height: Option<f32>,
+    pub panel_maximized: bool,
 }
 
 impl Default for LayoutState {
     fn default() -> Self {
-        Self { sidebar_visible: true, sidebar_width: None, panel_visible: false, panel_height: None }
+        Self { sidebar_visible: true, sidebar_width: None, panel_visible: false, panel_height: None, panel_maximized: false }
     }
 }
 
@@ -112,11 +113,15 @@ pub fn compute(window_w: f32, window_h: f32, s: &LayoutState, scale: f32) -> Par
     let editor_w = (w - editor_x - gap).max(0.0);
     let panel_h = if s.panel_visible {
         let logical_h = s.panel_height.unwrap_or_else(|| default_panel_height(h / scale));
-        (logical_h * scale).min(card_h)
+        if s.panel_maximized { card_h } else { (logical_h * scale).min(card_h) }
     } else {
         0.0
     };
-    let editor_h = if s.panel_visible { (card_h - panel_h - gap).max(0.0) } else { card_h };
+    let editor_h = if s.panel_visible {
+        if s.panel_maximized { 0.0 } else { (card_h - panel_h - gap).max(0.0) }
+    } else {
+        card_h
+    };
     Parts {
         title_bar: rect(0.0, 0.0, w, title_h),
         activity_bar: rect(activity_x, body_y, activity_w, card_h),
@@ -136,6 +141,7 @@ pub fn resize_sidebar(window_w: f32, s: &mut LayoutState, new_width: f32, scale:
 
 /// Clamped to [PANEL_MIN, editor card height - CARD_GAP - TAB_HEIGHT].
 pub fn resize_panel(window_h: f32, s: &mut LayoutState, new_height: f32, scale: f32) {
+    s.panel_maximized = false;
     let area = window_h / scale - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT - CARD_GAP;
     let max = (area - CARD_GAP - TAB_HEIGHT).max(PANEL_MIN);
     s.panel_height = Some((new_height / scale).clamp(PANEL_MIN, max));
@@ -310,6 +316,7 @@ mod tests {
             sidebar_width: Some(260.0),
             panel_visible: true,
             panel_height: Some(180.0),
+            panel_maximized: false,
         };
         let p = compute(1184.0, 792.0, &stored, 1.25);
         assert_eq!(p.side_bar.unwrap().w, 260.0 * 1.25);
