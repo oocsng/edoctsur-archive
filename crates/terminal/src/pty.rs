@@ -433,6 +433,7 @@ mod tests {
             path: PathBuf::from(root).join(r"System32\cmd.exe"),
             args: args.iter().map(|s| (*s).to_string()).collect(),
             env: Vec::new(),
+            icon: "terminal-cmd".to_string(),
         }
     }
 

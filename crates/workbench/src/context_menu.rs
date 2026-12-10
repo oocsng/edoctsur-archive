@@ -1,9 +1,10 @@
 //! Pop-up context menu positioned at a window point, shared by editors and the Manage gear.
 use crate::app::Workbench;
 use crate::colors::{color, color_or};
+use crate::icons::icon;
 use crate::scale::ui_scale;
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Size, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Size, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -11,6 +12,7 @@ pub type MenuAction = Rc<dyn Fn(&mut Workbench, &mut Window, &mut Context<Workbe
 
 pub enum MenuEntry {
     Action { label: String, keys: Option<String>, enabled: bool, run: MenuAction },
+    Submenu { label: String, entries: Vec<MenuEntry> },
     Separator,
 }
 
@@ -27,6 +29,7 @@ pub struct ContextMenu {
     pub at: Point<Pixels>,
     pub entries: Vec<MenuEntry>,
     pub above: bool,
+    pub open_submenu: Option<usize>,
 }
 
 const MIN_WIDTH: f32 = 220.0;
@@ -54,40 +57,133 @@ impl Workbench {
         let border = color(cx, "menu.border");
         let sep_bg = color_or(cx, &["menu.separatorBackground", "menu.border"]);
 
-        let rows: Vec<_> = menu
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(i, entry)| match entry {
-                MenuEntry::Separator => div().h(px(1.0)).my(px(SEP_MARGIN_Y * s)).bg(sep_bg).into_any_element(),
-                MenuEntry::Action { label, keys, enabled, run } => {
-                    let row = div()
-                        .id(("context-menu-item", i))
-                        .debug_selector(move || format!("context-menu-item-{i}"))
-                        .h(px(ROW_HEIGHT * s))
-                        .px(px(PAD_X * s))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(GAP * s))
-                        .child(label.clone())
-                        .children(keys.clone().map(|k| div().opacity(0.8).child(k)));
-                    if *enabled {
-                        let run = run.clone();
-                        row.cursor_pointer()
-                            .hover(move |st| st.bg(sel_bg).text_color(sel_fg))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.context_menu = None;
-                                run(this, window, cx);
-                                cx.notify();
-                            }))
-                            .into_any_element()
-                    } else {
-                        row.opacity(0.4).into_any_element()
+        let render_entries = |entries: &[MenuEntry], prefix: &'static str, allow_sub: bool, cx: &mut Context<Self>| -> Vec<AnyElement> {
+            entries
+                .iter()
+                .enumerate()
+                .map(|(i, entry)| match entry {
+                    MenuEntry::Separator => div().h(px(1.0)).my(px(SEP_MARGIN_Y * s)).bg(sep_bg).into_any_element(),
+                    MenuEntry::Action { label, keys, enabled, run } => {
+                        let row = div()
+                            .id((prefix, i))
+                            .debug_selector(move || format!("{prefix}-{i}"))
+                            .h(px(ROW_HEIGHT * s))
+                            .px(px(PAD_X * s))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(GAP * s))
+                            .child(label.clone())
+                            .children(keys.clone().map(|k| div().opacity(0.8).child(k)));
+                        if *enabled {
+                            let run = run.clone();
+                            row.cursor_pointer()
+                                .hover(move |st| st.bg(sel_bg).text_color(sel_fg))
+                                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                                    if *over && allow_sub && let Some(m) = &mut this.context_menu && m.open_submenu.is_some() {
+                                        m.open_submenu = None;
+                                        cx.notify();
+                                    }
+                                }))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.context_menu = None;
+                                    run(this, window, cx);
+                                    cx.notify();
+                                }))
+                                .into_any_element()
+                        } else {
+                            row.opacity(0.4).into_any_element()
+                        }
                     }
-                }
-            })
-            .collect();
+                    MenuEntry::Submenu { label, entries: sub_entries } => {
+                        let is_open = allow_sub && menu.open_submenu == Some(i);
+                        let sub_panel = is_open.then(|| {
+                            let sub_rows = sub_entries
+                                .iter()
+                                .enumerate()
+                                .map(|(si, se)| match se {
+                                    MenuEntry::Separator => div().h(px(1.0)).my(px(SEP_MARGIN_Y * s)).bg(sep_bg).into_any_element(),
+                                    MenuEntry::Action { label, keys, enabled, run } => {
+                                        let r = div()
+                                            .id(("context-submenu-item", si))
+                                            .debug_selector(move || format!("context-submenu-item-{si}"))
+                                            .h(px(ROW_HEIGHT * s))
+                                            .px(px(PAD_X * s))
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap(px(GAP * s))
+                                            .child(label.clone())
+                                            .children(keys.clone().map(|k| div().opacity(0.8).child(k)));
+                                        if *enabled {
+                                            let run = run.clone();
+                                            r.cursor_pointer()
+                                                .hover(move |st| st.bg(sel_bg).text_color(sel_fg))
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.context_menu = None;
+                                                    run(this, window, cx);
+                                                    cx.notify();
+                                                }))
+                                                .into_any_element()
+                                        } else {
+                                            r.opacity(0.4).into_any_element()
+                                        }
+                                    }
+                                    MenuEntry::Submenu { label, .. } => div().h(px(ROW_HEIGHT * s)).px(px(PAD_X * s)).child(label.clone()).into_any_element(),
+                                })
+                                .collect::<Vec<_>>();
+                            div()
+                                .id(("context-submenu", i))
+                                .debug_selector(|| "context-submenu".into())
+                                .absolute()
+                                .top(px(-PAD_Y * s))
+                                .right(px(MIN_WIDTH * s - 2.0))
+                                .min_w(px(MIN_WIDTH * s))
+                                .py(px(PAD_Y * s))
+                                .bg(bg)
+                                .text_color(fg)
+                                .border_1()
+                                .border_color(border)
+                                .rounded(px(RADIUS * s))
+                                .occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .children(sub_rows)
+                        });
+                        div()
+                            .id((prefix, i))
+                            .debug_selector(move || format!("{prefix}-{i}"))
+                            .relative()
+                            .h(px(ROW_HEIGHT * s))
+                            .px(px(PAD_X * s))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(GAP * s))
+                            .cursor_pointer()
+                            .hover(move |st| st.bg(sel_bg).text_color(sel_fg))
+                            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                                if *over && let Some(m) = &mut this.context_menu && m.open_submenu != Some(i) {
+                                    m.open_submenu = Some(i);
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(m) = &mut this.context_menu {
+                                    m.open_submenu = Some(i);
+                                    cx.notify();
+                                }
+                            }))
+                            .child(label.clone())
+                            .child(icon("chevron-right", 14. * s, fg))
+                            .children(sub_panel)
+                            .into_any_element()
+                    }
+                })
+                .collect()
+        };
+        let rows = render_entries(&menu.entries, "context-menu-item", true, cx);
 
         let est_h: f32 = PAD_Y * 2.0 * s
             + 2.0
@@ -95,7 +191,7 @@ impl Workbench {
                 .entries
                 .iter()
                 .map(|e| match e {
-                    MenuEntry::Action { .. } => ROW_HEIGHT * s,
+                    MenuEntry::Action { .. } | MenuEntry::Submenu { .. } => ROW_HEIGHT * s,
                     MenuEntry::Separator => 1.0 + SEP_MARGIN_Y * 2.0 * s,
                 })
                 .sum::<f32>();
@@ -157,6 +253,7 @@ mod tests {
             move || ContextMenu {
                 at: point(px(120.0), px(120.0)),
                 above: false,
+                open_submenu: None,
                 entries: vec![
                     MenuEntry::Action {
                         label: "Reset Setting".into(),

@@ -88,13 +88,11 @@ fn setup_headless_terminal(
         wb.layout.panel_visible = true;
         let view = cx.new(|cx| TerminalView::new_headless(1, &settings, cx));
         window.focus(&view.focus_handle(cx), cx);
-        wb.terminals.list.push(view);
-        wb.terminals.created = true;
-        wb.terminals.active = 0;
+        wb.terminals.push_group(view);
         wb
     });
     vcx.run_until_parked();
-    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.active_view().unwrap().clone());
     (wb, view, vcx)
 }
 
@@ -148,8 +146,8 @@ fn wait_until(
 
 fn cleanup_terminals(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) {
     wb.update(vcx, |wb, cx| {
-        while !wb.terminals.list.is_empty() {
-            wb.kill_terminal(0, cx);
+        while !wb.terminals.is_empty() {
+            wb.kill_terminal_pane(0, 0, cx);
         }
     });
     vcx.run_until_parked();
@@ -158,15 +156,15 @@ fn cleanup_terminals(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) {
 #[gpui::test]
 fn terminal_tab_creates_first_terminal(cx: &mut TestAppContext) {
     let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
-    assert!(wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty()));
+    assert!(wb.read_with(vcx, |wb, _| wb.terminals.is_empty()));
 
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
     vcx.simulate_click(tab.center(), Modifiers::none());
     vcx.run_until_parked();
 
     let (count, title) = wb.read_with(vcx, |wb, cx| {
-        let count = wb.terminals.list.len();
-        let title = wb.terminals.list.first().map(|v| v.read(cx).instance.title.clone());
+        let count = wb.terminals.instance_count();
+        let title = wb.terminals.active_view().map(|v| v.read(cx).instance.title.clone());
         (count, title)
     });
     cleanup_terminals(&wb, vcx);
@@ -182,7 +180,7 @@ fn dragging_the_panel_sash_keeps_terminal_focus(cx: &mut TestAppContext) {
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
     vcx.simulate_click(tab.center(), Modifiers::none());
     vcx.run_until_parked();
-    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.active_view().unwrap().clone());
     let focused = |vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| view.focus_handle(cx).is_focused(window));
     assert!(focused(vcx));
 
@@ -210,8 +208,8 @@ fn kill_focuses_the_next_terminal(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     // Code-OSS killInstance: showPanel(true) focuses the active terminal when any is left.
     let focused = wb.update_in(vcx, |wb, window, cx| {
-        let v = &wb.terminals.list[wb.terminals.active];
-        (wb.terminals.list.len(), v.focus_handle(cx).is_focused(window))
+        let v = wb.terminals.active_view().unwrap();
+        (wb.terminals.instance_count(), v.focus_handle(cx).is_focused(window))
     });
     cleanup_terminals(&wb, vcx);
     assert_eq!(focused, (1, true));
@@ -237,7 +235,7 @@ fn output_reaches_screen(cx: &mut TestAppContext) {
     vcx.simulate_click(tab.center(), Modifiers::none());
     vcx.run_until_parked();
 
-    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.active_view().unwrap().clone());
     view.update(vcx, |v, _| {
         v.instance.pty.as_ref().expect("pty should be running").write(b"echo b2-ok\r").unwrap();
     });
@@ -256,13 +254,13 @@ fn exit_zero_closes(cx: &mut TestAppContext) {
     vcx.simulate_click(tab.center(), Modifiers::none());
     vcx.run_until_parked();
 
-    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.active_view().unwrap().clone());
     view.update(vcx, |v, _| {
         v.instance.pty.as_ref().expect("pty should be running").write(b"exit\r").unwrap();
     });
 
     let closed = wait_until(vcx, Duration::from_secs(5), |vcx| {
-        wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty())
+        wb.read_with(vcx, |wb, _| wb.terminals.is_empty())
     });
     let notif_count = wb.read_with(vcx, |wb, _| wb.notifications.items.len());
     cleanup_terminals(&wb, vcx);
@@ -281,7 +279,7 @@ fn exit_nonzero_notifies_and_closes(cx: &mut TestAppContext) {
     vcx.background_executor.advance_clock(Duration::from_millis(500));
     vcx.run_until_parked();
 
-    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.active_view().unwrap().clone());
     view.update(vcx, |v, _| {
         v.instance.pty.as_ref().expect("pty should be running").write(b"exit 3\r").unwrap();
     });
@@ -291,7 +289,7 @@ fn exit_nonzero_notifies_and_closes(cx: &mut TestAppContext) {
         cmd_exe_path().display()
     );
     let closed = wait_until(vcx, Duration::from_secs(5), |vcx| {
-        wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty())
+        wb.read_with(vcx, |wb, _| wb.terminals.is_empty())
     });
     let (panel_visible, notif) = wb.read_with(vcx, |wb, _| {
         let n = wb.notifications.items.first().map(|n| {
@@ -326,7 +324,7 @@ fn ctrl_d_then_exit_nonzero_no_notification(cx: &mut TestAppContext) {
     vcx.background_executor.advance_clock(Duration::from_millis(500));
     vcx.run_until_parked();
 
-    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.active_view().unwrap().clone());
     view.update(vcx, |v, cx| {
         v.write_bytes(b"exit 3\r", cx);
         // Simulate Ctrl+D as the last input sent to the PTY (Code-OSS terminalInstance.ts:1788).
@@ -334,7 +332,7 @@ fn ctrl_d_then_exit_nonzero_no_notification(cx: &mut TestAppContext) {
     });
 
     let closed = wait_until(vcx, Duration::from_secs(5), |vcx| {
-        wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty())
+        wb.read_with(vcx, |wb, _| wb.terminals.is_empty())
     });
     let notif_count = wb.read_with(vcx, |wb, _| wb.notifications.items.len());
     cleanup_terminals(&wb, vcx);
@@ -360,7 +358,7 @@ fn launch_failure_message(cx: &mut TestAppContext) {
     let (count1, exit1, action1) = wb1.read_with(vcx1, |wb, _| {
         let n = wb.notifications.items.first();
         (
-            wb.terminals.list.len(),
+            wb.terminals.instance_count(),
             n.map(|n| (n.severity, n.message.clone())),
             n.and_then(|n| n.actions.first().map(|a| a.label.clone())),
         )
@@ -386,7 +384,7 @@ fn launch_failure_message(cx: &mut TestAppContext) {
     let (count2, exit2, action2) = wb2.read_with(vcx2, |wb, _| {
         let n = wb.notifications.items.first();
         (
-            wb.terminals.list.len(),
+            wb.terminals.instance_count(),
             n.map(|n| (n.severity, n.message.clone())),
             n.and_then(|n| n.actions.first().map(|a| a.label.clone())),
         )
@@ -885,7 +883,7 @@ fn panel_state(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> (bool, us
         (
             wb.layout.panel_visible,
             wb.panel_tab,
-            wb.terminals.list.len(),
+            wb.terminals.instance_count(),
             wb.context_keys(window, cx).get_bool("terminalFocus"),
         )
     })
@@ -919,7 +917,7 @@ fn toggle_terminal(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tabs_list_shows_at_two(cx: &mut TestAppContext) {
     let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
-    let active = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| (wb.terminals.list.len(), wb.terminals.active));
+    let active = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| (wb.terminals.group_count(), wb.terminals.active_group));
 
     vcx.simulate_keystrokes("ctrl-shift-`");
     vcx.run_until_parked();
@@ -945,12 +943,12 @@ fn tabs_list_shows_at_two(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("ctrl-pageup");
     let previous = active(vcx).1;
 
-    let ids = wb.read_with(vcx, |wb, cx| wb.terminals.list.iter().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
+    let ids = wb.read_with(vcx, |wb, cx| wb.terminals.all_views().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
     if let Some(trash) = vcx.debug_bounds("terminal-tab-kill:1") {
         vcx.simulate_click(trash.center(), Modifiers::none());
         vcx.run_until_parked();
     }
-    let left = wb.read_with(vcx, |wb, cx| wb.terminals.list.iter().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
+    let left = wb.read_with(vcx, |wb, cx| wb.terminals.all_views().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
     let list_after = vcx.debug_bounds("terminal-tabs").is_some();
     cleanup_terminals(&wb, vcx);
 
@@ -975,22 +973,23 @@ fn panel_title_actions_create_and_kill(cx: &mut TestAppContext) {
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
     vcx.simulate_click(tab.center(), Modifiers::none());
     vcx.run_until_parked();
-    let count = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| wb.terminals.list.len());
+    let count = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| wb.terminals.instance_count());
 
-    let add = vcx.debug_bounds("panel-action:New Terminal");
-    if let Some(add) = add {
-        vcx.simulate_click(add.center(), Modifiers::none());
-        vcx.run_until_parked();
-    }
+    // 1 group: header shows Kill Terminal; killing the only terminal hides the panel.
+    let kill = vcx.debug_bounds("panel-action:Kill Terminal").expect("1 group shows Kill Terminal");
+    vcx.simulate_click(kill.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let after_kill = count(vcx);
+
+    // Reopen and click New Terminal to create a second group.
+    wb.update_in(vcx, |wb, window, cx| wb.focus_terminal(window, cx));
+    vcx.run_until_parked();
+    let add = vcx.debug_bounds("panel-action:New Terminal").expect("New Terminal action");
+    vcx.simulate_click(add.center(), Modifiers::none());
+    vcx.run_until_parked();
     let added = count(vcx);
-    let kill = vcx.debug_bounds("panel-action:Kill Terminal");
-    if let Some(kill) = kill {
-        vcx.simulate_click(kill.center(), Modifiers::none());
-        vcx.run_until_parked();
-    }
-    let killed = count(vcx);
     cleanup_terminals(&wb, vcx);
-    assert_eq!((added, killed), (2, 1));
+    assert_eq!((after_kill, added), (0, 2));
 }
 
 #[gpui::test]
@@ -1045,4 +1044,314 @@ fn buffer_commands(cx: &mut TestAppContext) {
         assert_eq!(screen_text(&v.instance.screen).trim_end(), "prompt>");
         assert!(!v.has_selection());
     });
+}
+
+// --- B3 panel header, splits, dropdown, tabs list & maximize tests ---
+
+#[gpui::test]
+fn header_states_and_maximize_match_code_oss(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    // Non-terminal tab still has Maximize Panel and Hide Panel.
+    assert!(vcx.debug_bounds("panel-action:Maximize Panel").is_some());
+    assert!(vcx.debug_bounds("panel-action:Hide Panel").is_some());
+
+    // Switch to Terminal tab (creates 1 group).
+    let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab");
+    vcx.simulate_click(tab.center(), Modifiers::none());
+    vcx.run_until_parked();
+
+    // 1 group (single terminal): label + New + Launch Profile + Split + Kill + More + Maximize + Hide.
+    assert!(vcx.debug_bounds("panel-action:terminal-label").is_some());
+    assert!(vcx.debug_bounds("panel-action:New Terminal").is_some());
+    assert!(vcx.debug_bounds("panel-action:Launch Profile...").is_some());
+    assert!(vcx.debug_bounds("panel-action:Split Terminal").is_some());
+    assert!(vcx.debug_bounds("panel-action:Kill Terminal").is_some());
+    assert!(vcx.debug_bounds("panel-action:More Actions...").is_some());
+    assert!(vcx.debug_bounds("panel-action:Maximize Panel").is_some());
+    assert!(vcx.debug_bounds("panel-action:Hide Panel").is_some());
+
+    // 1 group with split panes: still 1 group, so inline actions stay visible.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.split", window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-action:terminal-label").is_some());
+    assert!(vcx.debug_bounds("panel-action:Split Terminal").is_some());
+    assert!(vcx.debug_bounds("panel-action:Kill Terminal").is_some());
+
+    // 2 groups (tabs list shown, not narrow): only [+ dropdown] and [...] (plus panel's Maximize/Hide).
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-action:terminal-label").is_none());
+    assert!(vcx.debug_bounds("panel-action:Split Terminal").is_none());
+    assert!(vcx.debug_bounds("panel-action:Kill Terminal").is_none());
+    assert!(vcx.debug_bounds("panel-action:New Terminal").is_some());
+    assert!(vcx.debug_bounds("panel-action:More Actions...").is_some());
+
+    // Narrow tabs list (width < 63): label, Split, and Kill come back.
+    wb.update(vcx, |wb, cx| {
+        wb.terminals.set_tabs_width(46.0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-action:terminal-label").is_some());
+    assert!(vcx.debug_bounds("panel-action:Split Terminal").is_some());
+    assert!(vcx.debug_bounds("panel-action:Kill Terminal").is_some());
+
+    // Maximize Panel takes editor area height; Restore Panel returns to previous height.
+    let height_before = f32::from(vcx.debug_bounds("panel").expect("panel").size.height);
+    let max_btn = vcx.debug_bounds("panel-action:Maximize Panel").expect("Maximize Panel");
+    vcx.simulate_click(max_btn.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let height_max = f32::from(vcx.debug_bounds("panel").expect("panel").size.height);
+    assert!(height_max > height_before, "maximized panel ({height_max}) must be taller than {height_before}");
+    let restore_btn = vcx.debug_bounds("panel-action:Restore Panel").expect("Restore Panel when maximized");
+    vcx.simulate_click(restore_btn.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let height_restored = f32::from(vcx.debug_bounds("panel").expect("panel").size.height);
+    assert!((height_restored - height_before).abs() < 0.5, "restore must return to previous height");
+
+    // Hide Panel hides the panel.
+    let hide_btn = vcx.debug_bounds("panel-action:Hide Panel").expect("Hide Panel");
+    vcx.simulate_click(hide_btn.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(!wb.read_with(vcx, |wb, _| wb.layout.panel_visible));
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[test]
+fn dropdown_items_and_overflow_order() {
+    use crate::context_menu::MenuEntry;
+    use crate::panel::{build_terminal_dropdown_entries, build_terminal_overflow_entries};
+    use edoctsur_terminal::Profile;
+
+    let profiles = vec![
+        Profile { name: "PowerShell".into(), path: PathBuf::from("pwsh.exe"), args: vec![], env: vec![], icon: "terminal-powershell".into() },
+        Profile { name: "Git Bash".into(), path: PathBuf::from("bash.exe"), args: vec![], env: vec![], icon: "terminal-git-bash".into() },
+        Profile { name: "Command Prompt".into(), path: PathBuf::from("cmd.exe"), args: vec![], env: vec![], icon: "terminal-cmd".into() },
+    ];
+    let entries = build_terminal_dropdown_entries(&profiles, Some("Git Bash"));
+    let labels: Vec<&str> = entries
+        .iter()
+        .map(|e| match e {
+            MenuEntry::Action { label, .. } => label.as_str(),
+            MenuEntry::Submenu { label, .. } => label.as_str(),
+            MenuEntry::Separator => "---",
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            "New Terminal",
+            "Split Terminal",
+            "---",
+            "PowerShell",
+            "Git Bash (Default)",
+            "Command Prompt",
+            "Split Terminal with Profile",
+            "---",
+            "Configure Terminal Settings",
+            "Select Default Profile",
+        ]
+    );
+    let MenuEntry::Submenu { entries: sub, .. } = &entries[6] else {
+        panic!("expected Split Terminal with Profile submenu");
+    };
+    let sub_labels: Vec<&str> = sub
+        .iter()
+        .filter_map(|e| match e {
+            MenuEntry::Action { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sub_labels, vec!["PowerShell", "Git Bash (Default)", "Command Prompt"]);
+
+    let overflow = build_terminal_overflow_entries();
+    let overflow_labels: Vec<&str> = overflow
+        .iter()
+        .filter_map(|e| match e {
+            MenuEntry::Action { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(overflow_labels, vec!["Clear Terminal"]);
+}
+
+#[gpui::test]
+fn select_default_profile_writes_setting_and_configure_filters_settings(cx: &mut TestAppContext) {
+    let (dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.selectDefaultShell", window, cx);
+    });
+    vcx.run_until_parked();
+    let items = wb.read_with(vcx, |wb, _| wb.quick_items().iter().map(|i| i.label.clone()).collect::<Vec<_>>());
+    assert!(items.iter().any(|l| l == "Command Prompt"), "expected Command Prompt in profile picker, got {items:?}");
+
+    // Pick "Command Prompt" and verify settings.json is updated.
+    let idx = items.iter().position(|l| l == "Command Prompt").unwrap();
+    wb.update(vcx, |wb, cx| {
+        if let Some(q) = &mut wb.quick {
+            q.focus = idx;
+        }
+        cx.notify();
+    });
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(parsed["terminal.integrated.defaultProfile.windows"], "Command Prompt");
+
+    // Configure Terminal Settings opens Settings filtered to terminal.integrated.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.open_settings_filtered("terminal.integrated", window, cx);
+    });
+    vcx.run_until_parked();
+    let visible = wb.read_with(vcx, |wb, cx| {
+        wb.area
+            .content
+            .values()
+            .find_map(|c| match c {
+                crate::editor_area::TabContent::Settings(ed) => Some(ed.read(cx).visible_keys()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    });
+    assert!(!visible.is_empty());
+    assert!(visible.iter().all(|k| k.starts_with("terminal.integrated.")), "{visible:?}");
+}
+
+#[gpui::test]
+fn split_focus_kill_and_resize_panes(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+    });
+    vcx.run_until_parked();
+
+    let first_cwd = wb.read_with(vcx, |wb, cx| wb.terminals.active_view().unwrap().read(cx).cwd().clone());
+    assert!(!wb.update_in(vcx, |wb, window, cx| wb.context_keys(window, cx).get_bool("terminalSplitPaneActive")));
+
+    // Ctrl+Shift+5 splits active terminal, inserts after active pane, inherits cwd, focuses it, equalizes sizes.
+    vcx.simulate_keystrokes("ctrl-shift-5");
+    vcx.run_until_parked();
+    let (groups, panes, active_pane, sizes, split_cwd) = wb.read_with(vcx, |wb, cx| {
+        let g = wb.terminals.active_group().unwrap();
+        (
+            wb.terminals.group_count(),
+            g.panes.len(),
+            g.active_pane,
+            g.sizes.clone(),
+            g.active_view().unwrap().read(cx).cwd().clone(),
+        )
+    });
+    assert_eq!((groups, panes, active_pane), (1, 2, 1));
+    assert!((sizes[0] - 0.5).abs() < 0.01 && (sizes[1] - 0.5).abs() < 0.01);
+    assert_eq!(split_cwd, first_cwd);
+    assert!(wb.update_in(vcx, |wb, window, cx| wb.context_keys(window, cx).get_bool("terminalSplitPaneActive")));
+
+    // Split a 3rd pane -> inserted at index 2, sizes equalized to 1/3 each.
+    vcx.simulate_keystrokes("ctrl-shift-5");
+    vcx.run_until_parked();
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().panes.len()), 3);
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().active_pane), 2);
+
+    // Alt+Right wraps from 2 -> 0; Alt+Down moves 0 -> 1; Alt+Left moves 1 -> 0; Alt+Up wraps 0 -> 2.
+    vcx.simulate_keystrokes("alt-right");
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().active_pane), 0);
+    vcx.simulate_keystrokes("alt-down");
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().active_pane), 1);
+    vcx.simulate_keystrokes("alt-left");
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().active_pane), 0);
+    vcx.simulate_keystrokes("alt-up");
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().active_pane), 2);
+
+    // Ctrl+PageDown / Ctrl+PageUp switch groups, not panes (no-op with 1 group).
+    vcx.simulate_keystrokes("ctrl-pagedown");
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().active_pane), 2);
+
+    // Resize pane left/right changes sizes and clamps to 80px minimum.
+    let sizes_before = wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().sizes.clone());
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.resizePaneLeft", window, cx);
+    });
+    vcx.run_until_parked();
+    let sizes_after = wb.read_with(vcx, |wb, _| wb.terminals.active_group().unwrap().sizes.clone());
+    assert!(sizes_after[2] > sizes_before[2], "resizing last pane left grows it into its left neighbor");
+
+    // Killing pane 1 moves active_pane to same index (1, which was pane 2) and focuses it.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.terminals.active_group_mut().unwrap().active_pane = 1;
+        wb.run_command("workbench.action.terminal.kill", window, cx);
+    });
+    vcx.run_until_parked();
+    let (panes_left, active_after_kill, focused) = wb.update_in(vcx, |wb, window, cx| {
+        let g = wb.terminals.active_group().unwrap();
+        (g.panes.len(), g.active_pane, g.active_view().unwrap().focus_handle(cx).is_focused(window))
+    });
+    assert_eq!((panes_left, active_after_kill, focused), (2, 1, true));
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[test]
+fn resize_pane_px_clamps_to_80px_min_and_equalizes() {
+    let mut sizes = vec![0.5, 0.5];
+    TerminalGroup::resize_pane_px(&mut sizes, 0, 400.0, 1000.0, true);
+    assert!((sizes[0] * 400.0 - SPLIT_PANE_MIN_SIZE).abs() < 0.01);
+    assert!((sizes[1] * 400.0 - 320.0).abs() < 0.01);
+
+    TerminalGroup::drag_sash_px(&mut sizes, 0, 400.0, 1000.0);
+    assert!((sizes[0] * 400.0 - 320.0).abs() < 0.01);
+    assert!((sizes[1] * 400.0 - SPLIT_PANE_MIN_SIZE).abs() < 0.01);
+}
+
+#[gpui::test]
+fn tabs_list_prefixes_and_width_thresholds(cx: &mut TestAppContext) {
+    use crate::panel::terminal_tab_prefix;
+    assert_eq!(terminal_tab_prefix(0, 1), "");
+    assert_eq!(terminal_tab_prefix(0, 2), "┌ ");
+    assert_eq!(terminal_tab_prefix(1, 2), "└ ");
+    assert_eq!(terminal_tab_prefix(0, 3), "┌ ");
+    assert_eq!(terminal_tab_prefix(1, 3), "├ ");
+    assert_eq!(terminal_tab_prefix(2, 3), "└ ");
+
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+        wb.run_command("workbench.action.terminal.split", window, cx);
+        wb.run_command("workbench.action.terminal.split", window, cx);
+    });
+    vcx.run_until_parked();
+
+    // 3 panes in 1 group -> tabs list shown, prefixes present, inline Split/Kill present at width 120 (> 105).
+    assert!(vcx.debug_bounds("terminal-tabs").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-prefix:0").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-prefix:1").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-prefix:2").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-split:0").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-kill:0").is_some());
+
+    // Width 100 (<= 105, >= 63): inline action buttons hidden, prefixes still visible.
+    wb.update(vcx, |wb, cx| {
+        wb.terminals.set_tabs_width(100.0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-tab-prefix:0").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-kill:0").is_none());
+
+    // Width 46 (< 63, narrow): icon only (no prefix, no inline buttons).
+    wb.update(vcx, |wb, cx| {
+        wb.terminals.set_tabs_width(46.0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-tab-prefix:0").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+
+    cleanup_terminals(&wb, vcx);
 }

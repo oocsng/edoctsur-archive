@@ -4,7 +4,9 @@ use super::should_skip_shell;
 use crate::app::ChordPending;
 use crate::colors::{ThemeGlobal, hsla};
 use crate::settings::{RightClick, TerminalSettings};
-use edoctsur_terminal::{Color, KeyMods, Profile, Pty, PtyEvent, Screen, encode_key, encode_paste};
+use edoctsur_terminal::{
+    Color, KeyMods, Profile, Pty, PtyEvent, Screen, ShellTitleTracker, encode_key, encode_paste,
+};
 use gpui::{
     App, AsyncApp, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
@@ -27,23 +29,200 @@ pub enum TerminalEvent {
         failed_during_launch: bool,
         last_input_was_ctrl_d: bool,
     },
+    Focused(u64),
 }
+
+/// Code-OSS `terminalGroup.ts:24-25`: minimum split pane width and resize step in cells.
+pub const SPLIT_PANE_MIN_SIZE: f32 = 80.0;
+pub const RESIZE_PANE_CELL_COUNT: f32 = 4.0;
+/// Code-OSS `terminalTabsList.ts:57-64` (`TerminalTabsListSizes`).
+pub const TERMINAL_TABS_TAB_HEIGHT: f32 = 22.0;
+pub const TERMINAL_TABS_NARROW_WIDTH: f32 = 46.0;
+pub const TERMINAL_TABS_MIN_WIDE_WIDTH: f32 = 80.0;
+pub const TERMINAL_TABS_DEFAULT_WIDTH: f32 = 120.0;
+pub const TERMINAL_TABS_MIDPOINT_WIDTH: f32 = (TERMINAL_TABS_NARROW_WIDTH + TERMINAL_TABS_MIN_WIDE_WIDTH) / 2.0;
+pub const TERMINAL_TABS_ACTIONBAR_MIN_WIDTH: f32 = 105.0;
+pub const TERMINAL_TABS_MAX_WIDTH: f32 = 500.0;
 
 /// One terminal instance: its screen buffer and optional live ConPTY process.
 pub struct TerminalInstance {
     pub id: u64,
     pub title: String,
+    pub icon: String,
+    pub cwd: PathBuf,
     pub screen: Screen,
     pub pty: Option<Pty>,
 }
 
-/// All open terminal instances in the workbench panel.
-#[derive(Default)]
+/// One terminal group containing one or more side-by-side split panes.
+pub struct TerminalGroup {
+    pub panes: Vec<Entity<TerminalView>>,
+    /// Relative widths of each pane, summing to 1.0.
+    pub sizes: Vec<f32>,
+    pub active_pane: usize,
+}
+
+impl TerminalGroup {
+    pub fn single(view: Entity<TerminalView>) -> Self {
+        Self { panes: vec![view], sizes: vec![1.0], active_pane: 0 }
+    }
+
+    pub fn equalize(&mut self) {
+        let n = self.panes.len();
+        self.sizes = if n == 0 { Vec::new() } else { vec![1.0 / n as f32; n] };
+    }
+
+    pub fn insert_after_active(&mut self, view: Entity<TerminalView>) {
+        let insert_at = (self.active_pane + 1).min(self.panes.len());
+        self.panes.insert(insert_at, view);
+        self.active_pane = insert_at;
+        self.equalize();
+    }
+
+    pub fn remove_pane(&mut self, index: usize) -> Option<Entity<TerminalView>> {
+        if index >= self.panes.len() {
+            return None;
+        }
+        let removed = self.panes.remove(index);
+        if index < self.active_pane {
+            self.active_pane -= 1;
+        }
+        self.active_pane = self.active_pane.min(self.panes.len().saturating_sub(1));
+        self.equalize();
+        Some(removed)
+    }
+
+    pub fn active_view(&self) -> Option<&Entity<TerminalView>> {
+        self.panes.get(self.active_pane)
+    }
+
+    /// Resizes pane `index` horizontally by `amount_px` (clamped to `SPLIT_PANE_MIN_SIZE`).
+    /// Source: Code-OSS `src/vs/workbench/contrib/terminal/browser/terminalGroup.ts:66-104`.
+    pub fn resize_pane_px(sizes: &mut [f32], index: usize, total_width: f32, amount_px: f32, left: bool) {
+        let n = sizes.len();
+        if n <= 1 || index >= n || total_width <= 0.0 {
+            return;
+        }
+        let is_sizing_end_pane = index != n - 1;
+        let other = if is_sizing_end_pane { index + 1 } else { index - 1 };
+        let mut amount = amount_px;
+        if (is_sizing_end_pane && left) || (!is_sizing_end_pane && !left) {
+            amount = -amount;
+        }
+        let cur_px = sizes[index] * total_width;
+        let other_px = sizes[other] * total_width;
+        let min_px = SPLIT_PANE_MIN_SIZE.min(total_width / n as f32);
+        if cur_px + amount < min_px {
+            amount = min_px - cur_px;
+        } else if other_px - amount < min_px {
+            amount = other_px - min_px;
+        }
+        sizes[index] = (cur_px + amount) / total_width;
+        sizes[other] = (other_px - amount) / total_width;
+    }
+
+    /// Adjusts the boundary between `sash_idx` and `sash_idx + 1` by `delta_px`, clamped to `SPLIT_PANE_MIN_SIZE`.
+    pub fn drag_sash_px(sizes: &mut [f32], sash_idx: usize, total_width: f32, delta_px: f32) {
+        if sash_idx + 1 >= sizes.len() || total_width <= 0.0 {
+            return;
+        }
+        let left_px = sizes[sash_idx] * total_width;
+        let right_px = sizes[sash_idx + 1] * total_width;
+        let min_px = SPLIT_PANE_MIN_SIZE.min((left_px + right_px) / 2.0);
+        let new_left = (left_px + delta_px).clamp(min_px, (left_px + right_px - min_px).max(min_px));
+        let new_right = (left_px + right_px - new_left).max(0.0);
+        sizes[sash_idx] = new_left / total_width;
+        sizes[sash_idx + 1] = new_right / total_width;
+    }
+}
+
+/// All open terminal groups in the workbench panel.
 pub struct Terminals {
-    pub list: Vec<Entity<TerminalView>>,
-    pub active: usize,
+    pub groups: Vec<TerminalGroup>,
+    pub active_group: usize,
     /// Stays true after the last terminal closes, like VS Code's `terminalHasBeenCreated`.
     pub created: bool,
+    /// Tabs list width in logical px (`TerminalTabsListSizes.DefaultWidth = 120`).
+    pub tabs_width: f32,
+    /// Last rendered split-pane container width in logical px (for resize commands/sash drags).
+    pub pane_area_width: f32,
+}
+
+impl Default for Terminals {
+    fn default() -> Self {
+        Self {
+            groups: Vec::new(),
+            active_group: 0,
+            created: false,
+            tabs_width: TERMINAL_TABS_DEFAULT_WIDTH,
+            pane_area_width: 800.0,
+        }
+    }
+}
+
+impl Terminals {
+    pub fn group_count(&self) -> usize {
+        self.groups.len()
+    }
+
+    pub fn instance_count(&self) -> usize {
+        self.groups.iter().map(|g| g.panes.len()).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
+    pub fn active_group(&self) -> Option<&TerminalGroup> {
+        self.groups.get(self.active_group)
+    }
+
+    pub fn active_group_mut(&mut self) -> Option<&mut TerminalGroup> {
+        self.groups.get_mut(self.active_group)
+    }
+
+    pub fn active_view(&self) -> Option<&Entity<TerminalView>> {
+        self.active_group().and_then(TerminalGroup::active_view)
+    }
+
+    pub fn is_split(&self) -> bool {
+        self.active_group().is_some_and(|g| g.panes.len() > 1)
+    }
+
+    pub fn all_views(&self) -> impl Iterator<Item = &Entity<TerminalView>> {
+        self.groups.iter().flat_map(|g| g.panes.iter())
+    }
+
+    pub fn find_by_id(&self, id: u64, cx: &App) -> Option<(usize, usize)> {
+        for (gi, g) in self.groups.iter().enumerate() {
+            for (pi, v) in g.panes.iter().enumerate() {
+                if v.read(cx).instance.id == id {
+                    return Some((gi, pi));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn push_group(&mut self, view: Entity<TerminalView>) {
+        self.groups.push(TerminalGroup::single(view));
+        self.active_group = self.groups.len() - 1;
+        self.created = true;
+    }
+
+    /// Snaps `width` to narrow (`46`) below `63`, else clamps to `[80, 500]`.
+    /// Source: Code-OSS `terminalTabsList.ts:57-65`.
+    pub fn set_tabs_width(&mut self, width: f32) {
+        self.tabs_width = if width < TERMINAL_TABS_MIDPOINT_WIDTH {
+            TERMINAL_TABS_NARROW_WIDTH
+        } else {
+            width.clamp(TERMINAL_TABS_MIN_WIDE_WIDTH, TERMINAL_TABS_MAX_WIDTH)
+        };
+    }
+
+    pub fn tabs_narrow(&self) -> bool {
+        self.tabs_width < TERMINAL_TABS_MIDPOINT_WIDTH
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +244,8 @@ pub struct TerminalView {
     /// Last bytes written to the PTY (`terminalInstance.ts:1788` `xterm.lastInputEvent`).
     last_input: Option<Vec<u8>>,
     _reader: Option<gpui::Task<()>>,
+    title_tracker: ShellTitleTracker,
+    _title_check: Option<gpui::Task<()>>,
     /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
     pub(super) selection: Option<((usize, u16), (usize, u16))>,
     drag: Option<DragState>,
@@ -99,6 +280,7 @@ impl TerminalView {
         settings: TerminalSettings,
         command_line: String,
         reader: Option<gpui::Task<()>>,
+        initial_exe: &str,
     ) -> Self {
         Self {
             instance,
@@ -109,6 +291,8 @@ impl TerminalView {
             _launch_timer: None,
             last_input: None,
             _reader: reader,
+            title_tracker: ShellTitleTracker::new(initial_exe),
+            _title_check: None,
             selection: None,
             drag: None,
             scroll_offset: 0,
@@ -135,6 +319,8 @@ impl TerminalView {
             TerminalInstance {
                 id,
                 title: "Test".to_string(),
+                icon: "terminal".to_string(),
+                cwd: PathBuf::from("."),
                 screen: Screen::new(80, 24, settings.scrollback),
                 pty: None,
             },
@@ -142,6 +328,7 @@ impl TerminalView {
             settings.clone(),
             String::new(),
             None,
+            "",
         );
         view.test_writes = Some(Vec::new());
         view
@@ -163,6 +350,12 @@ impl TerminalView {
         };
 
         let title = profile.path.file_stem().map_or_else(|| profile.name.clone(), |s| s.to_string_lossy().into_owned());
+        let initial_exe = profile
+            .path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let icon = if profile.icon.is_empty() { "terminal".to_string() } else { profile.icon.clone() };
         let command_line = format_command_line(&profile);
 
         if !cwd.is_dir() {
@@ -211,14 +404,16 @@ impl TerminalView {
                     });
                 });
                 let mut view = Self::from_parts(
-                    TerminalInstance { id, title, screen, pty: Some(pty) },
+                    TerminalInstance { id, title, icon, cwd, screen, pty: Some(pty) },
                     focus,
                     settings.clone(),
                     command_line,
                     Some(reader),
+                    &initial_exe,
                 );
                 view.launching = true;
                 view._launch_timer = Some(launch_timer);
+                view.schedule_title_check(cx);
                 view
             })),
             Err(err) => {
@@ -261,6 +456,7 @@ impl TerminalView {
             let _ = pty.write(&responses);
         }
         if let Some(code_opt) = exited {
+            self._title_check = None;
             self.instance.pty = None;
             let failed_during_launch = self.launching;
             let exit_message = parse_exit_result(code_opt, &self.command_line, failed_during_launch);
@@ -272,14 +468,45 @@ impl TerminalView {
                 failed_during_launch,
                 last_input_was_ctrl_d,
             });
+        } else if changed && self.instance.pty.is_some() {
+            self.schedule_title_check(cx);
         }
         if changed {
             cx.notify();
         }
     }
 
+    /// Code-OSS `windowsShellHelper.ts:88-103`: debounce 500ms, then wait 300ms before walking the process tree.
+    fn schedule_title_check(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            let Some(pid) = self.instance.pty.as_ref().map(Pty::pid) else {
+                return;
+            };
+            self._title_check = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+                cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+                let exe = cx
+                    .background_spawn(async move { edoctsur_terminal::process_title_for_pid(pid) })
+                    .await;
+                let Some(exe) = exe else { return };
+                let _ = this.update(cx, |view, cx| {
+                    if let Some(new_title) = view.title_tracker.update(&exe)
+                        && view.instance.title != new_title
+                    {
+                        view.instance.title = new_title;
+                        cx.notify();
+                    }
+                });
+            }));
+        }
+        #[cfg(not(windows))]
+        let _ = cx;
+    }
+
     pub(crate) fn kill(&mut self) {
         self._reader = None;
+        self._title_check = None;
         if let Some(pty) = self.instance.pty.take() {
             pty.kill();
         }
@@ -305,6 +532,14 @@ impl TerminalView {
     /// What the tabs list shows: Code-OSS's default `${process}`, the shell executable's name.
     pub(crate) fn title(&self) -> &str {
         &self.instance.title
+    }
+
+    pub(crate) fn icon(&self) -> &str {
+        &self.instance.icon
+    }
+
+    pub(crate) fn cwd(&self) -> &PathBuf {
+        &self.instance.cwd
     }
 
     /// Commands that act on this terminal; `name` is the id after `workbench.action.terminal.`.
@@ -508,6 +743,7 @@ impl TerminalView {
 
     fn on_left_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        cx.emit(TerminalEvent::Focused(self.instance.id));
         let cell = self.cell_at(ev.position);
         match ev.click_count {
             2 => {
@@ -535,6 +771,7 @@ impl TerminalView {
 
     fn on_right_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        cx.emit(TerminalEvent::Focused(self.instance.id));
         match self.settings.right_click {
             RightClick::CopyPaste => {
                 if self.has_selection() {
