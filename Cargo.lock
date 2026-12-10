@@ -1254,9 +1254,11 @@ dependencies = [
 name = "edoctsur-terminal"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "serde_json",
  "unicode-width",
  "vte",
+ "windows 0.62.2",
 ]
 
 [[package]]
