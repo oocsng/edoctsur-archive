@@ -53,12 +53,9 @@ fn git_cmd(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn fake_git_path() -> (TempDir, String) {
-    let dir = TempDir::new("bin");
-    let exe = if cfg!(windows) { "git.exe" } else { "git" };
-    fs::write(dir.path().join(exe), b"").unwrap();
-    let path_str = dir.path().to_string_lossy().into_owned();
-    (dir, path_str)
+/// Generators run `git` from the request's PATH, so it must be the real one.
+fn system_path() -> String {
+    std::env::var("PATH").unwrap()
 }
 
 fn complete_git(line: &str, cwd: &Path, path_env: &str) -> Vec<Completion> {
@@ -126,7 +123,7 @@ fn build_fixture_repo() -> TempDir {
 
 #[test]
 fn git_all_generators_against_temp_repo() {
-    let (_bin, path_env) = fake_git_path();
+    let path_env = system_path();
     let fixture = build_fixture_repo();
     let repo = fixture.path().join("repo");
 
@@ -321,7 +318,7 @@ fn git_all_generators_against_temp_repo() {
 
 #[test]
 fn git_subcommand_and_option_coverage_spot_checks() {
-    let (_bin, path_env) = fake_git_path();
+    let path_env = system_path();
     let dir = TempDir::new("spot");
 
     // Full Code-OSS git.ts subcommands (far beyond the old 32-entry hand list).
@@ -378,6 +375,31 @@ fn git_subcommand_and_option_coverage_spot_checks() {
         .find(|c| c.label == "--oneline")
         .expect("missing git log --oneline");
     assert_eq!(oneline.kind, CompletionKind::Flag);
+}
+
+#[test]
+fn git_alias_completes_inside_expanded_subcommand() {
+    let path_env = system_path();
+    let fixture = build_fixture_repo();
+    let repo = fixture.path().join("repo");
+    git_cmd(&repo, &["config", "alias.again", "co"]);
+    git_cmd(&repo, &["config", "alias.ds", "diff --staged"]);
+    git_cmd(&repo, &["config", "alias.lg", "log --pretty='%h %s'"]);
+    let has = |line: &str, label: &str| {
+        complete_git(line, &repo, &path_env)
+            .iter()
+            .any(|c| c.label == label)
+    };
+
+    assert!(has("git co ", "feature/ui"));
+    assert!(has("git again ", "feature/ui"), "alias of an alias");
+    assert!(has("git st -", "--porcelain"), "options of `status`");
+    // Generators see the expanded line: `--staged` comes from the alias.
+    assert!(has("git ds ", "staged.txt"));
+    assert!(!has("git ds ", "tracked.txt"));
+    assert!(has("git lg --", "--oneline"), "quoted alias value");
+    // Not an alias: nothing is expanded.
+    assert!(!has("git nope ", "feature/ui"));
 }
 
 /// Unit tests ported directly from Code-OSS `git-branch.test.ts:11-89`.

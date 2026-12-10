@@ -358,7 +358,8 @@ fn cd_spec_suggests_folders_only() {
 
 #[test]
 fn git_subcommands_flags_and_branches_from_temp_repo() {
-    let (_bin, path_str) = fake_path_dir("git_bin", &["git.exe"]);
+    // Generators run `git` from the request's PATH, so it must be the real one.
+    let path_str = std::env::var("PATH").unwrap();
     let dir = TempDir::new("git_repo");
     let run = |args: &[&str]| {
         let status = std::process::Command::new("git")
@@ -541,7 +542,7 @@ fn path_extension_overrides_and_directory_cache() {
 
 #[test]
 fn git_worktree_resolves_branches() {
-    let (_bin, path_str) = fake_path_dir("git_wt_bin", &["git.exe"]);
+    let path_str = std::env::var("PATH").unwrap();
     let root = TempDir::new("git_wt");
     let main_repo = root.path().join("main");
     fs::create_dir_all(&main_repo).unwrap();
