@@ -959,3 +959,263 @@ fn buffer_commands(cx: &mut TestAppContext) {
         assert!(!v.has_selection());
     });
 }
+
+#[gpui::test]
+fn mouse_tracking_sgr_drag_wheel_and_shift_selection(cx: &mut TestAppContext) {
+    let (_wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    view.update(vcx, |v, cx| {
+        for i in 0..30 {
+            v.instance.screen.advance(format!("row-{i} hello world\r\n").as_bytes());
+        }
+        // Enable DRAG (1002) + SGR (1006) mouse tracking.
+        v.instance.screen.advance(b"\x1b[?1002;1006h");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    let p1 = cell_center(&view, vcx, 1, 2); // 1-based col 3, row 2
+    let p2 = cell_center(&view, vcx, 1, 5); // 1-based col 6, row 2
+
+    // Left down, drag within same cell (deduped), drag to p2, release.
+    vcx.simulate_event(MouseDownEvent {
+        position: p1,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 1,
+        first_mouse: false,
+    });
+    vcx.simulate_event(MouseMoveEvent {
+        position: p1,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    });
+    vcx.simulate_event(MouseMoveEvent {
+        position: p1,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    });
+    vcx.simulate_event(MouseMoveEvent {
+        position: p2,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    });
+    vcx.simulate_event(MouseUpEvent {
+        position: p2,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 1,
+    });
+    assert_eq!(
+        String::from_utf8(take_writes(&view, vcx)).unwrap(),
+        "\x1b[<0;3;2M\x1b[<32;3;2M\x1b[<32;6;2M\x1b[<0;6;2m"
+    );
+    assert!(!view.read_with(vcx, |v, _| v.has_selection()));
+
+    // Wheel up sends one SGR report and does not locally scroll.
+    vcx.simulate_event(ScrollEvent {
+        position: p1,
+        delta: ScrollDelta::Lines(point(0.0, 3.0)),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+        ..Default::default()
+    });
+    assert_eq!(String::from_utf8(take_writes(&view, vcx)).unwrap(), "\x1b[<64;3;2M");
+    assert_eq!(view.read_with(vcx, |v, _| v.scroll_offset), 0);
+
+    // Shift+wheel sends nothing and does not scroll.
+    vcx.simulate_event(ScrollEvent {
+        position: p1,
+        delta: ScrollDelta::Lines(point(0.0, 3.0)),
+        modifiers: Modifiers::shift(),
+        touch_phase: gpui::TouchPhase::Moved,
+        ..Default::default()
+    });
+    assert!(take_writes(&view, vcx).is_empty());
+    assert_eq!(view.read_with(vcx, |v, _| v.scroll_offset), 0);
+
+    // Shift+click/drag forces local selection and sends no mouse report.
+    vcx.simulate_event(MouseDownEvent {
+        position: p1,
+        modifiers: Modifiers::shift(),
+        button: MouseButton::Left,
+        click_count: 1,
+        first_mouse: false,
+    });
+    vcx.simulate_event(MouseMoveEvent {
+        position: p2,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::shift(),
+    });
+    vcx.simulate_event(MouseUpEvent {
+        position: p2,
+        modifiers: Modifiers::shift(),
+        button: MouseButton::Left,
+        click_count: 1,
+    });
+    assert!(take_writes(&view, vcx).is_empty());
+    assert!(view.read_with(vcx, |v, _| v.has_selection()));
+
+    // Right-click with an existing selection keeps local CopyPaste behavior instead of reporting.
+    vcx.simulate_event(MouseDownEvent {
+        position: p1,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Right,
+        click_count: 1,
+        first_mouse: false,
+    });
+    assert!(take_writes(&view, vcx).is_empty());
+    assert!(!view.read_with(vcx, |v, _| v.has_selection()));
+}
+
+#[test]
+fn cursor_blink_state_timing_idle_and_focus() {
+    use super::view::{CURSOR_BLINK_IDLE_TIMEOUT, CURSOR_BLINK_INTERVAL, CursorBlinkState};
+
+    let t0 = Instant::now();
+    let mut blink = CursorBlinkState::new(t0);
+    // Unfocused: solid (visible).
+    assert!(blink.is_visible(t0 + Duration::from_millis(700), true));
+    assert_eq!(blink.next_toggle(t0 + Duration::from_millis(700), true), None);
+
+    // Focus resumes: visible for 600ms, first hide at 600ms, visible again at 1200ms.
+    let t1 = t0 + Duration::from_millis(1000);
+    blink.set_focused(true, t1);
+    assert!(blink.is_visible(t1, true));
+    assert!(blink.is_visible(t1 + Duration::from_millis(599), true));
+    assert!(!blink.is_visible(t1 + CURSOR_BLINK_INTERVAL, true));
+    assert!(blink.is_visible(t1 + CURSOR_BLINK_INTERVAL * 2, true));
+
+    // Restart during hidden phase immediately shows and delays next hide by 600ms.
+    let t2 = t1 + Duration::from_millis(650);
+    blink.restart(t2);
+    assert!(blink.is_visible(t2, true));
+    assert!(blink.is_visible(t2 + Duration::from_millis(599), true));
+    assert!(!blink.is_visible(t2 + CURSOR_BLINK_INTERVAL, true));
+
+    // After 5 minutes idle: stops blinking with cursor shown until next restart.
+    let idle = t2 + CURSOR_BLINK_IDLE_TIMEOUT + Duration::from_millis(600);
+    assert!(blink.is_visible(idle, true));
+    assert_eq!(blink.next_toggle(idle, true), None);
+
+    blink.restart(idle);
+    assert!(blink.is_visible(idle, true));
+    assert!(!blink.is_visible(idle + CURSOR_BLINK_INTERVAL, true));
+
+    // Blur pauses with cursor solid.
+    blink.set_focused(false, idle + Duration::from_millis(700));
+    assert!(blink.is_visible(idle + Duration::from_millis(700), true));
+
+    // Disabled setting is always visible.
+    blink.set_focused(true, idle + Duration::from_millis(800));
+    assert!(blink.is_visible(idle + Duration::from_millis(1500), false));
+}
+
+#[gpui::test]
+fn cursor_blink_decscusr_overrides_setting(cx: &mut TestAppContext) {
+    let (_wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    assert!(!view.read_with(vcx, |v, _| v.effective_cursor_blinking()));
+
+    // CSI 1 SP q enables blinking even when terminal.integrated.cursorBlinking is false.
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"\x1b[1 q".to_vec()], None, cx);
+    });
+    assert!(view.read_with(vcx, |v, _| v.effective_cursor_blinking()));
+
+    // CSI 2 SP q forces steady even when setting is true.
+    view.update(vcx, |v, cx| {
+        v.settings.cursor_blinking = true;
+        v.apply_pty_events(vec![b"\x1b[2 q".to_vec()], None, cx);
+    });
+    assert!(!view.read_with(vcx, |v, _| v.effective_cursor_blinking()));
+
+    // CSI 0 SP q resets to setting (now true).
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"\x1b[0 q".to_vec()], None, cx);
+    });
+    assert!(view.read_with(vcx, |v, _| v.effective_cursor_blinking()));
+}
+
+#[test]
+fn minimum_contrast_ratio_wcag_adjustment_and_exclusions() {
+    use super::element::{
+        MINIMUM_CONTRAST_RATIO, contrast_ratio, ensure_contrast_ratio, is_contrast_excluded,
+        relative_luminance,
+    };
+
+    let dark_bg = Rgba { r: 30, g: 30, b: 30, a: 255 };
+    let white = Rgba { r: 255, g: 255, b: 255, a: 255 };
+    // Already meets 4.5 -> None.
+    assert_eq!(ensure_contrast_ratio(dark_bg, white, MINIMUM_CONTRAST_RATIO), None);
+
+    // Dark fg on dark bg: lightening meets 4.5.
+    let low_fg = Rgba { r: 60, g: 60, b: 60, a: 255 };
+    let adj = ensure_contrast_ratio(dark_bg, low_fg, MINIMUM_CONTRAST_RATIO).unwrap();
+    assert!(
+        contrast_ratio(relative_luminance(dark_bg), relative_luminance(adj)) >= MINIMUM_CONTRAST_RATIO
+    );
+
+    // Light fg on light bg: darkening meets 4.5.
+    let light_bg = Rgba { r: 245, g: 245, b: 245, a: 255 };
+    let light_fg = Rgba { r: 200, g: 200, b: 200, a: 255 };
+    let adj_light = ensure_contrast_ratio(light_bg, light_fg, MINIMUM_CONTRAST_RATIO).unwrap();
+    assert!(
+        contrast_ratio(relative_luminance(light_bg), relative_luminance(adj_light)) >= MINIMUM_CONTRAST_RATIO
+    );
+
+    // Dim text uses ratio / 2.0 (2.25).
+    let dim_fg = Rgba { r: 95, g: 95, b: 95, a: 255 };
+    assert!(ensure_contrast_ratio(dark_bg, dim_fg, MINIMUM_CONTRAST_RATIO).is_some());
+    assert_eq!(ensure_contrast_ratio(dark_bg, dim_fg, MINIMUM_CONTRAST_RATIO / 2.0), None);
+
+    // Powerline and box-drawing glyphs are excluded.
+    assert!(is_contrast_excluded('\u{E0B0}'));
+    assert!(is_contrast_excluded('\u{2500}'));
+    assert!(is_contrast_excluded('\u{2588}'));
+    assert!(!is_contrast_excluded('A'));
+}
+
+#[gpui::test]
+fn selection_shifts_clamps_and_clears_on_scrollback_trim_and_alt_screen(cx: &mut TestAppContext) {
+    let settings = TerminalSettings { scrollback: 5, ..TerminalSettings::default() };
+    let (_wb, view, vcx) = setup_headless_terminal(cx, settings);
+    // Fill viewport + full scrollback (24 rows + 5 scrollback = 29 lines).
+    view.update(vcx, |v, cx| {
+        let mut buf = Vec::new();
+        for i in 0..29 {
+            buf.extend_from_slice(format!("line-{i}\r\n").as_bytes());
+        }
+        v.apply_pty_events(vec![buf], None, cx);
+        v.selection = Some(((2, 1), (4, 5)));
+    });
+
+    // 1 line trims off top -> selection shifts up by 1.
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"extra-1\r\n".to_vec()], None, cx);
+    });
+    assert_eq!(view.read_with(vcx, |v, _| v.selection), Some(((1, 1), (3, 5))));
+
+    // 2 lines trim off top -> start goes above 0, clamped to (0, 0); end shifts to (1, 5).
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"extra-2\r\nextra-3\r\n".to_vec()], None, cx);
+    });
+    assert_eq!(view.read_with(vcx, |v, _| v.selection), Some(((0, 0), (1, 5))));
+
+    // 2 more lines trim off top -> end goes above 0, selection cleared.
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"extra-4\r\nextra-5\r\n".to_vec()], None, cx);
+    });
+    assert_eq!(view.read_with(vcx, |v, _| v.selection), None);
+
+    // Entering and leaving alternate screen clears selection.
+    view.update(vcx, |v, cx| {
+        v.selection = Some(((0, 0), (1, 3)));
+        v.apply_pty_events(vec![b"\x1b[?1049h".to_vec()], None, cx);
+    });
+    assert_eq!(view.read_with(vcx, |v, _| v.selection), None);
+
+    view.update(vcx, |v, cx| {
+        v.selection = Some(((0, 0), (1, 3)));
+        v.apply_pty_events(vec![b"\x1b[?1049l".to_vec()], None, cx);
+    });
+    assert_eq!(view.read_with(vcx, |v, _| v.selection), None);
+}

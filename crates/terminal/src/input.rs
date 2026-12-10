@@ -1,6 +1,6 @@
 //! Terminal key and paste encoding (xterm-compatible).
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct KeyMods {
     pub ctrl: bool,
     pub alt: bool,
@@ -128,6 +128,121 @@ pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
     out
 }
 
+use crate::screen::{MouseEncoding, MouseProtocol};
+
+/// Mouse button for terminal mouse reporting (xterm.js `MouseStateService.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseReportButton {
+    Left,
+    Middle,
+    Right,
+    None,
+    WheelUp,
+    WheelDown,
+}
+
+/// Mouse action for terminal mouse reporting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseReportAction {
+    Down,
+    Up,
+    Move,
+}
+
+/// Mouse event to encode for a terminal application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseReport {
+    pub button: MouseReportButton,
+    pub action: MouseReportAction,
+    /// 1-based cell column.
+    pub col: u16,
+    /// 1-based cell row.
+    pub row: u16,
+    /// Pixel x coordinate for SGR-pixels (mode 1016).
+    pub x: u16,
+    /// Pixel y coordinate for SGR-pixels (mode 1016).
+    pub y: u16,
+    pub mods: KeyMods,
+}
+
+/// Encodes a mouse event according to the active protocol and encoding.
+/// Matches xterm.js `MouseStateService.ts:13-151`.
+pub fn encode_mouse(
+    protocol: MouseProtocol,
+    encoding: MouseEncoding,
+    mut ev: MouseReport,
+) -> Option<Vec<u8>> {
+    match protocol {
+        MouseProtocol::None => return None,
+        MouseProtocol::X10 => {
+            if ev.action != MouseReportAction::Down
+                || matches!(
+                    ev.button,
+                    MouseReportButton::None | MouseReportButton::WheelUp | MouseReportButton::WheelDown
+                )
+            {
+                return None;
+            }
+            ev.mods = KeyMods::default();
+        }
+        MouseProtocol::Vt200 => {
+            if ev.action == MouseReportAction::Move {
+                return None;
+            }
+        }
+        MouseProtocol::Drag => {
+            if ev.action == MouseReportAction::Move && ev.button == MouseReportButton::None {
+                return None;
+            }
+        }
+        MouseProtocol::Any => {}
+    }
+
+    let mut code: u8 = (if ev.mods.shift { 4 } else { 0 })
+        | (if ev.mods.alt { 8 } else { 0 })
+        | (if ev.mods.ctrl { 16 } else { 0 });
+
+    let is_wheel = matches!(ev.button, MouseReportButton::WheelUp | MouseReportButton::WheelDown);
+    match ev.button {
+        MouseReportButton::WheelUp => code |= 64,
+        MouseReportButton::WheelDown => code |= 65,
+        _ => {
+            let btn = match ev.button {
+                MouseReportButton::Left => 0,
+                MouseReportButton::Middle => 1,
+                MouseReportButton::Right => 2,
+                MouseReportButton::None => 3,
+                MouseReportButton::WheelUp | MouseReportButton::WheelDown => unreachable!(),
+            };
+            match ev.action {
+                MouseReportAction::Move => code |= 32 | btn,
+                MouseReportAction::Up if encoding == MouseEncoding::Default => code |= 3,
+                MouseReportAction::Down | MouseReportAction::Up => code |= btn,
+            }
+        }
+    }
+
+    match encoding {
+        MouseEncoding::Default => {
+            let b = u32::from(code) + 32;
+            let c = u32::from(ev.col) + 32;
+            let r = u32::from(ev.row) + 32;
+            if b > 255 || c > 255 || r > 255 {
+                return None;
+            }
+            Some(vec![0x1b, b'[', b'M', b as u8, c as u8, r as u8])
+        }
+        MouseEncoding::Sgr => {
+            let fin = if ev.action == MouseReportAction::Up && !is_wheel { 'm' } else { 'M' };
+            Some(format!("\x1b[<{code};{};{}{fin}", ev.col, ev.row).into_bytes())
+        }
+        MouseEncoding::SgrPixels => {
+            let fin = if ev.action == MouseReportAction::Up && !is_wheel { 'm' } else { 'M' };
+            Some(format!("\x1b[<{code};{};{}{fin}", ev.x, ev.y).into_bytes())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +350,105 @@ mod tests {
         assert_eq!(
             encode_paste("a\x1b[201~b\x1b[200~c", true),
             b"\x1b[200~abc\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn mouse_encoding_protocols_and_formats() {
+        let ev = |button, action, col, row, mods| MouseReport {
+            button,
+            action,
+            col,
+            row,
+            x: col * 8,
+            y: row * 16,
+            mods,
+        };
+        // X10: down only, strips modifiers.
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::X10,
+                MouseEncoding::Default,
+                ev(MouseReportButton::Left, MouseReportAction::Down, 1, 1, KeyMods { shift: true, ctrl: true, alt: false }),
+            ),
+            Some(vec![0x1b, b'[', b'M', 32, 33, 33])
+        );
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::X10,
+                MouseEncoding::Default,
+                ev(MouseReportButton::Left, MouseReportAction::Up, 1, 1, KeyMods::default()),
+            ),
+            None
+        );
+        // Default drops coords > 223 (224 + 32 = 256 > 255).
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Vt200,
+                MouseEncoding::Default,
+                ev(MouseReportButton::Left, MouseReportAction::Down, 224, 1, KeyMods::default()),
+            ),
+            None
+        );
+        // Default release uses button code 3.
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Vt200,
+                MouseEncoding::Default,
+                ev(MouseReportButton::Right, MouseReportAction::Up, 5, 3, KeyMods::default()),
+            ),
+            Some(vec![0x1b, b'[', b'M', 35, 37, 35])
+        );
+        // SGR down/up/wheel.
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Vt200,
+                MouseEncoding::Sgr,
+                ev(MouseReportButton::Right, MouseReportAction::Down, 10, 5, KeyMods { shift: false, alt: false, ctrl: true }),
+            ),
+            Some(b"\x1b[<18;10;5M".to_vec())
+        );
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Vt200,
+                MouseEncoding::Sgr,
+                ev(MouseReportButton::Right, MouseReportAction::Up, 10, 5, KeyMods::default()),
+            ),
+            Some(b"\x1b[<2;10;5m".to_vec())
+        );
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Vt200,
+                MouseEncoding::Sgr,
+                ev(MouseReportButton::WheelUp, MouseReportAction::Up, 4, 2, KeyMods::default()),
+            ),
+            Some(b"\x1b[<64;4;2M".to_vec())
+        );
+        // Drag vs Any motion.
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Drag,
+                MouseEncoding::Sgr,
+                ev(MouseReportButton::None, MouseReportAction::Move, 4, 2, KeyMods::default()),
+            ),
+            None
+        );
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Any,
+                MouseEncoding::Sgr,
+                ev(MouseReportButton::None, MouseReportAction::Move, 4, 2, KeyMods::default()),
+            ),
+            Some(b"\x1b[<35;4;2M".to_vec())
+        );
+        // SGR-pixels uses x,y.
+        assert_eq!(
+            encode_mouse(
+                MouseProtocol::Drag,
+                MouseEncoding::SgrPixels,
+                ev(MouseReportButton::Left, MouseReportAction::Move, 4, 2, KeyMods::default()),
+            ),
+            Some(b"\x1b[<32;32;32M".to_vec())
         );
     }
 }
