@@ -316,9 +316,19 @@ fn cd_spec_suggests_folders_only() {
         !labels.contains(&"./file_b.txt"),
         "cd must not suggest files: {labels:?}"
     );
-    assert!(items.iter().all(|c| matches!(
+    let dash = items
+        .iter()
+        .find(|c| c.label == "-")
+        .expect("cd must suggest `-` previous-directory entry");
+    assert_eq!(dash.kind, CompletionKind::Argument);
+    assert_eq!(dash.detail.as_deref(), Some("Switch to the last used folder"));
+    assert_eq!(
+        dash.documentation.as_deref(),
+        Some("Switch to the last used folder")
+    );
+    assert!(items.iter().all(|c| !matches!(
         c.kind,
-        CompletionKind::Folder | CompletionKind::SymbolicLinkFolder
+        CompletionKind::File | CompletionKind::SymbolicLinkFile
     )));
 }
 

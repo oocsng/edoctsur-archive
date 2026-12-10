@@ -233,16 +233,21 @@ fn compare_completions(a: &ScoredCompletion, b: &ScoredCompletion, leading: &str
         }
     }
 
-    // 8. Folder items: shallower path depth first, shorter prefix first.
+    // 8. Folder items: shallower path depth first, shorter prefix first
+    // (`terminalCompletionModel.ts:107-124`).
     let is_folder = |k: CompletionKind| matches!(k, CompletionKind::Folder | CompletionKind::SymbolicLinkFolder);
     if is_folder(a.completion.kind) && is_folder(b.completion.kind) {
-        let depth_ord = folder_depth(&a.completion.label).cmp(&folder_depth(&b.completion.label));
+        let a_norm = a.completion.label.trim_end_matches(['/', '\\']).replace('\\', "/").to_ascii_lowercase();
+        let b_norm = b.completion.label.trim_end_matches(['/', '\\']).replace('\\', "/").to_ascii_lowercase();
+        let depth_ord = folder_depth(&a_norm).cmp(&folder_depth(&b_norm));
         if depth_ord != Ordering::Equal {
             return depth_ord;
         }
-        let len_ord = a.completion.label.len().cmp(&b.completion.label.len());
-        if len_ord != Ordering::Equal {
-            return len_ord;
+        if b_norm.starts_with(&a_norm) && a_norm.len() < b_norm.len() {
+            return Ordering::Less;
+        }
+        if a_norm.starts_with(&b_norm) && b_norm.len() < a_norm.len() {
+            return Ordering::Greater;
         }
     }
 
@@ -1361,5 +1366,49 @@ mod tests {
         assert_eq!(details_placement((20.0, 20.0), (430.0, 100.0), (330.0, 100.0), (900.0, 400.0)), DetailsPlacement::East);
         assert_eq!(details_placement((200.0, 20.0), (430.0, 100.0), (330.0, 100.0), (700.0, 400.0)), DetailsPlacement::South);
         assert_eq!(details_placement((200.0, 280.0), (430.0, 100.0), (330.0, 100.0), (700.0, 400.0)), DetailsPlacement::North);
+    }
+
+    #[test]
+    fn cd_completions_match_code_oss_order_with_git_dir() {
+        let dir = std::env::temp_dir().join(format!("edoctsur_cd_order_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+
+        let req = edoctsur_terminal::CompletionRequest {
+            value: "cd ",
+            cursor: 3,
+            cwd: Some(&dir),
+            path_env: None,
+            home: None,
+            explicit: true,
+        };
+        let raw = edoctsur_terminal::complete(&req);
+        let m = TerminalCompletionModel::new(raw, "cd ", true, TerminalSelectionMode::Partial, false);
+        let ordered: Vec<(&str, CompletionKind)> = m
+            .shown
+            .iter()
+            .map(|&i| {
+                let c = &m.items[i].completion;
+                (c.label.as_str(), c.kind)
+            })
+            .collect();
+
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(
+            ordered,
+            vec![
+                ("./.git/", CompletionKind::Folder),
+                ("-", CompletionKind::Argument),
+                (".", CompletionKind::Folder),
+                ("../", CompletionKind::Folder),
+                ("~", CompletionKind::Folder),
+            ]
+        );
+        let dash = &m.items[m.shown[1]].completion;
+        assert_eq!(dash.detail.as_deref(), Some("Switch to the last used folder"));
+        assert_eq!(dash.documentation.as_deref(), Some("Switch to the last used folder"));
+        let git_entry = &m.items[m.shown[0]].completion;
+        assert!(git_entry.detail.as_deref().is_some_and(|d| d.ends_with(".git\\")));
     }
 }

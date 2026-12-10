@@ -460,12 +460,28 @@ pub fn read_local_git_branches(cwd: &Path) -> Vec<String> {
 pub fn complete_spec(parsed: &ParsedLine<'_>, cwd: Option<&Path>) -> Option<SpecResult> {
     let cmd = strip_exe_ext(parsed.command).to_ascii_lowercase();
     match cmd.as_str() {
-        "cd" => Some(SpecResult {
-            items: Vec::new(),
-            show_files: false,
-            show_directories: true,
-            is_cd_command: true,
-        }),
+        "cd" => {
+            // `extensions/terminal-suggest/src/completions/cd.ts:13-19`: `-` switches to last folder.
+            let items = if parsed.args.is_empty() {
+                let desc = "Switch to the last used folder".to_string();
+                vec![Completion {
+                    label: "-".to_string(),
+                    detail: Some(desc.clone()),
+                    documentation: Some(desc),
+                    kind: CompletionKind::Argument,
+                    replacement_start: parsed.replacement_start,
+                    replacement_len: parsed.replacement_len,
+                }]
+            } else {
+                Vec::new()
+            };
+            Some(SpecResult {
+                items,
+                show_files: false,
+                show_directories: true,
+                is_cd_command: true,
+            })
+        }
         "git" => Some(complete_git(parsed, cwd)),
         _ => None,
     }
