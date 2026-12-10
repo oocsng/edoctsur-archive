@@ -198,6 +198,26 @@ fn dragging_the_panel_sash_keeps_terminal_focus(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn kill_focuses_the_next_terminal(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+        wb.run_command("workbench.action.terminal.new", window, cx);
+        // The trash button's click takes focus off the terminal before the command runs.
+        wb.focus_active_editor(window, cx);
+        wb.run_command("workbench.action.terminal.kill", window, cx);
+    });
+    vcx.run_until_parked();
+    // Code-OSS killInstance: showPanel(true) focuses the active terminal when any is left.
+    let focused = wb.update_in(vcx, |wb, window, cx| {
+        let v = &wb.terminals.list[wb.terminals.active];
+        (wb.terminals.list.len(), v.focus_handle(cx).is_focused(window))
+    });
+    cleanup_terminals(&wb, vcx);
+    assert_eq!(focused, (1, true));
+}
+
+#[gpui::test]
 fn output_reaches_screen(cx: &mut TestAppContext) {
     let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");

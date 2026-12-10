@@ -233,7 +233,7 @@ impl Workbench {
         cx.subscribe_in(&view, window, |wb, _, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
             crate::terminal::TerminalEvent::Closed(closed_id) => {
                 if let Some(idx) = wb.terminals.list.iter().position(|v| v.read(cx).instance.id == *closed_id) {
-                    wb.close_terminal(idx, window, cx);
+                    wb.close_terminal(idx, false, window, cx);
                 }
             }
         })

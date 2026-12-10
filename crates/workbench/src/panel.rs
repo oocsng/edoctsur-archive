@@ -240,7 +240,7 @@ impl Workbench {
                             .child(icon("trash", 16. * s, fg))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
-                                this.close_terminal(i, window, cx);
+                                this.close_terminal(i, true, window, cx);
                             })),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
