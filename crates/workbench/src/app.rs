@@ -218,10 +218,12 @@ impl Workbench {
 
     pub(crate) fn terminal_profiles(&self, cx: &App) -> (Vec<edoctsur_terminal::Profile>, Option<String>) {
         let settings = self.terminal_settings(cx);
+        let wsl = if settings.use_wsl_profiles { edoctsur_terminal::wsl_distros() } else { Vec::new() };
         let profiles = edoctsur_terminal::windows_profiles(
             settings.profiles.as_ref(),
             &|k| std::env::var(k).ok(),
             &|p| p.exists(),
+            &wsl,
         );
         (profiles, settings.default_profile)
     }
@@ -835,7 +837,7 @@ impl Workbench {
                 }),
             },
         ];
-        self.show_context_menu(crate::context_menu::ContextMenu { at, entries, above: false, open_submenu: None }, cx);
+        self.show_context_menu(crate::context_menu::ContextMenu { at, entries, above: false, open_submenu: None, anchor: None }, cx);
     }
 
     pub(crate) fn open_keybinding_context_menu(
@@ -960,7 +962,7 @@ impl Workbench {
             }),
         });
 
-        self.show_context_menu(ContextMenu { at, entries, above: false, open_submenu: None }, cx);
+        self.show_context_menu(ContextMenu { at, entries, above: false, open_submenu: None, anchor: None }, cx);
     }
 
     pub(crate) fn context_keys(&self, window: &Window, cx: &App) -> ContextKeys {
@@ -1387,7 +1389,7 @@ impl Render for Workbench {
             .child(self.render_title_bar(parts.title_bar, window, cx))
             .children(self.render_notifications(view, parts.status_bar.h, window, cx))
             .children(self.render_quick_input(view, cx))
-            .children(self.render_context_menu(view, cx))
+            .children(self.render_context_menu(view, window, cx))
     }
 }
 
@@ -1460,6 +1462,7 @@ pub(crate) fn quit_with_lsp_shutdown(cx: &mut App) {
 }
 
 pub fn run(folder: Option<PathBuf>) {
+    edoctsur_terminal::refresh_wsl_distros();
     // "edoctsur ." should show the folder's name, not "."; Windows' \\?\ prefix is dropped again.
     let folder = folder.map(|p| match p.canonicalize() {
         Ok(c) => PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\")),

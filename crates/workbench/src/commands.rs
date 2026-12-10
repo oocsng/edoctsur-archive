@@ -88,6 +88,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.action.terminal.scrollToNextCommand", title: "Scroll to Next Command", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.goToRecentDirectory", title: "Go to Recent Directory...", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.runRecentCommand", title: "Run Recent Command...", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.runActiveFile", title: "Run Active File In Active Terminal", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.runSelectedText", title: "Run Selected Text In Active Terminal", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.focusFind", title: "Focus Find", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.hideFind", title: "Hide Find", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.findNext", title: "Find Next", category: Some("Terminal") },

@@ -434,6 +434,7 @@ mod tests {
             args: args.iter().map(|s| (*s).to_string()).collect(),
             env: Vec::new(),
             icon: "terminal-cmd".to_string(),
+            auto_detected: false,
         }
     }
 
@@ -567,6 +568,7 @@ mod tests {
             None,
             &|k| std::env::var(k).ok(),
             &|p| p.exists(),
+            &[],
         );
         let Some(git_bash) = profiles.into_iter().find(|p| p.name == "Git Bash") else {
             // Git Bash not installed on this machine; skip.

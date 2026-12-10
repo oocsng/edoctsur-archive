@@ -111,7 +111,7 @@ impl Workbench {
             entry("Settings", "workbench.action.openSettings"),
             entry("Keyboard Shortcuts", "workbench.action.openGlobalKeybindings"),
         ];
-        self.show_context_menu(ContextMenu { at, entries, above: true, open_submenu: None }, cx);
+        self.show_context_menu(ContextMenu { at, entries, above: true, open_submenu: None, anchor: None }, cx);
     }
 }
 

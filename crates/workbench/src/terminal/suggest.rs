@@ -751,9 +751,12 @@ impl TerminalView {
         if cursor_x == 0 {
             return None;
         }
-        if !self.focus.is_focused(window) {
+        // Code-OSS `terminal.initialHint.contribution.ts:150-178`: focus is needed only to create the
+        // hint. It then stays in an unfocused pane until a key or input, or until the cursor moves.
+        if !self.focus.is_focused(window) && self.initial_hint_at.get() != Some((cursor_x, cursor_y)) {
             return None;
         }
+        self.initial_hint_at.set(Some((cursor_x, cursor_y)));
         let key_label = crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.triggerSuggest")?;
         let scale = ui_scale(cx);
         let container_w = f32::from(self.bounds.size.width) / scale.max(0.01);

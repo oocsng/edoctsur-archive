@@ -1,10 +1,11 @@
-//! Pop-up context menu positioned at a window point, shared by editors and the Manage gear.
+//! Pop-up context menu at a window point or dropped from a toolbar button.
 use crate::app::Workbench;
 use crate::colors::{color, color_or};
 use crate::icons::icon;
 use crate::scale::ui_scale;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Size, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, Bounds, Context, Font, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Size, StatefulInteractiveElement, Styled,
+    TextRun, Window, div, px, relative,
 };
 use std::rc::Rc;
 
@@ -30,6 +31,68 @@ pub struct ContextMenu {
     pub entries: Vec<MenuEntry>,
     pub above: bool,
     pub open_submenu: Option<usize>,
+    /// The button the menu drops from; overrides `at` and `above`.
+    pub anchor: Option<MenuAnchor>,
+}
+
+#[derive(Clone, Copy)]
+pub struct MenuAnchor {
+    /// Id of the button, which shows its active background while the menu is open.
+    pub owner: &'static str,
+    pub bounds: Bounds<Pixels>,
+    /// Code-OSS `AnchorAlignment.RIGHT`: the menu's right edge lines up with the button's.
+    pub align_right: bool,
+}
+
+/// One axis of Code-OSS `layout.ts:57-85`. `align` is `LayoutAnchorMode.ALIGN` (else `AVOID`),
+/// `before` is `LayoutAnchorPosition.Before`.
+fn layout_axis(viewport: f32, view: f32, offset: f32, size: f32, align: bool, before: bool) -> f32 {
+    let after_edge = if align { offset } else { offset + size };
+    let before_edge = if align { offset + size } else { offset };
+    if before {
+        if view <= viewport - after_edge {
+            after_edge
+        } else if view <= before_edge {
+            before_edge - view
+        } else {
+            (viewport - view).max(0.0)
+        }
+    } else if view <= before_edge {
+        before_edge - view
+    } else if view <= viewport - after_edge && before_edge < view / 2.0 {
+        after_edge
+    } else {
+        0.0
+    }
+}
+
+/// Top-left of a menu dropped below `anchor` (Code-OSS `layout.ts:101-130`, vertical axis).
+/// `viewport`, `view` are (width, height); `anchor` is (left, top, width, height).
+fn anchored_origin(viewport: (f32, f32), view: (f32, f32), anchor: (f32, f32, f32, f32), align_right: bool) -> (f32, f32) {
+    let (x, y, w, h) = anchor;
+    let top = layout_axis(viewport.1, view.1, y, h, false, true);
+    // A menu that overlaps the button vertically has to sit beside it.
+    let overlaps = top < y + h && y < top + view.1;
+    let left = layout_axis(viewport.0, view.0, x, w, !overlaps, !align_right);
+    (left, top)
+}
+
+fn menu_width(entries: &[MenuEntry], s: f32, window: &Window) -> f32 {
+    let mut font: Font = window.text_style().font();
+    font.family = "Segoe UI".into();
+    let measure = |text: &str| {
+        let run = TextRun { len: text.len(), font: font.clone(), color: gpui::Hsla::default(), background_color: None, underline: None, strikethrough: None };
+        f32::from(window.text_system().shape_line(text.to_string().into(), px(13. * s), &[run], None).width).ceil()
+    };
+    let widest = entries
+        .iter()
+        .map(|e| match e {
+            MenuEntry::Action { label, keys, .. } => measure(label) + keys.as_deref().map_or(0.0, |k| GAP * s + measure(k)),
+            MenuEntry::Submenu { label, .. } => measure(label) + (GAP + 14.0) * s,
+            MenuEntry::Separator => 0.0,
+        })
+        .fold(0.0, f32::max);
+    (widest + 2.0 * PAD_X * s + 2.0).max(MIN_WIDTH * s)
 }
 
 const MIN_WIDTH: f32 = 220.0;
@@ -47,7 +110,7 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(crate) fn render_context_menu(&self, view: Size<Pixels>, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(crate) fn render_context_menu(&self, view: Size<Pixels>, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let menu = self.context_menu.as_ref()?;
         let s = ui_scale(cx);
         let bg = color(cx, "menu.background");
@@ -138,7 +201,7 @@ impl Workbench {
                                 .debug_selector(|| "context-submenu".into())
                                 .absolute()
                                 .top(px(-PAD_Y * s))
-                                .right(px(MIN_WIDTH * s - 2.0))
+                                .right(relative(1.0))
                                 .min_w(px(MIN_WIDTH * s))
                                 .py(px(PAD_Y * s))
                                 .bg(bg)
@@ -198,6 +261,12 @@ impl Workbench {
 
         let view_w = f32::from(view.width);
         let view_h = f32::from(view.height);
+        let anchored = menu.anchor.map(|a| {
+            let width = menu_width(&menu.entries, s, window);
+            let b = a.bounds;
+            let rect = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height));
+            (width, anchored_origin((view_w, view_h), (width, est_h), rect, a.align_right))
+        });
         let left = f32::from(menu.at.x).min((view_w - MIN_WIDTH * s).max(0.0)).max(0.0);
         let open_above = menu.above || (f32::from(menu.at.y) + est_h > view_h && f32::from(menu.at.y) >= est_h);
 
@@ -221,7 +290,9 @@ impl Workbench {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(rows);
 
-        container = if open_above {
+        container = if let Some((width, (left, top))) = anchored {
+            container.w(px(width)).left(px(left)).top(px(top))
+        } else if open_above {
             container.bottom(px((view_h - f32::from(menu.at.y)).max(0.0)))
         } else {
             container.top(px(f32::from(menu.at.y).max(0.0)))
@@ -239,6 +310,16 @@ mod tests {
     use gpui::{Modifiers, TestAppContext, point};
     use std::cell::Cell;
 
+    #[test]
+    fn anchored_menu_follows_code_oss_layout() {
+        // "..." right-aligned and opening below its button.
+        assert_eq!(anchored_origin((1000.0, 750.0), (440.0, 260.0), (878.0, 386.0, 28.0, 26.0), true), (466.0, 412.0));
+        // The launch dropdown fits neither below nor above: it overlaps vertically, beside the chevron.
+        assert_eq!(anchored_origin((1000.0, 750.0), (416.0, 475.0), (790.0, 386.0, 17.0, 26.0), false), (374.0, 275.0));
+        // Left-aligned when there is room.
+        assert_eq!(anchored_origin((1000.0, 750.0), (200.0, 100.0), (100.0, 100.0, 20.0, 20.0), false), (100.0, 120.0));
+    }
+
     #[gpui::test]
     fn context_menu_runs_action_and_closes(cx: &mut TestAppContext) {
         let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
@@ -254,6 +335,7 @@ mod tests {
                 at: point(px(120.0), px(120.0)),
                 above: false,
                 open_submenu: None,
+                anchor: None,
                 entries: vec![
                     MenuEntry::Action {
                         label: "Reset Setting".into(),

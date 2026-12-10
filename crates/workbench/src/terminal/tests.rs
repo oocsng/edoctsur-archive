@@ -1387,18 +1387,19 @@ fn header_states_and_maximize_match_code_oss(cx: &mut TestAppContext) {
     cleanup_terminals(&wb, vcx);
 }
 
-#[test]
-fn dropdown_items_and_overflow_order() {
+#[gpui::test]
+fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
     use crate::context_menu::MenuEntry;
     use crate::panel::{build_terminal_dropdown_entries, build_terminal_overflow_entries};
     use edoctsur_terminal::Profile;
 
     let profiles = vec![
-        Profile { name: "PowerShell".into(), path: PathBuf::from("pwsh.exe"), args: vec![], env: vec![], icon: "terminal-powershell".into() },
-        Profile { name: "Git Bash".into(), path: PathBuf::from("bash.exe"), args: vec![], env: vec![], icon: "terminal-git-bash".into() },
-        Profile { name: "Command Prompt".into(), path: PathBuf::from("cmd.exe"), args: vec![], env: vec![], icon: "terminal-cmd".into() },
+        Profile { name: "PowerShell".into(), path: PathBuf::from("pwsh.exe"), args: vec![], env: vec![], icon: "terminal-powershell".into(), auto_detected: false },
+        Profile { name: "Git Bash".into(), path: PathBuf::from("bash.exe"), args: vec![], env: vec![], icon: "terminal-git-bash".into(), auto_detected: false },
+        Profile { name: "Command Prompt".into(), path: PathBuf::from("cmd.exe"), args: vec![], env: vec![], icon: "terminal-cmd".into(), auto_detected: false },
+        Profile { name: "Windows PowerShell".into(), path: PathBuf::from("powershell.exe"), args: vec![], env: vec![], icon: "terminal-powershell".into(), auto_detected: true },
     ];
-    let entries = build_terminal_dropdown_entries(&profiles, Some("Git Bash"));
+    let entries = cx.update(|cx| build_terminal_dropdown_entries(&profiles, Some("Git Bash"), cx));
     let labels: Vec<&str> = entries
         .iter()
         .map(|e| match e {
@@ -1434,7 +1435,7 @@ fn dropdown_items_and_overflow_order() {
         .collect();
     assert_eq!(sub_labels, vec!["PowerShell", "Git Bash (Default)", "Command Prompt"]);
 
-    let overflow = build_terminal_overflow_entries();
+    let overflow = cx.update(|cx| build_terminal_overflow_entries(cx));
     let overflow_labels: Vec<&str> = overflow
         .iter()
         .filter_map(|e| match e {
@@ -1448,10 +1449,121 @@ fn dropdown_items_and_overflow_order() {
             "Scroll to Previous Command",
             "Scroll to Next Command",
             "Clear Terminal",
+            "Run Active File",
+            "Run Selected Text",
             "Go to Recent Directory...",
             "Run Recent Command...",
         ]
     );
+
+    // Each row shows its keybinding.
+    let keys = |entries: &[MenuEntry]| -> Vec<Option<String>> {
+        entries
+            .iter()
+            .filter_map(|e| match e {
+                MenuEntry::Action { keys, .. } => Some(keys.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(keys(&entries)[..2], [Some("Ctrl+Shift+`".to_string()), Some("Ctrl+Shift+5".to_string())]);
+    assert_eq!(
+        keys(&overflow),
+        [Some("Ctrl+UpArrow"), Some("Ctrl+DownArrow"), None, None, None, Some("Ctrl+G"), Some("Ctrl+Alt+R")]
+            .map(|k| k.map(str::to_string))
+    );
+}
+
+#[gpui::test]
+fn header_menus_anchor_to_their_buttons_and_hide_tooltips(cx: &mut TestAppContext) {
+    let (_wb, _view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    for (button, right_aligned) in [("panel-action:More Actions...", true), ("panel-action:Launch Profile...", false)] {
+        let bounds = vcx.debug_bounds(button).expect("header button should render");
+        vcx.simulate_mouse_move(bounds.center(), None, Modifiers::none());
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("simple-tooltip").is_some(), "{button}: hover shows a tooltip");
+
+        vcx.simulate_click(bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let menu = vcx.debug_bounds("context-menu").expect("menu should open");
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("simple-tooltip").is_none(), "{button}: no tooltip over the open menu");
+
+        let window = vcx.update(|window, _| window.viewport_size());
+        let below = menu.top() == bounds.bottom();
+        if below {
+            let (edge, button_edge) = if right_aligned { (menu.right(), bounds.right()) } else { (menu.left(), bounds.left()) };
+            // A left-aligned menu without room on the right flips to end at the button's right edge.
+            let flipped = !right_aligned && (menu.right() - bounds.right()).abs() < px(1.0);
+            assert!((edge - button_edge).abs() < px(1.0) || flipped, "{button}: menu {menu:?} button {bounds:?}");
+        } else {
+            // Overlapping vertically, it sits beside the button.
+            assert!((menu.right() - bounds.left()).abs() < px(1.0), "{button}: menu {menu:?} button {bounds:?}");
+        }
+        assert!(menu.right() <= window.width && menu.bottom() <= window.height + px(1.0));
+
+        vcx.simulate_click(point(px(5.0), px(5.0)), Modifiers::none());
+        vcx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn run_selected_text_and_active_file_write_to_the_terminal(cx: &mut TestAppContext) {
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    view.update(vcx, |v, _| v.test_writes = Some(Vec::new()));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("run.sh");
+    std::fs::write(&file, "  echo one  \necho two\n").unwrap();
+    wb.update_in(vcx, |wb, window, cx| wb.open_path(file.clone(), false, window, cx));
+    vcx.run_until_parked();
+
+    // Empty selection: the cursor's line, trimmed.
+    wb.update_in(vcx, |wb, window, cx| wb.run_command("workbench.action.terminal.runSelectedText", window, cx));
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"echo one\r");
+
+    // A selection is sent as is, newlines as Enter, bracketed when the shell asked for it.
+    view.update(vcx, |v, cx| v.apply_pty_events(vec![b"\x1b[?2004h".to_vec()], None, cx));
+    wb.update(vcx, |wb, cx| {
+        let editor = wb.area.active_view().unwrap().clone();
+        editor.update(cx, |e, _| {
+            e.state.exec(edoctsur_editor::Command::SelectAll);
+        });
+    });
+    wb.update_in(vcx, |wb, window, cx| wb.run_command("workbench.action.terminal.runSelectedText", window, cx));
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"\x1b[200~  echo one  \recho two\r\x1b[201~\r");
+
+    // Run Active File sends the path (a headless terminal has no executable to quote for).
+    wb.update_in(vcx, |wb, window, cx| wb.run_command("workbench.action.terminal.runActiveFile", window, cx));
+    vcx.run_until_parked();
+    let path = wb.read_with(vcx, |wb, cx| wb.area.active_view().unwrap().read(cx).path.clone().unwrap());
+    assert_eq!(take_writes(&view, vcx), format!("{}\r", path.display()).into_bytes());
+}
+
+#[gpui::test]
+fn initial_hint_stays_in_the_pane_that_lost_focus(cx: &mut TestAppContext) {
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    let dir = tempfile::tempdir().unwrap();
+    write_settings(dir.path(), &fake_cmd_settings(None));
+    let user_dir = dir.path().to_path_buf();
+    wb.update(vcx, |wb, _| wb.user_dir_override = Some(user_dir));
+    view.update(vcx, |v, cx| v.apply_pty_events(vec![b"\x1b]633;A\x07$ \x1b]633;B\x07".to_vec()], None, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_some());
+
+    vcx.simulate_keystrokes("ctrl-shift-5");
+    vcx.run_until_parked();
+    let panes = wb.read_with(vcx, |wb, _| wb.terminals.instance_count());
+    let focused = vcx.update(|window, cx| view.focus_handle(cx).is_focused(window));
+    // The new pane has no shell integration yet, so a hint on screen is the old pane's.
+    let hint = vcx.debug_bounds("terminal-initial-hint").is_some();
+    cleanup_terminals(&wb, vcx);
+    assert_eq!(panes, 2);
+    assert!(!focused);
+    assert!(hint, "the unfocused pane keeps its hint");
 }
 
 #[gpui::test]
@@ -1806,8 +1918,8 @@ fn shell_integration_sticky_scroll_selection_and_hide_rules() {
     assert!(compute_sticky_scroll(&screen_pager, base_y, 5, true).is_none());
 }
 
-#[test]
-fn shell_integration_settings_and_overflow_menu_order() {
+#[gpui::test]
+fn shell_integration_settings_and_overflow_menu_order(cx: &mut TestAppContext) {
     use crate::panel::build_terminal_overflow_entries;
     use crate::settings::{DecorationsEnabled, parse_terminal_settings};
 
@@ -1831,7 +1943,8 @@ fn shell_integration_settings_and_overflow_menu_order() {
     assert!(!custom.sticky_scroll_enabled);
     assert_eq!(custom.sticky_scroll_max_line_count, 3);
 
-    let labels: Vec<String> = build_terminal_overflow_entries()
+    let labels: Vec<String> = cx
+        .update(|cx| build_terminal_overflow_entries(cx))
         .into_iter()
         .map(|e| match e {
             crate::context_menu::MenuEntry::Action { label, .. } => label,
@@ -1845,6 +1958,8 @@ fn shell_integration_settings_and_overflow_menu_order() {
             "Scroll to Previous Command",
             "Scroll to Next Command",
             "Clear Terminal",
+            "Run Active File",
+            "Run Selected Text",
             "---",
             "Go to Recent Directory...",
             "Run Recent Command...",

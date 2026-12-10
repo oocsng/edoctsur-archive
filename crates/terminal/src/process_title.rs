@@ -123,6 +123,10 @@ impl ShellTitleTracker {
         Self { shell_type: shell_type(initial_executable) }
     }
 
+    pub fn shell_type(&self) -> Option<ShellType> {
+        self.shell_type
+    }
+
     pub fn update(&mut self, executable: &str) -> Option<String> {
         if executable.is_empty() {
             return None;

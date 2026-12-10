@@ -379,6 +379,8 @@ pub struct TerminalView {
     _paste_timer: Option<gpui::Task<()>>,
     last_prompt_input: PromptInputModel,
     pub(super) initial_hint_dismissed: bool,
+    /// Cursor cell the initial hint was last shown at; it stays there without focus.
+    pub(super) initial_hint_at: std::cell::Cell<Option<(u16, u16)>>,
     pub(super) find: Option<TerminalFindWidget>,
     pub(super) last_find_query: edoctsur_search::TextQuery,
     pub(super) find_history: FindHistory,
@@ -448,6 +450,7 @@ impl TerminalView {
             _paste_timer: None,
             last_prompt_input: PromptInputModel::default(),
             initial_hint_dismissed: false,
+            initial_hint_at: Default::default(),
             find: None,
             last_find_query: edoctsur_search::TextQuery::default(),
             find_history: FindHistory::default(),
@@ -1108,6 +1111,12 @@ impl TerminalView {
 
     pub(crate) fn cwd(&self) -> &PathBuf {
         &self.instance.cwd
+    }
+
+    /// The launched executable and the shell running in it now, for quoting paths.
+    pub(super) fn shell_for_paths(&self) -> (Option<String>, Option<edoctsur_terminal::ShellType>) {
+        let executable = self.shell_path.as_ref().map(|p| p.to_string_lossy().into_owned());
+        (executable, self.title_tracker.shell_type())
     }
 
     /// Commands that act on this terminal; `name` is the id after `workbench.action.terminal.`.

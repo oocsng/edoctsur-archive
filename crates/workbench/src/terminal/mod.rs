@@ -1,5 +1,6 @@
 //! Integrated terminal instances and view in the bottom panel.
 mod element;
+mod run;
 pub(crate) mod find;
 pub(crate) mod shell_ui;
 mod skip_shell;
@@ -119,6 +120,8 @@ impl Workbench {
             "goToRecentDirectory" => {
                 self.open_go_to_recent_directory(window, cx);
             }
+            "runActiveFile" => self.run_active_file(window, cx),
+            "runSelectedText" => self.run_selected_text(window, cx),
             "runRecentCommand" => {
                 self.open_run_recent_command(window, cx);
             }
@@ -392,7 +395,7 @@ impl Workbench {
         });
 
         self.show_context_menu(
-            ContextMenu { at, entries, above: false, open_submenu: None },
+            ContextMenu { at, entries, above: false, open_submenu: None, anchor: None },
             cx,
         );
     }
@@ -416,7 +419,7 @@ impl Workbench {
             }),
         }];
         self.show_context_menu(
-            ContextMenu { at, entries, above: false, open_submenu: None },
+            ContextMenu { at, entries, above: false, open_submenu: None, anchor: None },
             cx,
         );
     }

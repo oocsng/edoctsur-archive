@@ -374,9 +374,18 @@ pub fn key_label(keys: &str) -> String {
         words.sort_by_key(|w| modifier_rank(w));
         words
             .into_iter()
-            .map(|w| {
-                let mut c = w.chars();
-                c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+            .map(|w| match w {
+                // Code-OSS `keyCodes.ts` UI names.
+                "up" => "UpArrow".to_string(),
+                "down" => "DownArrow".to_string(),
+                "left" => "LeftArrow".to_string(),
+                "right" => "RightArrow".to_string(),
+                "pageup" => "PageUp".to_string(),
+                "pagedown" => "PageDown".to_string(),
+                _ => {
+                    let mut c = w.chars();
+                    c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+                }
             })
             .collect::<Vec<_>>()
             .join("+")
@@ -443,5 +452,6 @@ mod tests {
         assert!(!km.is_chord_prefix("ctrl"));
         assert_eq!(key_label("ctrl-k ctrl-o"), "Ctrl+K Ctrl+O");
         assert_eq!(key_label("ctrl-shift-e"), "Ctrl+Shift+E");
+        assert_eq!(key_label("ctrl-up"), "Ctrl+UpArrow");
     }
 }

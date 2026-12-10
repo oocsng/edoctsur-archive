@@ -527,6 +527,8 @@ pub struct TerminalSettings {
     pub word_separators: String,
     pub default_profile: Option<String>,
     pub profiles: Option<serde_json::Value>,
+    /// Code-OSS `terminalPlatformConfiguration.ts:390-394`.
+    pub use_wsl_profiles: bool,
     pub cwd: Option<PathBuf>,
     pub commands_to_skip_shell: Vec<String>,
     // Parse-only settings (not in SUPPORTED_SETTINGS so schema.json golden stays untouched).
@@ -556,6 +558,7 @@ impl Default for TerminalSettings {
             right_click: RightClick::CopyPaste,
             word_separators: DEFAULT_TERMINAL_WORD_SEPARATORS.to_string(),
             default_profile: None,
+            use_wsl_profiles: true,
             profiles: None,
             cwd: None,
             commands_to_skip_shell: Vec::new(),
@@ -626,6 +629,9 @@ pub fn terminal_settings_from_json(json: &Value) -> TerminalSettings {
         && v.is_object()
     {
         s.profiles = Some(v.clone());
+    }
+    if let Some(b) = json.get("terminal.integrated.useWslProfiles").and_then(Value::as_bool) {
+        s.use_wsl_profiles = b;
     }
     if let Some(cwd) = json.get("terminal.integrated.cwd").and_then(Value::as_str)
         && !cwd.is_empty()

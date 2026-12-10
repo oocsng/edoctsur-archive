@@ -1,6 +1,6 @@
 use crate::app::{Sash, Workbench, at};
 use crate::colors::{color, color_or};
-use crate::context_menu::{ContextMenu, MenuEntry};
+use crate::context_menu::{ContextMenu, MenuAnchor, MenuEntry};
 use crate::editor_view::EditorFont;
 use crate::find_widget::tooltip;
 use crate::icons::icon;
@@ -13,10 +13,11 @@ use crate::terminal::{
 };
 use edoctsur_terminal::Profile;
 use gpui::{
-    AnyElement, Context, Font, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, TextRun, Window, div,
+    AnyElement, App, Bounds, Context, Font, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, ScrollStrategy, StatefulInteractiveElement, Styled, TextRun, Window, canvas, div,
     prelude::*, px, uniform_list,
 };
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -212,38 +213,39 @@ pub(crate) fn terminal_tab_prefix(pane_idx: usize, group_len: usize) -> &'static
     }
 }
 
+/// A menu row that runs `command`, labelled with its keybinding.
+fn command_entry(label: &str, command: &'static str, cx: &App) -> MenuEntry {
+    MenuEntry::Action {
+        label: label.to_string(),
+        keys: crate::keymap::resolved_keybinding_label(cx, command),
+        enabled: true,
+        run: Rc::new(move |wb, window, cx| {
+            wb.run_command(command, window, cx);
+        }),
+    }
+}
+
 /// Builds the `+` dropdown menu entries for the terminal header.
 /// Source: Code-OSS `terminalMenus.ts:820-875` (`getTerminalActionBarArgs`).
 /// Skips "New Terminal Window" and Tasks entries (no such features in edoctsur).
 pub(crate) fn build_terminal_dropdown_entries(
     profiles: &[Profile],
     default_profile_name: Option<&str>,
+    cx: &App,
 ) -> Vec<MenuEntry> {
     let default_name = edoctsur_terminal::default_profile(profiles, default_profile_name)
         .map(|p| p.name.as_str());
 
     let mut entries: Vec<MenuEntry> = vec![
-        MenuEntry::Action {
-            label: "New Terminal".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.new", window, cx);
-            }),
-        },
-        MenuEntry::Action {
-            label: "Split Terminal".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.split", window, cx);
-            }),
-        },
+        command_entry("New Terminal", "workbench.action.terminal.new", cx),
+        command_entry("Split Terminal", "workbench.action.terminal.split", cx),
         MenuEntry::Separator,
     ];
 
     let mut split_submenu_entries = Vec::with_capacity(profiles.len());
-    for profile in profiles {
+    // `terminalMenus.ts:826` hides auto-detected profiles. The default stays listed: VS Code
+    // writes it into the profiles setting when picked, we only store its name.
+    for profile in profiles.iter().filter(|p| !p.auto_detected || default_name == Some(p.name.as_str())) {
         let label = if default_name == Some(profile.name.as_str()) {
             format!("{} (Default)", profile.name)
         } else {
@@ -286,64 +288,30 @@ pub(crate) fn build_terminal_dropdown_entries(
             wb.open_settings_filtered("terminal.integrated", window, cx);
         }),
     });
-    entries.push(MenuEntry::Action {
-        label: "Select Default Profile".to_string(),
-        keys: None,
-        enabled: true,
-        run: Rc::new(|wb, window, cx| {
-            wb.run_command("workbench.action.terminal.selectDefaultShell", window, cx);
-        }),
-    });
+    entries.push(command_entry("Select Default Profile", "workbench.action.terminal.selectDefaultShell", cx));
     entries
 }
 
 /// Builds the `...` overflow menu entries for the terminal header.
-/// Source: Code-OSS `terminalActions.ts:871-925`, `terminalMenus.ts:522-534`,
-/// `terminal.history.contribution.ts:116-182` (`navigation` orders 4, 5, 6 then `shellIntegration` 0, 1).
-pub(crate) fn build_terminal_overflow_entries() -> Vec<MenuEntry> {
+/// Source: Code-OSS `terminalActions.ts:871-925`, `terminalMenus.ts:536-575`,
+/// `terminal.history.contribution.ts:116-182` (`navigation` orders 4-8 then `shellIntegration` 0, 1).
+/// Skips "Start Dictation" (no speech provider in edoctsur).
+pub(crate) fn build_terminal_overflow_entries(cx: &App) -> Vec<MenuEntry> {
     vec![
-        MenuEntry::Action {
-            label: "Scroll to Previous Command".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.scrollToPreviousCommand", window, cx);
-            }),
-        },
-        MenuEntry::Action {
-            label: "Scroll to Next Command".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.scrollToNextCommand", window, cx);
-            }),
-        },
-        MenuEntry::Action {
-            label: "Clear Terminal".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.clear", window, cx);
-            }),
-        },
+        command_entry("Scroll to Previous Command", "workbench.action.terminal.scrollToPreviousCommand", cx),
+        command_entry("Scroll to Next Command", "workbench.action.terminal.scrollToNextCommand", cx),
+        command_entry("Clear Terminal", "workbench.action.terminal.clear", cx),
+        command_entry("Run Active File", "workbench.action.terminal.runActiveFile", cx),
+        command_entry("Run Selected Text", "workbench.action.terminal.runSelectedText", cx),
         MenuEntry::Separator,
-        MenuEntry::Action {
-            label: "Go to Recent Directory...".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.goToRecentDirectory", window, cx);
-            }),
-        },
-        MenuEntry::Action {
-            label: "Run Recent Command...".to_string(),
-            keys: None,
-            enabled: true,
-            run: Rc::new(|wb, window, cx| {
-                wb.run_command("workbench.action.terminal.runRecentCommand", window, cx);
-            }),
-        },
+        command_entry("Go to Recent Directory...", "workbench.action.terminal.goToRecentDirectory", cx),
+        command_entry("Run Recent Command...", "workbench.action.terminal.runRecentCommand", cx),
     ]
+}
+
+/// Records where its parent was painted, for menus that drop from it.
+fn bounds_probe(cell: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
+    canvas(move |bounds, _, _| cell.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
 }
 
 impl Workbench {
@@ -519,6 +487,7 @@ impl Workbench {
                                     entries: build_hidden_panel_tab_entries(&overflow_tabs),
                                     above: false,
                                     open_submenu: None,
+                                    anchor: None,
                                 },
                                 cx,
                             );
@@ -592,6 +561,8 @@ impl Workbench {
         let s = ui_scale(cx);
         let fg = color_or(cx, &["surface.foreground", "foreground"]);
         let hover = color(cx, "toolbar.hoverBackground");
+        let active = color(cx, "toolbar.activeBackground");
+        let open_menu_owner = self.context_menu.as_ref().map(|m| m.anchor.map_or("", |a| a.owner));
 
         let icon_action = |id: &'static str, label: &'static str, glyph: &'static str, command: &'static str, cx: &mut Context<Self>| {
             div()
@@ -644,6 +615,7 @@ impl Workbench {
                     }
                 }
                 PanelAction::NewTerminalSplit => {
+                    let bounds = Rc::new(Cell::new(Bounds::default()));
                     bar = bar.child(
                         div()
                             .flex_none()
@@ -661,22 +633,31 @@ impl Workbench {
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
-                                    .hover(move |d| d.bg(hover))
-                                    .tooltip(tooltip("Launch Profile..."))
+                                    // `style.css:353-356`: the active background beats hover while the menu is open.
+                                    .map(|d| match open_menu_owner {
+                                        Some("panel-action-launch-profile") => d.bg(active),
+                                        _ => d.hover(move |d| d.bg(hover)),
+                                    })
+                                    .when(open_menu_owner.is_none(), |d| d.tooltip(tooltip("Launch Profile...")))
+                                    .child(bounds_probe(bounds.clone()))
                                     .child(icon("chevron-down", 12. * s, fg))
                                     .on_mouse_down(
                                         MouseButton::Left,
-                                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                                             cx.stop_propagation();
+                                            #[cfg(not(test))]
+                                            edoctsur_terminal::refresh_wsl_distros();
                                             let (profiles, default_name) = this.terminal_profiles(cx);
                                             let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
-                                            let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref());
+                                            let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref(), cx);
                                             this.show_context_menu(
                                                 ContextMenu {
                                                     at: ev.position,
                                                     entries,
                                                     above: false,
                                                     open_submenu: None,
+                                                    // `dropdown.ts:238`: left-aligned.
+                                                    anchor: Some(MenuAnchor { owner: "panel-action-launch-profile", bounds: bounds.get(), align_right: false }),
                                                 },
                                                 cx,
                                             );
@@ -717,6 +698,7 @@ impl Workbench {
         if show_more {
             let hidden = hidden_actions.to_vec();
             let include_terminal_secondary = self.panel_tab == 3;
+            let bounds = Rc::new(Cell::new(Bounds::default()));
             bar = bar.child(
                 div()
                     .id("panel-action-more")
@@ -728,8 +710,13 @@ impl Workbench {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .tooltip(tooltip("More Actions..."))
+                    .map(|d| match open_menu_owner {
+                        Some("panel-action-more") => d.bg(active),
+                        _ => d.hover(move |d| d.bg(hover)),
+                    })
+                    // `compositePart.ts:426`.
+                    .when(open_menu_owner.is_none(), |d| d.tooltip(tooltip("Views and More Actions...")))
+                    .child(bounds_probe(bounds.clone()))
                     .child(icon("ellipsis", 16. * s, fg))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -746,21 +733,14 @@ impl Workbench {
                                         PanelAction::Maximize => (max_label, "workbench.action.toggleMaximizedPanel"),
                                         PanelAction::Hide => ("Hide Panel", "workbench.action.togglePanel"),
                                     };
-                                    MenuEntry::Action {
-                                        label: label.to_string(),
-                                        keys: None,
-                                        enabled: true,
-                                        run: Rc::new(move |wb, window, cx| {
-                                            wb.run_command(command, window, cx);
-                                        }),
-                                    }
+                                    command_entry(label, command, cx)
                                 })
                                 .collect();
                             if include_terminal_secondary {
                                 if !entries.is_empty() {
                                     entries.push(MenuEntry::Separator);
                                 }
-                                entries.extend(build_terminal_overflow_entries());
+                                entries.extend(build_terminal_overflow_entries(cx));
                             }
                             this.show_context_menu(
                                 ContextMenu {
@@ -768,6 +748,8 @@ impl Workbench {
                                     entries,
                                     above: false,
                                     open_submenu: None,
+                                    // `compositePart.ts:516`: right-aligned.
+                                    anchor: Some(MenuAnchor { owner: "panel-action-more", bounds: bounds.get(), align_right: true }),
                                 },
                                 cx,
                             );

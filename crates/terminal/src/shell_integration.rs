@@ -340,6 +340,7 @@ mod tests {
             args: args.iter().map(|s| (*s).to_string()).collect(),
             env: Vec::new(),
             icon: "terminal".to_string(),
+            auto_detected: false,
         }
     }
 

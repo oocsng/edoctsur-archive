@@ -90,6 +90,7 @@ impl Render for SimpleTooltip {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scale = ui_scale(cx);
         div()
+            .debug_selector(|| "simple-tooltip".into())
             .px(px(6.0 * scale))
             .py(px(3.0 * scale))
             .bg(color(cx, "editorWidget.background"))
