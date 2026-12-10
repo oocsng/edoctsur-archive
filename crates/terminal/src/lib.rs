@@ -11,7 +11,10 @@ pub mod screen;
 pub mod shell_integration;
 
 pub use cell::{Cell, Color, Flags};
-pub use completions::{Completion, CompletionKind, CompletionRequest, complete};
+pub use completions::{
+    Completion, CompletionKind, CompletionRequest, complete, complete_for_shell,
+    shell_globals::SuggestShell,
+};
 pub use input::{KeyMods, MouseReport, MouseReportAction, MouseReportButton, encode_key, encode_mouse, encode_paste};
 pub use process_title::{ProcessNode, ShellTitleTracker, ShellType, shell_type, strip_exe, traverse_tree};
 #[cfg(windows)]

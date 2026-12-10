@@ -6,6 +6,7 @@ use super::element::SCROLLBAR_WIDTH;
 use super::view::{TerminalEvent, TerminalView};
 use crate::colors::{color, color_or};
 use crate::editor_view::EditorFont;
+use crate::file_icons;
 use crate::find_widget::tooltip;
 use crate::icons::icon;
 use crate::keybindings_editor::render_keybinding_chips;
@@ -16,7 +17,7 @@ use crate::suggest::highlight_spans;
 use edoctsur_editor::fuzzy::fuzzy_score;
 use edoctsur_terminal::completions::{Completion, CompletionKind};
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, StatefulInteractiveElement, Styled, StyledText, TextRun, Window,
     div, prelude::*, px,
 };
@@ -78,6 +79,69 @@ pub(crate) fn kind_icon(kind: CompletionKind) -> (&'static str, &'static str, &'
     }
 }
 
+/// Extracts the filename/folder name used to look up a file icon theme glyph.
+/// Mirrors `simpleSuggestWidgetRenderer.ts:148-163` (checks `label` and falls back to `detail`
+/// when `label` is bash-escaped or a relative alias like `.` / `..` / `~`).
+fn completion_icon_name(completion: &Completion) -> &str {
+    fn base(s: &str) -> &str {
+        let trimmed = s.trim_end_matches(['/', '\\']);
+        trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed)
+    }
+
+    let label_has_bash_escape = completion.label.contains('/') && completion.label.contains('\\');
+    if completion.kind == CompletionKind::File
+        && label_has_bash_escape
+        && let Some(detail) = completion.detail.as_deref()
+        && !detail.contains(" -> ")
+    {
+        let b = base(detail);
+        if !b.is_empty() {
+            return b;
+        }
+    }
+
+    let b = base(&completion.label);
+    if matches!(b, "" | "." | ".." | "~")
+        && let Some(detail) = completion.detail.as_deref()
+        && !detail.contains(" -> ")
+    {
+        let db = base(detail);
+        if !db.is_empty() {
+            return db;
+        }
+    }
+    b
+}
+
+/// Renders the icon for a terminal completion item, using the active file icon theme for
+/// `File` / `Folder` items (when the theme supplies them) and kind codicons otherwise.
+/// Matches `simpleSuggestWidgetRenderer.ts:148-169` and `terminalSuggestAddon.ts:111-153,361-371`.
+fn render_completion_icon(
+    completion: &Completion,
+    icon_color: Hsla,
+    scale: f32,
+    cx: &App,
+) -> AnyElement {
+    match completion.kind {
+        CompletionKind::File => {
+            if let Some(el) = file_icons::file_icon(cx, completion_icon_name(completion), icon_color)
+            {
+                return el;
+            }
+        }
+        CompletionKind::Folder => {
+            if let Some(el) =
+                file_icons::folder_icon(cx, completion_icon_name(completion), false, icon_color)
+            {
+                return el;
+            }
+        }
+        _ => {}
+    }
+    let (glyph, _, _) = kind_icon(completion.kind);
+    icon(glyph, ICON_SIZE * scale, icon_color).into_any_element()
+}
+
 /// One completion item with its fuzzy score and highlight offsets.
 #[derive(Clone, Debug)]
 pub(crate) struct ScoredCompletion {
@@ -87,15 +151,51 @@ pub(crate) struct ScoredCompletion {
     pub punctuation_penalty: u8,
 }
 
-/// Code-OSS `terminalCompletionItem.ts:217-219`.
-fn compute_punctuation_penalty(label: &str) -> u8 {
-    let trimmed = label.trim_end_matches(['/', '\\']);
-    let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
-    if basename.starts_with('_') || !label.chars().any(char::is_alphanumeric) {
-        1
+/// Code-OSS `terminalCompletionItem.ts:154-172,213-219`.
+/// For `File` items, strips from the last `.` (when index > 0) before testing punctuation, so
+/// extensionless dotfiles like `./.849C...` or `./.bash_history` reduce to `./` and get penalized.
+fn compute_punctuation_penalty(label: &str, kind: CompletionKind) -> u8 {
+    let label_low = label.to_ascii_lowercase();
+    let label_exclude_ext = if kind == CompletionKind::File {
+        match label_low.rfind('.') {
+            Some(ext_idx) if ext_idx > 0 => &label_low[..ext_idx],
+            _ => label_low.as_str(),
+        }
     } else {
-        0
-    }
+        label_low.as_str()
+    };
+    let trimmed = label_exclude_ext.trim_end_matches(['/', '\\']);
+    let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    let all_punct = !label_exclude_ext.is_empty()
+        && label_exclude_ext.chars().all(|c| {
+            matches!(
+                c,
+                '[' | ']'
+                    | '{'
+                    | '}'
+                    | '('
+                    | ')'
+                    | '.'
+                    | ','
+                    | ';'
+                    | ':'
+                    | '!'
+                    | '?'
+                    | '/'
+                    | '\\'
+                    | '-'
+                    | '_'
+                    | '@'
+                    | '#'
+                    | '~'
+                    | '*'
+                    | '%'
+                    | '^'
+                    | '='
+                    | '$'
+            )
+        });
+    if basename.starts_with('_') || all_punct { 1 } else { 0 }
 }
 
 /// Code-OSS `terminalCompletionModel.ts:110-145`: Windows executable extension priority.
@@ -295,7 +395,7 @@ impl TerminalCompletionModel {
         let items: Vec<ScoredCompletion> = completions
             .into_iter()
             .map(|c| {
-                let punctuation_penalty = compute_punctuation_penalty(&c.label);
+                let punctuation_penalty = compute_punctuation_penalty(&c.label, c.kind);
                 ScoredCompletion { completion: c, score: 0, matches: Vec::new(), punctuation_penalty }
             })
             .collect();
@@ -920,12 +1020,13 @@ impl TerminalView {
                 let is_full_selected = is_focused && !m.partial_selection;
                 let is_partial_selected = is_focused && m.partial_selection;
                 let entry = &m.items[m.shown[row_idx]];
-                let (glyph, primary_key, fallback_key) = kind_icon(entry.completion.kind);
+                let (_, primary_key, fallback_key) = kind_icon(entry.completion.kind);
                 let icon_color = if is_full_selected {
                     sel_icon
                 } else {
                     color_or(cx, &[primary_key, fallback_key])
                 };
+                let icon_el = render_completion_icon(&entry.completion, icon_color, scale, cx);
                 let (text_color, hi_color) = if is_full_selected { (sel_fg, focus_hi) } else { (fg, hi) };
                 let runs: Vec<TextRun> = highlight_spans(&entry.completion.label, &entry.matches)
                     .into_iter()
@@ -985,7 +1086,7 @@ impl TerminalView {
                             .flex_none()
                             .ml(px(2.0 * scale))
                             .mr(px(ICON_GAP * scale))
-                            .child(icon(glyph, ICON_SIZE * scale, icon_color)),
+                            .child(icon_el),
                     )
                     .child(
                         div()
@@ -1518,5 +1619,109 @@ mod tests {
         assert_eq!(dash.documentation.as_deref(), Some("Switch to the last used folder"));
         let git_entry = &m.items[m.shown[0]].completion;
         assert!(git_entry.detail.as_deref().is_some_and(|d| d.ends_with(".git\\")));
+    }
+
+    #[test]
+    fn home_folder_ordering_matches_code_oss_dotfile_penalty() {
+        let make = |label: &str, kind: CompletionKind| Completion {
+            label: label.to_string(),
+            detail: None,
+            documentation: None,
+            kind,
+            replacement_start: 7,
+            replacement_len: 0,
+        };
+        let raw = vec![
+            make(".", CompletionKind::Folder),
+            make("./.849C9593-D756-4E56-8D6E-42412F2A707B", CompletionKind::File),
+            make("./-1.14-windows.xml", CompletionKind::File),
+            make("./.agent-browser/", CompletionKind::Folder),
+            make("./.agents/", CompletionKind::Folder),
+            make("./agy-acc-removal.md", CompletionKind::File),
+            make("./.android/", CompletionKind::Folder),
+            make("./.antigravity/", CompletionKind::Folder),
+            make("./.bash_history", CompletionKind::File),
+            make("./.claude.json", CompletionKind::File),
+            make("../", CompletionKind::Folder),
+            make("~", CompletionKind::Folder),
+        ];
+
+        let m = TerminalCompletionModel::new(raw, "docker ", true, TerminalSelectionMode::Partial, false);
+        let ordered: Vec<&str> = m
+            .shown
+            .iter()
+            .map(|&i| m.items[i].completion.label.as_str())
+            .collect();
+
+        // Top non-penalized items match Code-OSS `terminalCompletionModel.ts` + `terminalCompletionItem.ts:154-172`:
+        // extensionless dotfiles (`./.849C...`, `./.bash_history`) reduce to `./` after stripping at
+        // `lastIndexOf('.')`, get `punctuationPenalty = 1`, and sort into the penalized tail.
+        assert_eq!(
+            &ordered[..7],
+            &[
+                "./-1.14-windows.xml",
+                "./.agent-browser/",
+                "./.agents/",
+                "./agy-acc-removal.md",
+                "./.android/",
+                "./.antigravity/",
+                "./.claude.json",
+            ]
+        );
+        // Hidden+system dotfile is still present, after the non-penalized group.
+        let idx_guid = ordered
+            .iter()
+            .position(|&l| l == "./.849C9593-D756-4E56-8D6E-42412F2A707B")
+            .expect(".849C... must still be listed");
+        assert!(idx_guid >= 7, "expected .849C... in penalized group, got index {idx_guid}: {ordered:?}");
+    }
+
+    #[test]
+    fn terminal_completion_file_icon_theme_resolution() {
+        let (exts, _) = edoctsur_extensions::scan(&[(
+            crate::resources::resources_dir().join("extensions"),
+            true,
+        )]);
+        let seti = file_icons::FileIcons::load(
+            &edoctsur_extensions::contributions(&exts),
+            Some("vs-seti"),
+            edoctsur_theme::ThemeKind::Dark,
+        );
+        let make = |label: &str, detail: Option<&str>, kind: CompletionKind| Completion {
+            label: label.to_string(),
+            detail: detail.map(ToOwned::to_owned),
+            documentation: None,
+            kind,
+            replacement_start: 0,
+            replacement_len: 0,
+        };
+
+        let xml_item = make("./-1.14-windows.xml", Some(r"C:\home\-1.14-windows.xml"), CompletionKind::File);
+        let md_item = make("./agy-acc-removal.md", Some(r"C:\home\agy-acc-removal.md"), CompletionKind::File);
+        let html_item = make("./battery-report.html", Some(r"C:\home\battery-report.html"), CompletionKind::File);
+        let unknown_item = make(
+            "./.849C9593-D756-4E56-8D6E-42412F2A707B",
+            Some(r"C:\home\.849C9593-D756-4E56-8D6E-42412F2A707B"),
+            CompletionKind::File,
+        );
+        let escaped_xml = make(r"./file\[1\].xml", Some(r"C:\home\file[1].xml"), CompletionKind::File);
+
+        let xml_icon = seti.for_file(completion_icon_name(&xml_item)).expect("xml icon");
+        let md_icon = seti.for_file(completion_icon_name(&md_item)).expect("md icon");
+        let html_icon = seti.for_file(completion_icon_name(&html_item)).expect("html icon");
+        let unknown_icon = seti.for_file(completion_icon_name(&unknown_item)).expect("default file icon");
+        let escaped_xml_icon = seti.for_file(completion_icon_name(&escaped_xml)).expect("escaped xml icon");
+
+        assert_eq!(xml_icon, escaped_xml_icon);
+        assert_ne!(xml_icon, md_icon);
+        assert_ne!(xml_icon, html_icon);
+        assert_ne!(md_icon, unknown_icon);
+        assert_ne!(html_icon, unknown_icon);
+
+        // `vs-seti` has no folder icons, so Folder falls back to `symbol-folder` codicon
+        // (`simpleSuggestWidgetRenderer.ts:156-169`).
+        assert!(seti.for_folder(".agent-browser", false).is_none());
+        assert_eq!(kind_icon(CompletionKind::Folder).0, "symbol-folder");
+        assert_eq!(kind_icon(CompletionKind::SymbolicLinkFolder).0, "file-symlink-directory");
     }
 }
