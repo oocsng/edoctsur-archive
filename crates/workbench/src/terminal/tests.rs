@@ -1437,7 +1437,16 @@ fn dropdown_items_and_overflow_order() {
             _ => None,
         })
         .collect();
-    assert_eq!(overflow_labels, vec!["Clear Terminal"]);
+    assert_eq!(
+        overflow_labels,
+        vec![
+            "Scroll to Previous Command",
+            "Scroll to Next Command",
+            "Clear Terminal",
+            "Go to Recent Directory...",
+            "Run Recent Command...",
+        ]
+    );
 }
 
 #[gpui::test]
@@ -1612,6 +1621,255 @@ fn tabs_list_prefixes_and_width_thresholds(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("terminal-tab-prefix:0").is_none());
     assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[test]
+fn shell_integration_decoration_style_and_tooltip() {
+    use super::shell_ui::{decoration_scale, decoration_style, decoration_tooltip};
+    use edoctsur_terminal::TerminalCommand;
+
+    let running = decoration_style(None);
+    assert_eq!(running.codicon, "circle");
+    assert_eq!(running.color_key, "terminalCommandDecoration.defaultBackground");
+    assert!(!running.hoverable);
+    assert!(!running.is_error);
+
+    let ok = decoration_style(Some(0));
+    assert_eq!(ok.codicon, "circle-filled");
+    assert_eq!(ok.color_key, "terminalCommandDecoration.successBackground");
+    assert!(ok.hoverable);
+    assert!(!ok.is_error);
+
+    let err = decoration_style(Some(2));
+    assert_eq!(err.codicon, "error-small");
+    assert_eq!(err.color_key, "terminalCommandDecoration.errorBackground");
+    assert!(err.hoverable);
+    assert!(err.is_error);
+
+    // Scale clamps at 1.0 above 14px, scales down below 14px.
+    assert_eq!(decoration_scale(14.0), 1.0);
+    assert_eq!(decoration_scale(20.0), 1.0);
+    assert!((decoration_scale(7.0) - 0.5).abs() < 1e-5);
+
+    let now_ms = 1_700_000_060_000;
+    let cmd_ok = TerminalCommand {
+        prompt_start_marker: None,
+        command_start_marker: None,
+        command_start_x: 2,
+        executed_marker: None,
+        executed_x: 0,
+        end_marker: None,
+        exit_code: Some(0),
+        command_line: "echo hi".into(),
+        is_trusted: true,
+        cwd: None,
+        timestamp: now_ms - 5_000,
+        duration_ms: Some(42),
+    };
+    let tip_ok = decoration_tooltip(&cmd_ok, now_ms);
+    assert!(tip_ok.starts_with("Show Command Actions\n\n---\n\n"));
+    assert!(tip_ok.contains("Command executed now and took 42ms"));
+
+    let mut cmd_err = cmd_ok.clone();
+    cmd_err.exit_code = Some(127);
+    cmd_err.timestamp = now_ms - 120_000;
+    cmd_err.duration_ms = Some(1500);
+    let tip_err = decoration_tooltip(&cmd_err, now_ms);
+    assert!(tip_err.contains("Command executed 2 mins ago, took 1.5s and failed (Exit Code 127)"));
+}
+
+#[test]
+fn shell_integration_overview_ruler_lanes() {
+    use super::shell_ui::{ruler_lanes, ruler_marker_rect};
+
+    let lanes = ruler_lanes(10.0);
+    assert_eq!(lanes.left_x, 1.0);
+    assert_eq!(lanes.left_w, 3.0);
+    assert_eq!(lanes.center_x, 4.0);
+    assert_eq!(lanes.center_w, 3.0);
+    assert_eq!(lanes.right_x, 7.0);
+    assert_eq!(lanes.right_w, 3.0);
+
+    // Non-zero exit -> right lane; success/unknown -> left lane; height clamped [6, 12].
+    let (lx, _, lw, lh) = ruler_marker_rect(0, 100, 200.0, 10.0, false);
+    assert_eq!(lx, lanes.left_x);
+    assert_eq!(lw, lanes.left_w);
+    assert_eq!(lh, 6.0);
+
+    let (rx, _, rw, rh) = ruler_marker_rect(0, 5, 200.0, 10.0, true);
+    assert_eq!(rx, lanes.right_x);
+    assert_eq!(rw, lanes.right_w);
+    assert_eq!(rh, 12.0);
+}
+
+#[test]
+fn shell_integration_sticky_scroll_selection_and_hide_rules() {
+    use super::shell_ui::compute_sticky_scroll;
+
+    let mut screen = Screen::new(40, 10, 50);
+    // Emit a command on line 0 with 15 lines of output so viewport scrolls past it.
+    screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07cargo test\x1b]633;E;cargo\\x20test;\x07\r\n\x1b]633;C\x07");
+    for i in 0..15 {
+        screen.advance(format!("out {i}\r\n").as_bytes());
+    }
+    screen.advance(b"\x1b]633;D;0\x07");
+
+    // At top_line == 0 (at command start): hidden.
+    assert!(compute_sticky_scroll(&screen, 0, 5, true).is_none());
+    // Disabled: hidden.
+    assert!(compute_sticky_scroll(&screen, 3, 5, false).is_none());
+    // Scrolled past command start (top_line == 3): visible on line 0.
+    let st = compute_sticky_scroll(&screen, 3, 5, true).expect("sticky scroll should show");
+    assert_eq!(st.start_line, 0);
+    assert_eq!(st.line_count, 1);
+    assert_eq!(st.target_line, 0);
+    assert!(!st.truncated);
+
+    // Alt buffer: hidden.
+    screen.advance(b"\x1b[?1049h");
+    assert!(compute_sticky_scroll(&screen, 3, 5, true).is_none());
+    screen.advance(b"\x1b[?1049l");
+
+    // Ignored command ("clear"): hidden.
+    let mut screen_ign = Screen::new(40, 10, 50);
+    screen_ign.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07clear\x1b]633;E;clear;\x07\r\n\x1b]633;C\x07");
+    for i in 0..12 {
+        screen_ign.advance(format!("line {i}\r\n").as_bytes());
+    }
+    assert!(compute_sticky_scroll(&screen_ign, 3, 5, true).is_none());
+
+    // Pager detection: bottom line starts with ':' with cursorX 1 -> hidden.
+    let mut screen_pager = Screen::new(40, 5, 50);
+    screen_pager.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07git log\x1b]633;E;git\\x20log;\x07\r\n\x1b]633;C\x07");
+    for i in 0..6 {
+        screen_pager.advance(format!("commit {i}\r\n").as_bytes());
+    }
+    screen_pager.advance(b":");
+    let base_y = screen_pager.scrollback_len();
+    assert!(compute_sticky_scroll(&screen_pager, base_y, 5, true).is_none());
+
+    // Pager detection: bottom line starts with '(END)' with cursorX 5 -> hidden.
+    screen_pager.advance(b"\r(END)");
+    assert!(compute_sticky_scroll(&screen_pager, base_y, 5, true).is_none());
+}
+
+#[test]
+fn shell_integration_settings_and_overflow_menu_order() {
+    use crate::panel::build_terminal_overflow_entries;
+    use crate::settings::{DecorationsEnabled, parse_terminal_settings};
+
+    let def = parse_terminal_settings("{}").unwrap();
+    assert!(def.shell_integration_enabled);
+    assert_eq!(def.shell_integration_decorations_enabled, DecorationsEnabled::Both);
+    assert!(def.sticky_scroll_enabled);
+    assert_eq!(def.sticky_scroll_max_line_count, 5);
+
+    let custom = parse_terminal_settings(
+        r#"{
+            "terminal.integrated.shellIntegration.enabled": false,
+            "terminal.integrated.shellIntegration.decorationsEnabled": "gutter",
+            "terminal.integrated.stickyScroll.enabled": false,
+            "terminal.integrated.stickyScroll.maxLineCount": 3
+        }"#,
+    )
+    .unwrap();
+    assert!(!custom.shell_integration_enabled);
+    assert_eq!(custom.shell_integration_decorations_enabled, DecorationsEnabled::Gutter);
+    assert!(!custom.sticky_scroll_enabled);
+    assert_eq!(custom.sticky_scroll_max_line_count, 3);
+
+    let labels: Vec<String> = build_terminal_overflow_entries()
+        .into_iter()
+        .map(|e| match e {
+            crate::context_menu::MenuEntry::Action { label, .. } => label,
+            crate::context_menu::MenuEntry::Separator => "---".to_string(),
+            crate::context_menu::MenuEntry::Submenu { label, .. } => label,
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            "Scroll to Previous Command",
+            "Scroll to Next Command",
+            "Clear Terminal",
+            "---",
+            "Go to Recent Directory...",
+            "Run Recent Command...",
+        ]
+    );
+}
+
+#[gpui::test]
+fn shell_integration_command_navigation_and_quick_picks(cx: &mut TestAppContext) {
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+
+    // Populate screen with 3 commands separated by scrollback lines + 2 cwds.
+    view.update(vcx, |v, cx| {
+        v.instance.screen.resize(40, 6);
+        v.instance.screen.advance(b"\x1b]633;P;Cwd=C:\\\\alpha\x07");
+        v.instance.screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07cmd1\x1b]633;E;cmd1;\x07\r\n\x1b]633;C\x07");
+        for i in 0..8 {
+            v.instance.screen.advance(format!("a{i}\r\n").as_bytes());
+        }
+        v.instance.screen.advance(b"\x1b]633;D;0\x07");
+        v.instance.screen.advance(b"\x1b]633;P;Cwd=C:\\\\beta\x07");
+        v.instance.screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07cmd2\x1b]633;E;cmd2;\x07\r\n\x1b]633;C\x07");
+        for i in 0..8 {
+            v.instance.screen.advance(format!("b{i}\r\n").as_bytes());
+        }
+        v.instance.screen.advance(b"\x1b]633;D;1\x07");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    let scrollback = view.read_with(vcx, |v, _| v.instance.screen.scrollback_len());
+    assert!(scrollback > 0);
+    assert_eq!(view.read_with(vcx, |v, _| v.scroll_offset), 0);
+
+    // Ctrl+Up jumps to previous command (cmd2), then Ctrl+Up again jumps to cmd1.
+    vcx.simulate_keystrokes("ctrl-up");
+    vcx.run_until_parked();
+    let off1 = view.read_with(vcx, |v, _| v.scroll_offset);
+    assert!(off1 > 0, "Ctrl+Up should scroll up to cmd2");
+
+    vcx.simulate_keystrokes("ctrl-up");
+    vcx.run_until_parked();
+    let off2 = view.read_with(vcx, |v, _| v.scroll_offset);
+    assert!(off2 > off1, "second Ctrl+Up should scroll up to cmd1");
+
+    // Ctrl+Down jumps forward back to cmd2.
+    vcx.simulate_keystrokes("ctrl-down");
+    vcx.run_until_parked();
+    let off3 = view.read_with(vcx, |v, _| v.scroll_offset);
+    assert_eq!(off3, off1, "Ctrl+Down should return to cmd2");
+
+    // Run Recent Command quick pick (Ctrl+Alt+R) lists cmd2 then cmd1; Enter sends cmd2\r.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.runRecentCommand", window, cx);
+    });
+    vcx.run_until_parked();
+    let recent_cmds: Vec<String> = wb.read_with(vcx, |wb, _| {
+        wb.quick.as_ref().unwrap().items.iter().map(|i| i.label.clone()).collect()
+    });
+    assert_eq!(recent_cmds, vec!["cmd2".to_string(), "cmd1".to_string()]);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"cmd2\r");
+
+    // Go to Recent Directory quick pick (Ctrl+G) lists C:\beta then C:\alpha; Enter sends cd.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.goToRecentDirectory", window, cx);
+    });
+    vcx.run_until_parked();
+    let recent_dirs: Vec<String> = wb.read_with(vcx, |wb, _| {
+        wb.quick.as_ref().unwrap().items.iter().map(|i| i.label.clone()).collect()
+    });
+    assert_eq!(recent_dirs, vec![r"C:\beta".to_string(), r"C:\alpha".to_string()]);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"cd \"C:\\beta\"\r");
 
     cleanup_terminals(&wb, vcx);
 }

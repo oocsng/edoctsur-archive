@@ -6,6 +6,10 @@ use unicode_width::UnicodeWidthChar;
 use vte::{Params, Parser, Perform};
 
 use crate::cell::{Cell, Color, Flags};
+use crate::shell_integration::{
+    CommandDetection, CommandRef, CurrentCommand, MarkerId, PromptInputState, TerminalCommand,
+    deserialize_osc_message, now_unix_ms, parse_osc7_cwd, parse_osc9_9_cwd,
+};
 
 /// Cursor shape requested by DECSCUSR (`CSI Ps SP q`, xterm.js `InputHandler.ts:2857-2881`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +163,8 @@ struct Buffer {
     cursor_x: u16,
     cursor_y: u16,
     saved: Option<SavedCursor>,
+    next_marker_id: u64,
+    markers: Vec<(MarkerId, usize)>,
 }
 
 impl Buffer {
@@ -173,7 +179,75 @@ impl Buffer {
             cursor_x: 0,
             cursor_y: 0,
             saved: None,
+            next_marker_id: 1,
+            markers: Vec::new(),
         }
+    }
+
+    fn register_marker(&mut self, line: usize) -> MarkerId {
+        let id = MarkerId(self.next_marker_id);
+        self.next_marker_id += 1;
+        self.markers.push((id, line));
+        id
+    }
+
+    fn marker_line(&self, id: MarkerId) -> Option<usize> {
+        self.markers.iter().find(|(m, _)| *m == id).map(|(_, l)| *l)
+    }
+
+    fn set_marker_line(&mut self, id: MarkerId, line: usize) {
+        if let Some((_, l)) = self.markers.iter_mut().find(|(m, _)| *m == id) {
+            *l = line;
+        }
+    }
+
+    fn trim_markers(&mut self, amount: usize) {
+        if amount == 0 || self.markers.is_empty() {
+            return;
+        }
+        self.markers.retain_mut(|(_, line)| {
+            if *line < amount {
+                false
+            } else {
+                *line -= amount;
+                true
+            }
+        });
+    }
+
+    fn remove_marker_range(&mut self, start: usize, count: usize) {
+        if count == 0 || self.markers.is_empty() {
+            return;
+        }
+        for (_, line) in &mut self.markers {
+            if *line >= start + count {
+                *line -= count;
+            } else if *line >= start {
+                *line = start.saturating_sub(1);
+            }
+        }
+    }
+
+    fn insert_marker_range(&mut self, at: usize, count: usize) {
+        if count == 0 || self.markers.is_empty() {
+            return;
+        }
+        for (_, line) in &mut self.markers {
+            if *line >= at {
+                *line += count;
+            }
+        }
+    }
+
+    fn clear_markers_except_line(&mut self, keep_line: usize) {
+        self.markers.retain_mut(|(_, line)| {
+            if *line == keep_line {
+                *line = 0;
+                true
+            } else {
+                false
+            }
+        });
     }
 
     fn scrollback_len(&self, rows: u16) -> usize {
@@ -222,6 +296,7 @@ impl Buffer {
                 self.lines.insert(bottom_idx, line);
             }
         }
+        self.trim_markers(trimmed);
         trimmed
     }
 
@@ -288,6 +363,7 @@ impl Buffer {
             if self.lines.len() > new_max_len {
                 let amount = self.lines.len() - new_max_len;
                 self.lines.drain(..amount);
+                self.trim_markers(amount);
                 ybase = ybase.saturating_sub(amount);
                 if let Some(saved) = &mut self.saved {
                     saved.y = saved.y.saturating_sub(amount as u16);
@@ -422,6 +498,7 @@ impl Buffer {
         let mut count_removed = 0usize;
         for (start, count) in to_remove.into_iter().rev() {
             self.lines.drain(start..start + count);
+            self.remove_marker_range(start, count);
             count_removed += count;
         }
 
@@ -539,14 +616,17 @@ impl Buffer {
         // `to_insert` is ordered from highest index to lowest, so inserting in order preserves earlier indices.
         for (idx, lines) in to_insert {
             let insert_at = idx.min(self.lines.len());
+            let count = lines.len();
             for (offset, line) in lines.into_iter().enumerate() {
                 self.lines.insert(insert_at + offset, line);
             }
+            self.insert_marker_range(insert_at, count);
         }
 
         if self.lines.len() > new_max_len {
             let excess = self.lines.len() - new_max_len;
             self.lines.drain(..excess);
+            self.trim_markers(excess);
             excess
         } else {
             0
@@ -580,6 +660,7 @@ struct ScreenState {
     responses: Vec<u8>,
     /// Primary-buffer lines trimmed from the top since the last `take_trimmed_lines` call.
     trimmed_lines: usize,
+    shell: CommandDetection,
 }
 
 impl ScreenState {
@@ -611,6 +692,7 @@ impl ScreenState {
             title: String::new(),
             responses: Vec::new(),
             trimmed_lines: 0,
+            shell: CommandDetection::default(),
         }
     }
 
@@ -619,8 +701,219 @@ impl ScreenState {
         let rows = self.rows;
         let scrollback = self.max_scrollback;
         let responses = std::mem::take(&mut self.responses);
+        let nonce = self.shell.nonce.take();
         *self = Self::new(cols, rows, scrollback);
         self.responses = responses;
+        self.shell.nonce = nonce;
+    }
+
+    fn primary_cursor_abs_line(&self) -> usize {
+        self.primary.scrollback_len(self.rows) + usize::from(self.primary.cursor_y)
+    }
+
+    fn handle_osc_633(&mut self, args: &[&[u8]]) {
+        let Some(&cmd) = args.first() else {
+            return;
+        };
+        self.shell.seen_shell_integration = true;
+        match cmd {
+            b"A" => {
+                // Code-OSS `commandDetectionCapability.ts:305-322`.
+                let abs_line = self.primary_cursor_abs_line();
+                if let Some(last) = self.shell.commands.last_mut()
+                    && let (Some(end_id), Some(exec_id)) = (last.end_marker, last.executed_marker)
+                    && let (Some(end_line), Some(exec_line)) =
+                        (self.primary.marker_line(end_id), self.primary.marker_line(exec_id))
+                    && end_line == exec_line
+                    && exec_line < abs_line
+                {
+                    let next_line = (exec_line + 1).min(self.primary.lines.len().saturating_sub(1));
+                    self.primary.set_marker_line(end_id, next_line);
+                }
+                let marker = (!self.alt_active).then(|| self.primary.register_marker(abs_line));
+                self.shell.current = CurrentCommand {
+                    prompt_start_marker: marker,
+                    ..CurrentCommand::default()
+                };
+                self.shell.needs_windows_start_recheck = false;
+                self.shell.prompt_input.state = PromptInputState::Unknown;
+            }
+            b"B" => {
+                // Code-OSS `commandDetectionCapability.ts:324-350`.
+                let abs_line = self.primary_cursor_abs_line();
+                let cursor_x = self.primary.cursor_x.min(self.cols.saturating_sub(1));
+                let marker = (!self.alt_active).then(|| self.primary.register_marker(abs_line));
+                self.shell.current.command_start_marker = marker;
+                self.shell.current.command_start_x = cursor_x;
+                self.shell.needs_windows_start_recheck = self.shell.is_windows_pty;
+                self.shell.prompt_input.state = PromptInputState::Input;
+            }
+            b"C" => {
+                // Code-OSS `commandDetectionCapability.ts:380-415`.
+                let abs_line = self.primary_cursor_abs_line();
+                let cursor_x = self.primary.cursor_x.min(self.cols.saturating_sub(1));
+                let marker = (!self.alt_active).then(|| self.primary.register_marker(abs_line));
+                self.shell.current.executed_marker = marker;
+                self.shell.current.executed_x = cursor_x;
+                self.shell.current.is_executed = true;
+                self.shell.current.timestamp = now_unix_ms();
+                self.shell.needs_windows_start_recheck = false;
+                if self.shell.current.command_line.is_empty() {
+                    self.sync_prompt_input();
+                    self.shell.current.command_line = self.shell.prompt_input.value.trim().to_string();
+                }
+                self.shell.prompt_input.state = PromptInputState::Execute;
+            }
+            b"D" => {
+                // Code-OSS `commandDetectionCapability.ts:417-500`.
+                let exit_code = args
+                    .get(1)
+                    .and_then(|b| std::str::from_utf8(b).ok())
+                    .filter(|s| !s.is_empty())
+                    .and_then(|s| s.parse::<i32>().ok());
+                if self.shell.current.command_start_marker.is_none()
+                    && !self.shell.current.is_executed
+                {
+                    return;
+                }
+                let abs_line = self.primary_cursor_abs_line();
+                let end_marker = (!self.alt_active).then(|| self.primary.register_marker(abs_line));
+                let cur = std::mem::take(&mut self.shell.current);
+                let duration_ms = (cur.timestamp > 0).then(|| now_unix_ms().saturating_sub(cur.timestamp));
+                self.shell.commands.push(TerminalCommand {
+                    prompt_start_marker: cur.prompt_start_marker,
+                    command_start_marker: cur.command_start_marker,
+                    command_start_x: cur.command_start_x,
+                    executed_marker: cur.executed_marker,
+                    executed_x: cur.executed_x,
+                    end_marker,
+                    exit_code,
+                    command_line: cur.command_line,
+                    is_trusted: cur.is_trusted,
+                    cwd: self.shell.cwd.clone(),
+                    timestamp: if cur.timestamp > 0 { cur.timestamp } else { now_unix_ms() },
+                    duration_ms,
+                });
+                self.shell.needs_windows_start_recheck = false;
+                self.shell.prompt_input.state = PromptInputState::Unknown;
+            }
+            b"E" => {
+                // Code-OSS `shellIntegrationAddon.ts:502-512`.
+                let raw = args
+                    .get(1)
+                    .map(|b| String::from_utf8_lossy(b))
+                    .unwrap_or_default();
+                let nonce = args
+                    .get(2)
+                    .map(|b| String::from_utf8_lossy(b).into_owned());
+                let trusted = match (&self.shell.nonce, &nonce) {
+                    (Some(expected), Some(got)) => expected == got,
+                    _ => false,
+                };
+                self.shell.current.command_line = deserialize_osc_message(&raw);
+                self.shell.current.is_trusted = trusted;
+            }
+            b"F" => {
+                self.shell.current.has_continuation = true;
+            }
+            b"G" => {
+                // Continuation prompt ended; user input resumes.
+                if self.shell.prompt_input.state != PromptInputState::Execute {
+                    self.shell.prompt_input.state = PromptInputState::Input;
+                }
+            }
+            b"P" => {
+                // Code-OSS `shellIntegrationAddon.ts:571-621`.
+                let Some(arg0) = args.get(1) else {
+                    return;
+                };
+                let decoded = deserialize_osc_message(&String::from_utf8_lossy(arg0));
+                let Some((key, value)) = decoded.split_once('=') else {
+                    return;
+                };
+                match key {
+                    "Cwd" => self.shell.record_cwd(value.to_string()),
+                    "IsWindows" => {
+                        self.shell.is_windows_pty = value.eq_ignore_ascii_case("true");
+                    }
+                    "HasRichCommandDetection" => {
+                        self.shell.has_rich_command_detection = value.eq_ignore_ascii_case("true");
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn sync_prompt_input(&mut self) {
+        if self.alt_active || self.shell.prompt_input.state != PromptInputState::Input {
+            return;
+        }
+        let Some(start_id) = self.shell.current.command_start_marker else {
+            return;
+        };
+        let Some(start_line) = self.primary.marker_line(start_id) else {
+            return;
+        };
+        let total = self.primary.lines.len();
+        if start_line >= total {
+            return;
+        }
+        let cursor_line = self.primary_cursor_abs_line().min(total.saturating_sub(1));
+        let cursor_x = usize::from(self.primary.cursor_x.min(self.cols));
+        let start_x = usize::from(self.shell.current.command_start_x).min(usize::from(self.cols));
+
+        // Collect the logical line starting at `(start_line, start_x)` across wrapped lines.
+        let mut end_line = start_line;
+        while end_line + 1 < total && self.primary.lines[end_line + 1].wrapped {
+            end_line += 1;
+        }
+        if cursor_line > end_line && self.shell.current.has_continuation {
+            end_line = cursor_line;
+        }
+
+        let mut value = String::new();
+        let mut cursor_index: Option<usize> = None;
+        for y in start_line..=end_line {
+            if y > start_line && !self.primary.lines[y].wrapped {
+                if y == cursor_line && cursor_x == 0 && cursor_index.is_none() {
+                    cursor_index = Some(value.len());
+                }
+                value.push('\n');
+            }
+            let cells = &self.primary.lines[y].cells;
+            let col0 = if y == start_line { start_x.min(cells.len()) } else { 0 };
+            let is_last_wrapped = y == end_line || !self.primary.lines[y + 1].wrapped;
+            let trimmed = self.primary.lines[y].trimmed_len();
+            let col_end = if is_last_wrapped {
+                let min_end = if y == cursor_line { cursor_x } else { 0 };
+                trimmed.max(min_end).min(cells.len())
+            } else {
+                cells.len()
+            };
+            for (c, cell) in cells.iter().enumerate().take(col_end).skip(col0) {
+                if y == cursor_line && c == cursor_x && cursor_index.is_none() {
+                    cursor_index = Some(value.len());
+                }
+                if cell.width > 0 {
+                    value.push(cell.ch);
+                    if let Some(extra) = &cell.combining {
+                        value.push_str(extra);
+                    }
+                }
+            }
+            if y == cursor_line && cursor_index.is_none() {
+                cursor_index = Some(value.len());
+            }
+        }
+        let cursor_idx = cursor_index.unwrap_or(value.len()).min(value.len());
+        let prefix = value[..cursor_idx].to_string();
+        let suffix = value[cursor_idx..].to_string();
+        self.shell.prompt_input.value = value;
+        self.shell.prompt_input.cursor_index = cursor_idx;
+        self.shell.prompt_input.prefix = prefix;
+        self.shell.prompt_input.suffix = suffix;
     }
 
     fn buf(&self) -> &Buffer {
@@ -1067,6 +1360,30 @@ impl Perform for ScreenState {
                 joined.extend_from_slice(part);
             }
             self.title = String::from_utf8_lossy(&joined).into_owned();
+        } else if params.len() >= 2 && params[0] == b"633" {
+            self.handle_osc_633(&params[1..]);
+        } else if params.len() >= 2 && params[0] == b"7" {
+            let mut joined = Vec::new();
+            for (i, part) in params[1..].iter().enumerate() {
+                if i > 0 {
+                    joined.push(b';');
+                }
+                joined.extend_from_slice(part);
+            }
+            if let Some(cwd) = parse_osc7_cwd(&String::from_utf8_lossy(&joined)) {
+                self.shell.record_cwd(cwd);
+            }
+        } else if params.len() >= 3 && params[0] == b"9" && params[1] == b"9" {
+            let mut joined = Vec::new();
+            for (i, part) in params[2..].iter().enumerate() {
+                if i > 0 {
+                    joined.push(b';');
+                }
+                joined.extend_from_slice(part);
+            }
+            if let Some(cwd) = parse_osc9_9_cwd(&String::from_utf8_lossy(&joined)) {
+                self.shell.record_cwd(cwd);
+            }
         }
     }
 
@@ -1232,6 +1549,7 @@ impl Perform for ScreenState {
                     3 => {
                         let sb = buf.scrollback_len(rows);
                         buf.lines.drain(..sb);
+                        buf.trim_markers(sb);
                         if !self.alt_active {
                             self.trimmed_lines += sb;
                         }
@@ -1426,6 +1744,144 @@ impl Screen {
 
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.state, bytes);
+        if self.state.shell.prompt_input.state == PromptInputState::Input {
+            self.state.sync_prompt_input();
+        }
+    }
+
+    pub fn set_nonce(&mut self, nonce: Option<String>) {
+        self.state.shell.nonce = nonce;
+    }
+
+    pub fn command_detection(&self) -> &CommandDetection {
+        &self.state.shell
+    }
+
+    pub fn command_detection_mut(&mut self) -> &mut CommandDetection {
+        &mut self.state.shell
+    }
+
+    pub fn marker_line(&self, id: MarkerId) -> Option<usize> {
+        self.state.primary.marker_line(id)
+    }
+
+    /// Code-OSS `WindowsPtyHeuristics` (`commandDetectionCapability.ts:810-890`):
+    /// under ConPTY, OSC 633;B can arrive before ConPTY moves the cursor to the prompt line.
+    /// Re-checks the command start marker against the live primary cursor and returns true if still pending.
+    pub fn recheck_windows_command_start(&mut self) -> bool {
+        if !self.state.shell.needs_windows_start_recheck || self.state.alt_active {
+            self.state.shell.needs_windows_start_recheck = false;
+            return false;
+        }
+        let Some(marker_id) = self.state.shell.current.command_start_marker else {
+            self.state.shell.needs_windows_start_recheck = false;
+            return false;
+        };
+        let abs_line = self.state.primary_cursor_abs_line();
+        let cursor_x = self.state.primary.cursor_x.min(self.state.cols.saturating_sub(1));
+        if let Some(prev_line) = self.state.primary.marker_line(marker_id) {
+            let prev_empty = self.state.primary.lines[prev_line].trimmed_len() == 0;
+            let cur_non_empty = self.state.primary.lines[abs_line].trimmed_len() > 0;
+            if (abs_line != prev_line && (prev_empty || cur_non_empty))
+                || (abs_line == prev_line && cursor_x != self.state.shell.current.command_start_x && prev_empty)
+            {
+                self.state.primary.set_marker_line(marker_id, abs_line);
+                self.state.shell.current.command_start_x = cursor_x;
+                if let Some(prompt_id) = self.state.shell.current.prompt_start_marker
+                    && self.state.primary.marker_line(prompt_id).is_some_and(|p| p > abs_line)
+                {
+                    self.state.primary.set_marker_line(prompt_id, abs_line);
+                }
+                self.state.sync_prompt_input();
+            }
+            if cur_non_empty {
+                self.state.shell.needs_windows_start_recheck = false;
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Returns the command (finished or current executing) owning `line` (`commandDetectionCapability.ts:255-285`).
+    pub fn get_command_for_line(&self, line: usize) -> Option<CommandRef<'_>> {
+        let shell = &self.state.shell;
+        if let Some(start_id) = shell.current.prompt_start_marker.or(shell.current.command_start_marker)
+            && let Some(start_line) = self.marker_line(start_id)
+            && line >= start_line
+        {
+            return Some(CommandRef::Current(&shell.current));
+        }
+        for (idx, cmd) in shell.commands.iter().enumerate().rev() {
+            let start_line = cmd
+                .prompt_start_marker
+                .and_then(|m| self.marker_line(m))
+                .or_else(|| cmd.command_start_marker.and_then(|m| self.marker_line(m)));
+            let Some(start) = start_line else {
+                continue;
+            };
+            if line < start {
+                continue;
+            }
+            if let Some(end) = cmd.end_marker.and_then(|m| self.marker_line(m))
+                && line > end
+            {
+                continue;
+            }
+            return Some(CommandRef::Finished(idx, cmd));
+        }
+        None
+    }
+
+    /// Number of rows occupied by the prompt (`terminalCommand.ts:getPromptRowCount`).
+    pub fn command_prompt_row_count(
+        &self,
+        prompt_start: Option<MarkerId>,
+        command_start: Option<MarkerId>,
+    ) -> usize {
+        let Some(cmd_line) = command_start.and_then(|m| self.marker_line(m)) else {
+            return 1;
+        };
+        let prompt_line = prompt_start
+            .and_then(|m| self.marker_line(m))
+            .unwrap_or(cmd_line);
+        cmd_line.saturating_sub(prompt_line) + 1
+    }
+
+    /// Number of rows occupied by the command input (`terminalCommand.ts:getCommandRowCount`).
+    pub fn command_row_count(
+        &self,
+        command_start: Option<MarkerId>,
+        executed: Option<MarkerId>,
+    ) -> usize {
+        let Some(cmd_line) = command_start.and_then(|m| self.marker_line(m)) else {
+            return 1;
+        };
+        let Some(exec_line) = executed.and_then(|m| self.marker_line(m)) else {
+            return 1;
+        };
+        exec_line.saturating_sub(cmd_line).max(1)
+    }
+
+    /// True if `cmd` has at least one output line between `executed_marker` and `end_marker`.
+    pub fn command_has_output(&self, cmd: &TerminalCommand) -> bool {
+        let (Some(exec), Some(end)) = (
+            cmd.executed_marker.and_then(|m| self.marker_line(m)),
+            cmd.end_marker.and_then(|m| self.marker_line(m)),
+        ) else {
+            return false;
+        };
+        end > exec
+    }
+
+    /// Extracts the output text of `cmd` (lines `[executed_line .. end_line)`).
+    pub fn command_output(&self, cmd: &TerminalCommand) -> Option<String> {
+        let exec = cmd.executed_marker.and_then(|m| self.marker_line(m))?;
+        let end = cmd.end_marker.and_then(|m| self.marker_line(m))?;
+        if end <= exec || exec >= self.state.primary.lines.len() {
+            return None;
+        }
+        let last = (end - 1).min(self.state.primary.lines.len() - 1);
+        Some(self.text_range((exec, 0), (last, self.state.cols)))
     }
 
     pub fn take_responses(&mut self) -> Vec<u8> {
@@ -1442,13 +1898,31 @@ impl Screen {
     pub fn clear(&mut self) {
         let (cols, rows) = (self.state.cols, self.state.rows);
         let scrollback = self.scrollback_len();
-        let buf = if self.state.alt_active { &mut self.state.alternate } else { &mut self.state.primary };
-        let mut line = buf.lines.remove(scrollback + usize::from(buf.cursor_y)).expect("cursor line");
+        let alt = self.state.alt_active;
+        let buf = if alt { &mut self.state.alternate } else { &mut self.state.primary };
+        let keep_line = scrollback + usize::from(buf.cursor_y);
+        let mut line = buf.lines.remove(keep_line).expect("cursor line");
         line.wrapped = false;
         buf.lines.clear();
         buf.lines.push_back(line);
         buf.lines.resize_with(usize::from(rows), || Line::blank(cols, Color::Default));
         buf.cursor_y = 0;
+        buf.clear_markers_except_line(keep_line);
+        if !alt {
+            self.state.shell.commands.retain(|c| {
+                c.command_start_marker
+                    .is_some_and(|m| self.state.primary.marker_line(m).is_some())
+            });
+            if self
+                .state
+                .shell
+                .current
+                .command_start_marker
+                .is_some_and(|m| self.state.primary.marker_line(m).is_none())
+            {
+                self.state.shell.clear_commands();
+            }
+        }
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
@@ -1786,5 +2260,108 @@ mod tests {
         screen.advance(b"abcdefghij");
         screen.resize(5, 3);
         assert!(screen.take_trimmed_lines() > 0);
+    }
+
+    #[test]
+    fn osc633_command_lifecycle_and_properties() {
+        let mut screen = Screen::new(40, 10, 50);
+        screen.set_nonce(Some("secret42".to_string()));
+
+        // Properties + OSC 7 + OSC 9;9.
+        screen.advance(b"\x1b]633;P;IsWindows=True\x07");
+        screen.advance(b"\x1b]633;P;HasRichCommandDetection=True\x07");
+        screen.advance(b"\x1b]633;P;Cwd=C:\\\\work\x07");
+        assert!(screen.command_detection().is_windows_pty);
+        assert!(screen.command_detection().has_rich_command_detection);
+        assert_eq!(screen.command_detection().cwd.as_deref(), Some(r"C:\work"));
+
+        // First command: trusted nonce, exit 0, with output.
+        screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07echo hi");
+        screen.advance(b"\x1b]633;E;echo\\x20hi;secret42\x07\r\n\x1b]633;C\x07hi\r\n\x1b]633;D;0\x07");
+        assert_eq!(screen.command_detection().commands.len(), 1);
+        let c0 = &screen.command_detection().commands[0];
+        assert_eq!(c0.command_line, "echo hi");
+        assert!(c0.is_trusted);
+        assert_eq!(c0.exit_code, Some(0));
+        assert_eq!(c0.cwd.as_deref(), Some(r"C:\work"));
+        assert_eq!(screen.marker_line(c0.command_start_marker.unwrap()), Some(0));
+        assert_eq!(c0.command_start_x, 2);
+        assert!(screen.command_has_output(c0));
+        assert_eq!(screen.command_output(c0).as_deref(), Some("hi"));
+
+        // Second command: wrong nonce -> untrusted, exit 127.
+        screen.advance(b"\x1b]7;file://HOST/C:/next\x07");
+        assert_eq!(screen.command_detection().cwd.as_deref(), Some("C:/next"));
+        screen.advance(b"\x1b]9;9;D:\\proj\x07");
+        assert_eq!(screen.command_detection().cwd.as_deref(), Some(r"D:\proj"));
+        screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07bad\x1b]633;E;bad;wrong\x07\r\n\x1b]633;C\x07err\r\n\x1b]633;D;127\x07");
+        assert_eq!(screen.command_detection().commands.len(), 2);
+        let c1 = &screen.command_detection().commands[1];
+        assert_eq!(c1.command_line, "bad");
+        assert!(!c1.is_trusted);
+        assert_eq!(c1.exit_code, Some(127));
+        assert_eq!(c1.cwd.as_deref(), Some(r"D:\proj"));
+        assert_eq!(
+            screen.command_detection().recent_cwds,
+            vec![r"C:\work".to_string(), "C:/next".to_string(), r"D:\proj".to_string()]
+        );
+    }
+
+    #[test]
+    fn markers_survive_scroll_trim_and_reflow() {
+        let mut screen = Screen::new(10, 4, 3);
+        // Line 0: cmd 0
+        screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07c0\x1b]633;E;c0;\x07\r\n\x1b]633;C\x07\x1b]633;D;0\x07");
+        // Line 1: long line (10 chars) + cmd 1 on line 2
+        screen.advance(b"0123456789\r\n");
+        screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07c1\x1b]633;E;c1;\x07\r\n\x1b]633;C\x07\x1b]633;D;0\x07");
+        let m0 = screen.command_detection().commands[0].command_start_marker.unwrap();
+        let m1 = screen.command_detection().commands[1].command_start_marker.unwrap();
+        assert_eq!(screen.marker_line(m0), Some(0));
+        assert_eq!(screen.marker_line(m1), Some(2));
+
+        // Narrow 10 -> 5: line 1 wraps into 2 lines, pushing m1 from 2 -> 3.
+        screen.resize(5, 4);
+        assert_eq!(screen.marker_line(m0), Some(0));
+        assert_eq!(screen.marker_line(m1), Some(3));
+
+        // Widen 5 -> 10: line 1 unwraps back to 1 line, pulling m1 from 3 -> 2.
+        screen.resize(10, 4);
+        assert_eq!(screen.marker_line(m0), Some(0));
+        assert_eq!(screen.marker_line(m1), Some(2));
+
+        // Scroll past max_scrollback (4 rows + 3 scrollback = 7 lines): m0 trims off, m1 shifts down.
+        for i in 0..5 {
+            screen.advance(format!("x{i}\r\n").as_bytes());
+        }
+        assert_eq!(screen.marker_line(m0), None);
+        assert!(screen.marker_line(m1).is_some());
+    }
+
+    #[test]
+    fn prompt_input_model_tracks_value_cursor_and_wrapped_lines() {
+        let mut screen = Screen::new(10, 5, 10);
+        assert_eq!(screen.command_detection().prompt_input.state, PromptInputState::Unknown);
+
+        // Prompt "$ " (col 2), then type 12 chars so it wraps onto line 1 ("abcdefgh" + "ijkl").
+        screen.advance(b"\x1b]633;A\x07$ \x1b]633;B\x07abcdefghijkl");
+        let pi = &screen.command_detection().prompt_input;
+        assert_eq!(pi.state, PromptInputState::Input);
+        assert_eq!(pi.value, "abcdefghijkl");
+        assert_eq!(pi.cursor_index, 12);
+        assert_eq!(pi.prefix, "abcdefghijkl");
+        assert_eq!(pi.suffix, "");
+
+        // Move cursor left 2 columns (onto 'k' at col 2 of line 1 -> index 10).
+        screen.advance(b"\x1b[2D");
+        let pi = &screen.command_detection().prompt_input;
+        assert_eq!(pi.value, "abcdefghijkl");
+        assert_eq!(pi.cursor_index, 10);
+        assert_eq!(pi.prefix, "abcdefghij");
+        assert_eq!(pi.suffix, "kl");
+
+        // Execute -> Execute state.
+        screen.advance(b"\r\n\x1b]633;C\x07");
+        assert_eq!(screen.command_detection().prompt_input.state, PromptInputState::Execute);
     }
 }

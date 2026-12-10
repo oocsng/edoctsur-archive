@@ -282,6 +282,18 @@ impl Workbench {
                     cx.notify();
                 }
             }
+            crate::terminal::TerminalEvent::ShowCommandMenu {
+                id,
+                command_index,
+                right_click,
+                position,
+            } => {
+                if let Some((gi, pi)) = wb.terminals.find_by_id(*id, cx)
+                    && let Some(view) = wb.terminals.groups[gi].panes.get(pi).cloned()
+                {
+                    wb.show_terminal_command_menu(view, *command_index, *right_click, *position, cx);
+                }
+            }
         })
         .detach();
         Some(view)

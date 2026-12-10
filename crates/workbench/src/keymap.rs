@@ -173,6 +173,11 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("shift-pagedown", "workbench.action.terminal.scrollDownPage", "terminalFocus && !terminalAltBufferActive"),
     ("ctrl-home", "workbench.action.terminal.scrollToTop", "terminalFocus && !terminalAltBufferActive"),
     ("ctrl-end", "workbench.action.terminal.scrollToBottom", "terminalFocus && !terminalAltBufferActive"),
+    // Code-OSS `terminalActions.ts:871-905`, `terminal.history.contribution.ts:116-174`.
+    ("ctrl-up", "workbench.action.terminal.scrollToPreviousCommand", "terminalFocus"),
+    ("ctrl-down", "workbench.action.terminal.scrollToNextCommand", "terminalFocus"),
+    ("ctrl-g", "workbench.action.terminal.goToRecentDirectory", "terminalFocus"),
+    ("ctrl-alt-r", "workbench.action.terminal.runRecentCommand", "terminalFocus"),
     ("escape", "notifications.hideToasts", "notificationToastsVisible"),
     ("escape", "notifications.hideList", "notificationCenterVisible"),
 ];

@@ -7,6 +7,7 @@ pub mod profiles;
 #[cfg(windows)]
 pub mod pty;
 pub mod screen;
+pub mod shell_integration;
 
 pub use cell::{Cell, Color, Flags};
 pub use input::{KeyMods, MouseReport, MouseReportAction, MouseReportButton, encode_key, encode_mouse, encode_paste};
@@ -17,3 +18,8 @@ pub use profiles::{Profile, default_profile, windows_profiles};
 #[cfg(windows)]
 pub use pty::{Pty, PtyEvent};
 pub use screen::{CursorShape, Modes, MouseEncoding, MouseProtocol, Screen};
+pub use shell_integration::{
+    CommandDetection, CommandRef, CurrentCommand, InjectionResult, MarkerId, PromptInputModel,
+    PromptInputState, TerminalCommand, deserialize_osc_message, generate_nonce,
+    inject_shell_integration, parse_osc7_cwd, parse_osc9_9_cwd,
+};

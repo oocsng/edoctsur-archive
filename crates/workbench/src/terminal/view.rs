@@ -1,19 +1,27 @@
 //! Terminal view: PTY lifecycle, keyboard/IME input, mouse selection and scrollback.
-use super::element::{LEFT_PADDING, resolve_color};
+use super::element::{LEFT_PADDING, SCROLLBAR_WIDTH, resolve_color};
+use super::shell_ui::{
+    DECORATION_DEFAULT_DIMENSION, compute_sticky_scroll, decoration_scale, decoration_style,
+    decoration_tooltip, navigate_command_scroll_offset,
+};
 use super::should_skip_shell;
 use crate::app::ChordPending;
-use crate::colors::{ThemeGlobal, hsla};
+use crate::colors::{ThemeGlobal, color, color_or, hsla};
+use crate::find_widget::{tooltip, tooltip_text};
+use crate::icons::icon;
+use crate::scale::ui_scale;
 use crate::settings::{RightClick, TerminalSettings};
 use edoctsur_terminal::{
     Color, KeyMods, MouseEncoding, MouseProtocol, MouseReport, MouseReportAction,
     MouseReportButton, Profile, Pty, PtyEvent, Screen, ShellTitleTracker, encode_key, encode_mouse,
-    encode_paste,
+    encode_paste, inject_shell_integration,
 };
 use gpui::{
-    App, AsyncApp, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, ScrollEvent,
-    Styled, UTF16Selection, WeakEntity, Window, canvas, div, point, prelude::*, px, size,
+    AnyElement, App, AsyncApp, Bounds, BoxShadow, ClipboardItem, Context, Entity,
+    EntityInputHandler, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
+    Render, ScrollDelta, ScrollEvent, Styled, UTF16Selection, WeakEntity, Window, canvas, div,
+    point, prelude::*, px, size,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -82,7 +90,7 @@ impl CursorBlinkState {
 pub(super) type ContrastCacheKey = ((u8, u8, u8), (u8, u8, u8), bool);
 
 /// Events emitted by a `TerminalView` to its owning `Workbench`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TerminalEvent {
     Closed {
         id: u64,
@@ -91,6 +99,12 @@ pub enum TerminalEvent {
         last_input_was_ctrl_d: bool,
     },
     Focused(u64),
+    ShowCommandMenu {
+        id: u64,
+        command_index: usize,
+        right_click: bool,
+        position: Point<Pixels>,
+    },
 }
 
 /// Code-OSS `terminalGroup.ts:24-25`: minimum split pane width and resize step in cells.
@@ -312,6 +326,7 @@ pub struct TerminalView {
     pub(super) contrast_cache: HashMap<ContrastCacheKey, Option<edoctsur_theme::Rgba>>,
     title_tracker: ShellTitleTracker,
     _title_check: Option<gpui::Task<()>>,
+    _windows_recheck: Option<gpui::Task<()>>,
     /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
     pub(super) selection: Option<((usize, u16), (usize, u16))>,
     drag: Option<DragState>,
@@ -326,6 +341,7 @@ pub struct TerminalView {
     marked_selected: Range<usize>,
     /// Last painted canvas bounds and cell metrics for hit-testing and IME candidate bounds.
     pub(super) bounds: Bounds<Pixels>,
+    pub(super) grid_top_offset: f32,
     pub(super) left_pad: f32,
     pub(super) cell_w: f32,
     pub(super) cell_h: f32,
@@ -366,6 +382,7 @@ impl TerminalView {
             contrast_cache: HashMap::new(),
             title_tracker: ShellTitleTracker::new(initial_exe),
             _title_check: None,
+            _windows_recheck: None,
             selection: None,
             drag: None,
             last_mouse_report: None,
@@ -374,6 +391,7 @@ impl TerminalView {
             marked_text: String::new(),
             marked_selected: 0..0,
             bounds: Bounds::default(),
+            grid_top_offset: 0.0,
             left_pad: LEFT_PADDING,
             cell_w: 8.4,
             cell_h: 14.0,
@@ -439,8 +457,19 @@ impl TerminalView {
             ));
         }
 
-        let screen = Screen::new(80, 24, settings.scrollback);
-        match Pty::spawn(&profile, &cwd, screen.cols(), screen.rows()) {
+        let scripts_dir = crate::resources::resources_dir().join("terminal");
+        let (spawn_profile, nonce) = match inject_shell_integration(
+            &profile,
+            &scripts_dir,
+            settings.shell_integration_enabled,
+        ) {
+            Some(inj) => (inj.profile, Some(inj.nonce)),
+            None => (profile, None),
+        };
+
+        let mut screen = Screen::new(80, 24, settings.scrollback);
+        screen.set_nonce(nonce);
+        match Pty::spawn(&spawn_profile, &cwd, screen.cols(), screen.rows()) {
             Ok((pty, rx)) => Ok(cx.new(|cx| {
                 cx.observe_global::<TerminalSettings>(|this: &mut Self, cx| {
                     this.settings = cx.global::<TerminalSettings>().clone();
@@ -590,6 +619,17 @@ impl TerminalView {
         {
             let _ = pty.write(&responses);
         }
+        if let Some(cwd_str) = self.instance.screen.command_detection().cwd.as_deref() {
+            let p = PathBuf::from(cwd_str);
+            if p.is_dir() {
+                self.instance.cwd = p;
+            }
+        }
+        if self.instance.screen.command_detection().needs_windows_start_recheck
+            && self._windows_recheck.is_none()
+        {
+            self.schedule_windows_start_recheck(cx);
+        }
         if let Some(code_opt) = exited {
             self._title_check = None;
             self.instance.pty = None;
@@ -639,9 +679,31 @@ impl TerminalView {
         let _ = cx;
     }
 
+    /// Code-OSS `WindowsPtyHeuristics` (`commandDetectionCapability.ts:810-890`):
+    /// re-checks command start marker up to 10 tries at 20ms intervals under ConPTY.
+    fn schedule_windows_start_recheck(&mut self, cx: &mut Context<Self>) {
+        self._windows_recheck = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+            for _ in 0..10 {
+                cx.background_executor().timer(Duration::from_millis(20)).await;
+                let keep_going = this.update(cx, |view, cx| {
+                    let pending = view.instance.screen.recheck_windows_command_start();
+                    cx.notify();
+                    pending
+                });
+                if !matches!(keep_going, Ok(true)) {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |view, _| {
+                view._windows_recheck = None;
+            });
+        }));
+    }
+
     pub(crate) fn kill(&mut self) {
         self._reader = None;
         self._title_check = None;
+        self._windows_recheck = None;
         if let Some(pty) = self.instance.pty.take() {
             pty.kill();
         }
@@ -713,9 +775,42 @@ impl TerminalView {
             "scrollDownPage" => self.scroll_lines(-page, cx),
             "scrollToTop" => self.scroll_lines(i32::MAX, cx),
             "scrollToBottom" => self.scroll_lines(-i32::MAX, cx),
+            "scrollToPreviousCommand" => {
+                if let Some(next) = navigate_command_scroll_offset(&self.instance.screen, self.scroll_offset, true) {
+                    self.scroll_offset = next;
+                    cx.notify();
+                }
+            }
+            "scrollToNextCommand" => {
+                if let Some(next) = navigate_command_scroll_offset(&self.instance.screen, self.scroll_offset, false) {
+                    self.scroll_offset = next;
+                    cx.notify();
+                }
+            }
             _ => return false,
         }
         true
+    }
+
+    /// Scrolls the viewport so `target_line` is at the top of the visible grid.
+    pub(crate) fn scroll_to_line(&mut self, target_line: usize, cx: &mut Context<Self>) {
+        let scrollback = self.instance.screen.scrollback_len();
+        let next = scrollback.saturating_sub(target_line.min(scrollback));
+        if next != self.scroll_offset {
+            self.scroll_offset = next;
+            cx.notify();
+        }
+    }
+
+    /// Writes `text` (and optional CR) to the terminal.
+    pub(crate) fn send_text(&mut self, text: &str, add_newline: bool, cx: &mut Context<Self>) {
+        if add_newline {
+            let mut buf = text.as_bytes().to_vec();
+            buf.push(b'\r');
+            self.write_bytes(&buf, cx);
+        } else {
+            self.write_bytes(text.as_bytes(), cx);
+        }
     }
 
     /// True when the workbench runs `command_id` instead of the shell getting its key.
@@ -1251,9 +1346,191 @@ impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg: Hsla = hsla(resolve_color(Color::Default, false, false, &cx.global::<ThemeGlobal>().0));
         let me = cx.entity();
+        let scale = ui_scale(cx);
+        let screen = &self.instance.screen;
+        let scrollback_len = screen.scrollback_len();
+        let top_line = scrollback_len.saturating_sub(self.scroll_offset.min(scrollback_len));
+        let visible_rows = usize::from(screen.rows());
+
+        // Gutter decorations (Code-OSS `decorationAddon.ts`, `decorationStyles.ts`, `terminal.css`).
+        let mut gutter_overlays: Vec<AnyElement> = Vec::new();
+        if !screen.modes().alt_screen && self.settings.shell_integration_decorations_enabled.show_gutter() {
+            let font_scale = decoration_scale(self.settings.font_size);
+            let dec_w = DECORATION_DEFAULT_DIMENSION * font_scale * scale;
+            let dec_h = DECORATION_DEFAULT_DIMENSION * self.settings.line_height.max(0.1) * font_scale * scale;
+            let icon_sz = DECORATION_DEFAULT_DIMENSION * font_scale * scale;
+            let left_x = ((LEFT_PADDING * scale - dec_w) / 2.0).max(0.0);
+            let hover_bg = color(cx, "toolbar.hoverBackground");
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            let cd = screen.command_detection();
+
+            for (cmd_idx, cmd) in cd.commands.iter().enumerate() {
+                let Some(line) = cmd.command_start_marker.and_then(|m| screen.marker_line(m)) else {
+                    continue;
+                };
+                if line < top_line || line >= top_line + visible_rows {
+                    continue;
+                }
+                let row_idx = line - top_line;
+                let y = self.grid_top_offset + row_idx as f32 * self.cell_h + (self.cell_h - dec_h) / 2.0;
+                let st = decoration_style(cmd.exit_code);
+                let fg = color(cx, st.color_key);
+                let mut el = div()
+                    .id(("term-cmd-dec", cmd_idx))
+                    .debug_selector(move || format!("term-cmd-dec:{cmd_idx}"))
+                    .absolute()
+                    .left(px(left_x))
+                    .top(px(y))
+                    .w(px(dec_w))
+                    .h(px(dec_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(st.codicon, icon_sz, fg));
+                if st.hoverable {
+                    let tip = decoration_tooltip(cmd, now_ms);
+                    let id = self.instance.id;
+                    el = el
+                        .rounded(px(5.0 * scale))
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(hover_bg))
+                        .tooltip(tooltip_text(tip))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_this, ev: &MouseDownEvent, _window, cx| {
+                                cx.stop_propagation();
+                                cx.emit(TerminalEvent::ShowCommandMenu {
+                                    id,
+                                    command_index: cmd_idx,
+                                    right_click: false,
+                                    position: ev.position,
+                                });
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |_this, ev: &MouseDownEvent, _window, cx| {
+                                cx.stop_propagation();
+                                cx.emit(TerminalEvent::ShowCommandMenu {
+                                    id,
+                                    command_index: cmd_idx,
+                                    right_click: true,
+                                    position: ev.position,
+                                });
+                            }),
+                        );
+                }
+                gutter_overlays.push(el.into_any_element());
+            }
+
+            // Current running/idle prompt decoration (default circle, no hover).
+            if let Some(line) = cd.current.command_start_marker.and_then(|m| screen.marker_line(m))
+                && line >= top_line
+                && line < top_line + visible_rows
+            {
+                let row_idx = line - top_line;
+                let y = self.grid_top_offset + row_idx as f32 * self.cell_h + (self.cell_h - dec_h) / 2.0;
+                let st = decoration_style(None);
+                let fg = color(cx, st.color_key);
+                gutter_overlays.push(
+                    div()
+                        .id("term-cmd-dec-current")
+                        .debug_selector(|| "term-cmd-dec:current".into())
+                        .absolute()
+                        .left(px(left_x))
+                        .top(px(y))
+                        .w(px(dec_w))
+                        .h(px(dec_h))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon(st.codicon, icon_sz, fg))
+                        .into_any_element(),
+                );
+            }
+        }
+
+        // Sticky scroll overlay (Code-OSS `terminalStickyScrollOverlay.ts`, `stickyScroll.css`).
+        let sticky_overlay: Option<AnyElement> = compute_sticky_scroll(
+            screen,
+            top_line,
+            self.settings.sticky_scroll_max_line_count,
+            self.settings.sticky_scroll_enabled,
+        )
+        .map(|sticky| {
+            let (base_font, font_size, _) = self.resolved_font(cx);
+            let sticky_bg = color_or(
+                cx,
+                &["terminalStickyScroll.background", "terminal.background", "panel.background"],
+            );
+            let sticky_hover = color(cx, "terminalStickyScrollHover.background");
+            let shadow_col = color(cx, "scrollbar.shadow");
+            let fg = hsla(resolve_color(Color::Default, true, false, &cx.global::<ThemeGlobal>().0));
+            let rows: Vec<AnyElement> = (0..sticky.line_count)
+                .map(|i| {
+                    let line = screen.line(sticky.start_line + i);
+                    let mut text: String = line
+                        .iter()
+                        .filter(|c| c.width > 0)
+                        .map(|c| c.ch)
+                        .collect::<String>()
+                        .trim_end_matches(' ')
+                        .to_string();
+                    if sticky.truncated && i + 1 == sticky.line_count {
+                        text.push_str(" …");
+                    }
+                    div()
+                        .h(px(self.cell_h))
+                        .pl(px(self.left_pad))
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .font(base_font.clone())
+                        .text_size(px(font_size))
+                        .text_color(fg)
+                        .child(text)
+                        .into_any_element()
+                })
+                .collect();
+            let target_line = sticky.target_line;
+            div()
+                .id("terminal-sticky-scroll")
+                .debug_selector(|| "terminal-sticky-scroll".into())
+                .absolute()
+                .top(px(self.grid_top_offset))
+                .left_0()
+                .right(px(SCROLLBAR_WIDTH * scale))
+                .bg(sticky_bg)
+                .hover(move |d| d.bg(sticky_hover))
+                .cursor_pointer()
+                .shadow(vec![BoxShadow {
+                    color: shadow_col,
+                    offset: point(px(0.0), px(3.0 * scale)),
+                    blur_radius: px(2.0 * scale),
+                    spread_radius: px(-2.0 * scale),
+                    inset: false,
+                }])
+                .tooltip(tooltip("Navigate to Command"))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _ev: &MouseDownEvent, _window, cx| {
+                        cx.stop_propagation();
+                        this.scroll_to_line(target_line, cx);
+                    }),
+                )
+                .flex()
+                .flex_col()
+                .children(rows)
+                .into_any_element()
+        });
+
         div()
             .id(("terminal-view", self.instance.id))
             .debug_selector(|| "terminal-view".into())
+            .relative()
             .track_focus(&self.focus)
             .flex_1()
             .min_h_0()
@@ -1282,6 +1559,8 @@ impl Render for TerminalView {
                 .min_h_0()
                 .size_full(),
             )
+            .children(gutter_overlays)
+            .children(sticky_overlay)
     }
 }
 

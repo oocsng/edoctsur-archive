@@ -560,4 +560,69 @@ mod tests {
         assert!(pty.resize(0, 0).is_ok());
         pty.kill();
     }
+
+    #[test]
+    fn git_bash_shell_integration_live_pty() {
+        let profiles = crate::windows_profiles(
+            None,
+            &|k| std::env::var(k).ok(),
+            &|p| p.exists(),
+        );
+        let Some(git_bash) = profiles.into_iter().find(|p| p.name == "Git Bash") else {
+            // Git Bash not installed on this machine; skip.
+            return;
+        };
+        let scripts_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/terminal");
+        let injected = crate::inject_shell_integration(&git_bash, &scripts_dir, true)
+            .expect("Git Bash should be injected");
+        let cwd = std::env::temp_dir();
+        let (pty, rx) = Pty::spawn(&injected.profile, &cwd, 100, 24).unwrap();
+        let mut screen = Screen::new(100, 24, 100);
+        screen.set_nonce(Some(injected.nonce));
+
+        // Wait for initial prompt (OSC 633;B).
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut got_prompt = false;
+        while Instant::now() < deadline {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            let Some(ev) = recv_timeout(&rx, rem.min(Duration::from_millis(100))) else {
+                continue;
+            };
+            if let PtyEvent::Output(bytes) = ev {
+                screen.advance(&bytes);
+                if screen.command_detection().seen_shell_integration
+                    && screen.command_detection().current.command_start_marker.is_some()
+                {
+                    got_prompt = true;
+                    break;
+                }
+            }
+        }
+        assert!(got_prompt, "expected Git Bash shell integration prompt (OSC 633;B) within 10s");
+
+        // Run a command and wait for OSC 633;D;0 with trusted command line.
+        pty.write(b"echo si-ok\r").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut detected = false;
+        while Instant::now() < deadline {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            let Some(ev) = recv_timeout(&rx, rem.min(Duration::from_millis(100))) else {
+                continue;
+            };
+            if let PtyEvent::Output(bytes) = ev {
+                screen.advance(&bytes);
+                if screen
+                    .command_detection()
+                    .commands
+                    .iter()
+                    .any(|c| c.command_line == "echo si-ok" && c.exit_code == Some(0) && c.is_trusted)
+                {
+                    detected = true;
+                    break;
+                }
+            }
+        }
+        pty.kill();
+        assert!(detected, "expected trusted 'echo si-ok' command with exit 0");
+    }
 }

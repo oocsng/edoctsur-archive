@@ -140,16 +140,52 @@ pub(crate) fn build_terminal_dropdown_entries(
 }
 
 /// Builds the `...` overflow menu entries for the terminal header.
-/// Source: Code-OSS `terminalMenus.ts:522-534` (only implemented features included).
+/// Source: Code-OSS `terminalActions.ts:871-925`, `terminalMenus.ts:522-534`,
+/// `terminal.history.contribution.ts:116-182` (`navigation` orders 4, 5, 6 then `shellIntegration` 0, 1).
 pub(crate) fn build_terminal_overflow_entries() -> Vec<MenuEntry> {
-    vec![MenuEntry::Action {
-        label: "Clear Terminal".to_string(),
-        keys: None,
-        enabled: true,
-        run: Rc::new(|wb, window, cx| {
-            wb.run_command("workbench.action.terminal.clear", window, cx);
-        }),
-    }]
+    vec![
+        MenuEntry::Action {
+            label: "Scroll to Previous Command".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.scrollToPreviousCommand", window, cx);
+            }),
+        },
+        MenuEntry::Action {
+            label: "Scroll to Next Command".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.scrollToNextCommand", window, cx);
+            }),
+        },
+        MenuEntry::Action {
+            label: "Clear Terminal".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.clear", window, cx);
+            }),
+        },
+        MenuEntry::Separator,
+        MenuEntry::Action {
+            label: "Go to Recent Directory...".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.goToRecentDirectory", window, cx);
+            }),
+        },
+        MenuEntry::Action {
+            label: "Run Recent Command...".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.runRecentCommand", window, cx);
+            }),
+        },
+    ]
 }
 
 impl Workbench {

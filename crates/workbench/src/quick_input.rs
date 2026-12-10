@@ -55,6 +55,8 @@ pub enum QuickAction {
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
     SetDefaultProfile(String),
+    TerminalSendText(String),
+    SetDecorationsEnabled(String),
     None,
 }
 
@@ -731,6 +733,16 @@ impl Workbench {
             QuickAction::SetDefaultProfile(name) => {
                 let val = serde_json::Value::String(name);
                 self.write_setting(None, "terminal.integrated.defaultProfile.windows", Some(&val), window, cx);
+            }
+            QuickAction::TerminalSendText(text) => {
+                if let Some(view) = self.terminals.active_view().cloned() {
+                    window.focus(&view.focus_handle(cx), cx);
+                    view.update(cx, |v, cx| v.send_text(&text, true, cx));
+                }
+            }
+            QuickAction::SetDecorationsEnabled(mode) => {
+                let val = serde_json::Value::String(mode);
+                self.write_setting(None, "terminal.integrated.shellIntegration.decorationsEnabled", Some(&val), window, cx);
             }
             QuickAction::None => {}
         }

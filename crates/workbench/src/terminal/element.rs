@@ -1,6 +1,7 @@
 //! Terminal grid painting, colour resolution, selection highlight, cursor and IME preedit.
+use super::shell_ui::{decoration_style, ruler_marker_rect};
 use super::view::TerminalView;
-use crate::colors::{ThemeGlobal, color_or, hsla, mix_srgb, rgba_or};
+use crate::colors::{ThemeGlobal, color, color_or, hsla, mix_srgb, rgba_or};
 use crate::editor_view::EditorFont;
 use crate::scale::ui_scale;
 use crate::settings::CursorStyle;
@@ -15,7 +16,7 @@ use std::time::Instant;
 /// Code-OSS `terminal.css`: "All terminals have at least 20px left padding".
 pub(super) const LEFT_PADDING: f32 = 20.0;
 /// Code-OSS `TerminalScrollbarWidth.ModernUI`, kept free on the right of the grid.
-const SCROLLBAR_WIDTH: f32 = 10.0;
+pub(super) const SCROLLBAR_WIDTH: f32 = 10.0;
 /// Code-OSS `terminalConfiguration.ts:239-243` default for `terminal.integrated.minimumContrastRatio`.
 // shortcut: setting not in schema (adding it requires golden regeneration); upgrade when schema is regenerated.
 pub(super) const MINIMUM_CONTRAST_RATIO: f64 = 4.5;
@@ -277,7 +278,9 @@ impl TerminalView {
 
         // terminal.css: the grid is bottom-aligned in the pane, so spare height goes above it.
         let grid_h = self.instance.screen.rows() as f32 * cell_h;
-        let top = b.origin.y + px((f32::from(b.size.height) - grid_h).max(0.0));
+        let top_offset = (f32::from(b.size.height) - grid_h).max(0.0);
+        let top = b.origin.y + px(top_offset);
+        self.grid_top_offset = top_offset;
         self.bounds = Bounds::new(point(b.origin.x, top), size(b.size.width, px(grid_h)));
 
         let palette = TerminalPalette::from_theme(&cx.global::<ThemeGlobal>().0);
@@ -549,6 +552,44 @@ impl TerminalView {
                         window.paint_quad(fill(ul_rect, cursor_color));
                     }
                 }
+            }
+        }
+
+        // Paint overview ruler in the 10px right scrollbar strip (`xtermTerminal.ts:59-63`, `OverviewRulerRenderer.ts`).
+        let screen = &self.instance.screen;
+        if !screen.modes().alt_screen
+            && self.settings.shell_integration_decorations_enabled.show_overview_ruler()
+            && screen.command_detection().seen_shell_integration
+        {
+            let ruler_w = SCROLLBAR_WIDTH * scale;
+            let ruler_h = f32::from(b.size.height);
+            let ruler_x = b.origin.x + b.size.width - px(ruler_w);
+            let border_color = color(cx, "terminalOverviewRuler.border");
+            window.paint_quad(fill(
+                Bounds::new(point(ruler_x, b.origin.y), size(px(1.0), b.size.height)),
+                border_color,
+            ));
+            let total_lines = (screen.scrollback_len() + usize::from(screen.rows())).max(1);
+            let cd = screen.command_detection();
+            for cmd in &cd.commands {
+                if let Some(line) = cmd.command_start_marker.and_then(|m| screen.marker_line(m)) {
+                    let st = decoration_style(cmd.exit_code);
+                    let (mx, my, mw, mh) = ruler_marker_rect(line, total_lines, ruler_h, ruler_w, st.is_error);
+                    let c = color(cx, st.color_key);
+                    window.paint_quad(fill(
+                        Bounds::new(point(ruler_x + px(mx), b.origin.y + px(my)), size(px(mw), px(mh))),
+                        c,
+                    ));
+                }
+            }
+            if let Some(line) = cd.current.command_start_marker.and_then(|m| screen.marker_line(m)) {
+                let st = decoration_style(None);
+                let (mx, my, mw, mh) = ruler_marker_rect(line, total_lines, ruler_h, ruler_w, st.is_error);
+                let c = color(cx, st.color_key);
+                window.paint_quad(fill(
+                    Bounds::new(point(ruler_x + px(mx), b.origin.y + px(my)), size(px(mw), px(mh))),
+                    c,
+                ));
             }
         }
     }

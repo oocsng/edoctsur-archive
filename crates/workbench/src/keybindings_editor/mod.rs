@@ -618,12 +618,12 @@ mod tests {
         vcx.run_until_parked();
 
         ed.read_with(vcx, |ed, _| {
-            assert!(!ed.rows.iter().any(|r| r.keys.as_deref() == Some("ctrl-alt-r")));
+            assert!(!ed.rows.iter().any(|r| r.keys.as_deref() == Some("ctrl-alt-shift-q")));
         });
 
         let (bindings, warnings) = parse(
             r#"[
-                { "key": "ctrl+alt+r", "command": "workbench.action.quit", "when": "editorTextFocus" }
+                { "key": "ctrl+alt+shift+q", "command": "workbench.action.quit", "when": "editorTextFocus" }
             ]"#,
         );
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -636,7 +636,7 @@ mod tests {
                 .iter()
                 .find(|r| r.command == "workbench.action.quit" && r.source == Source::User)
                 .expect("reloaded user row should appear");
-            assert_eq!(row.keys.as_deref(), Some("ctrl-alt-r"));
+            assert_eq!(row.keys.as_deref(), Some("ctrl-alt-shift-q"));
             assert_eq!(row.when.as_deref(), Some("editorTextFocus"));
             assert_eq!(row.source, Source::User);
         });

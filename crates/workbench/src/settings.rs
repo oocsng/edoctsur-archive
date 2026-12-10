@@ -386,6 +386,27 @@ pub enum RightClick {
     Nothing,
 }
 
+/// `terminal.integrated.shellIntegration.decorationsEnabled` (default: `"both"`).
+/// Source: Code-OSS `terminalConfiguration.ts:629-641`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DecorationsEnabled {
+    #[default]
+    Both,
+    Gutter,
+    OverviewRuler,
+    Never,
+}
+
+impl DecorationsEnabled {
+    pub fn show_gutter(self) -> bool {
+        matches!(self, Self::Both | Self::Gutter)
+    }
+
+    pub fn show_overview_ruler(self) -> bool {
+        matches!(self, Self::Both | Self::OverviewRuler)
+    }
+}
+
 /// Default `terminal.integrated.wordSeparators` from Code-OSS `terminalConfiguration.js`.
 pub const DEFAULT_TERMINAL_WORD_SEPARATORS: &str = " ()[]{}',\"`─‘’“”|";
 
@@ -405,6 +426,11 @@ pub struct TerminalSettings {
     pub profiles: Option<serde_json::Value>,
     pub cwd: Option<PathBuf>,
     pub commands_to_skip_shell: Vec<String>,
+    // Parse-only settings (not in SUPPORTED_SETTINGS so schema.json golden stays untouched).
+    pub shell_integration_enabled: bool,
+    pub shell_integration_decorations_enabled: DecorationsEnabled,
+    pub sticky_scroll_enabled: bool,
+    pub sticky_scroll_max_line_count: usize,
 }
 
 impl gpui::Global for TerminalSettings {}
@@ -425,6 +451,10 @@ impl Default for TerminalSettings {
             profiles: None,
             cwd: None,
             commands_to_skip_shell: Vec::new(),
+            shell_integration_enabled: true,
+            shell_integration_decorations_enabled: DecorationsEnabled::Both,
+            sticky_scroll_enabled: true,
+            sticky_scroll_max_line_count: 5,
         }
     }
 }
@@ -493,6 +523,24 @@ pub fn terminal_settings_from_json(json: &Value) -> TerminalSettings {
     }
     if let Some(arr) = json.get("terminal.integrated.commandsToSkipShell").and_then(Value::as_array) {
         s.commands_to_skip_shell = arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    }
+    if let Some(b) = json.get("terminal.integrated.shellIntegration.enabled").and_then(Value::as_bool) {
+        s.shell_integration_enabled = b;
+    }
+    if let Some(v) = json.get("terminal.integrated.shellIntegration.decorationsEnabled").and_then(Value::as_str) {
+        match v {
+            "both" => s.shell_integration_decorations_enabled = DecorationsEnabled::Both,
+            "gutter" => s.shell_integration_decorations_enabled = DecorationsEnabled::Gutter,
+            "overviewRuler" => s.shell_integration_decorations_enabled = DecorationsEnabled::OverviewRuler,
+            "never" => s.shell_integration_decorations_enabled = DecorationsEnabled::Never,
+            _ => {}
+        }
+    }
+    if let Some(b) = json.get("terminal.integrated.stickyScroll.enabled").and_then(Value::as_bool) {
+        s.sticky_scroll_enabled = b;
+    }
+    if let Some(n) = json.get("terminal.integrated.stickyScroll.maxLineCount").and_then(Value::as_u64) {
+        s.sticky_scroll_max_line_count = (n as usize).clamp(1, 10);
     }
     s
 }

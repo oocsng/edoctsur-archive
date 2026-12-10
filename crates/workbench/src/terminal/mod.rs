@@ -1,5 +1,6 @@
 //! Integrated terminal instances and view in the bottom panel.
 mod element;
+pub(crate) mod shell_ui;
 mod skip_shell;
 #[cfg(test)]
 mod tests;
@@ -112,6 +113,12 @@ impl Workbench {
             "selectDefaultShell" => {
                 self.open_select_default_profile(window, cx);
             }
+            "goToRecentDirectory" => {
+                self.open_go_to_recent_directory(window, cx);
+            }
+            "runRecentCommand" => {
+                self.open_run_recent_command(window, cx);
+            }
             _ => {
                 return match self.terminals.active_view() {
                     Some(v) => v.clone().update(cx, |v, cx| v.run_command(name, cx)),
@@ -120,5 +127,227 @@ impl Workbench {
             }
         }
         true
+    }
+
+    pub(crate) fn open_go_to_recent_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dirs: Vec<String> = self
+            .terminals
+            .active_view()
+            .map(|v| {
+                let screen = &v.read(cx).instance.screen;
+                screen.command_detection().recent_cwds.iter().rev().cloned().collect()
+            })
+            .unwrap_or_default();
+        let items: Vec<crate::quick_input::QuickItem> = dirs
+            .into_iter()
+            .map(|dir| {
+                let quoted = dir.replace('"', "\\\"");
+                crate::quick_input::QuickItem {
+                    label: dir,
+                    label_hits: Vec::new(),
+                    description: None,
+                    description_hits: Vec::new(),
+                    keybinding: None,
+                    icon: Some("folder".into()),
+                    action: crate::quick_input::QuickAction::TerminalSendText(format!("cd \"{quoted}\"")),
+                    separator: None,
+                }
+            })
+            .collect();
+        self.open_quick_pick("Select a directory to go to", items, window, cx);
+    }
+
+    pub(crate) fn open_run_recent_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut seen = std::collections::HashSet::new();
+        let cmds: Vec<String> = self
+            .terminals
+            .active_view()
+            .map(|v| {
+                let screen = &v.read(cx).instance.screen;
+                screen
+                    .command_detection()
+                    .commands
+                    .iter()
+                    .rev()
+                    .filter(|c| !c.command_line.is_empty())
+                    .filter(|c| seen.insert(c.command_line.clone()))
+                    .map(|c| c.command_line.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let items: Vec<crate::quick_input::QuickItem> = cmds
+            .into_iter()
+            .map(|cmd| crate::quick_input::QuickItem {
+                label: cmd.clone(),
+                label_hits: Vec::new(),
+                description: None,
+                description_hits: Vec::new(),
+                keybinding: None,
+                icon: None,
+                action: crate::quick_input::QuickAction::TerminalSendText(cmd),
+                separator: None,
+            })
+            .collect();
+        self.open_quick_pick("Select a command to run", items, window, cx);
+    }
+
+    pub(crate) fn open_toggle_decorations_visibility(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let options = [
+            ("Both", "Show decorations in the gutter and overview ruler", "both"),
+            ("Gutter", "Show gutter decorations to the left of the terminal", "gutter"),
+            ("Overview Ruler", "Show overview ruler decorations to the right of the terminal", "overviewRuler"),
+            ("Never", "Do not show decorations", "never"),
+        ];
+        let items = options
+            .into_iter()
+            .map(|(label, desc, val)| crate::quick_input::QuickItem {
+                label: label.to_string(),
+                label_hits: Vec::new(),
+                description: Some(desc.to_string()),
+                description_hits: Vec::new(),
+                keybinding: None,
+                icon: None,
+                action: crate::quick_input::QuickAction::SetDecorationsEnabled(val.to_string()),
+                separator: None,
+            })
+            .collect();
+        self.open_quick_pick("Toggle command decoration visibility", items, window, cx);
+    }
+
+    /// Builds the left-click / right-click command decoration menu (`decorationAddon.ts:418-525`).
+    pub(crate) fn show_terminal_command_menu(
+        &mut self,
+        view: gpui::Entity<TerminalView>,
+        command_index: usize,
+        right_click: bool,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::context_menu::{ContextMenu, MenuEntry};
+        use std::rc::Rc;
+
+        let (cmd_text, has_output, output_text, output_html) = {
+            let v = view.read(cx);
+            let Some(cmd) = v.instance.screen.command_detection().commands.get(command_index) else {
+                return;
+            };
+            let theme = &cx.global::<crate::colors::ThemeGlobal>().0;
+            let has_out = v.instance.screen.command_has_output(cmd);
+            let out_txt = if has_out { v.instance.screen.command_output(cmd) } else { None };
+            let out_html = if has_out {
+                shell_ui::command_output_as_html(&v.instance.screen, cmd, theme)
+            } else {
+                None
+            };
+            (cmd.command_line.clone(), has_out, out_txt, out_html)
+        };
+
+        let mut entries = Vec::new();
+        if right_click {
+            entries.push(MenuEntry::Action {
+                label: "Toggle Visibility".to_string(),
+                keys: None,
+                enabled: true,
+                run: Rc::new(|wb, window, cx| {
+                    wb.open_toggle_decorations_visibility(window, cx);
+                }),
+            });
+            entries.push(MenuEntry::Separator);
+        }
+
+        if !cmd_text.is_empty() {
+            let rerun_cmd = cmd_text.clone();
+            let rerun_view = view.clone();
+            entries.push(MenuEntry::Action {
+                label: "Rerun Command".to_string(),
+                keys: None,
+                enabled: true,
+                run: Rc::new(move |_wb, window, cx| {
+                    window.focus(&rerun_view.focus_handle(cx), cx);
+                    rerun_view.update(cx, |v, cx| v.send_text(&rerun_cmd, true, cx));
+                }),
+            });
+            entries.push(MenuEntry::Separator);
+
+            let copy_cmd = cmd_text.clone();
+            entries.push(MenuEntry::Action {
+                label: "Copy Command".to_string(),
+                keys: None,
+                enabled: true,
+                run: Rc::new(move |_wb, _window, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_cmd.clone()));
+                }),
+            });
+        }
+
+        if has_output && let Some(out) = output_text {
+            let cmd_and_out = if cmd_text.is_empty() {
+                out.clone()
+            } else {
+                format!("{cmd_text}\n{out}")
+            };
+            entries.push(MenuEntry::Action {
+                label: "Copy Command and Output".to_string(),
+                keys: None,
+                enabled: true,
+                run: Rc::new(move |_wb, _window, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd_and_out.clone()));
+                }),
+            });
+            let copy_out = out.clone();
+            entries.push(MenuEntry::Action {
+                label: "Copy Output".to_string(),
+                keys: None,
+                enabled: true,
+                run: Rc::new(move |_wb, _window, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_out.clone()));
+                }),
+            });
+            if let Some(html) = output_html {
+                entries.push(MenuEntry::Action {
+                    label: "Copy Output as HTML".to_string(),
+                    keys: None,
+                    enabled: true,
+                    run: Rc::new(move |_wb, _window, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(html.clone()));
+                    }),
+                });
+            }
+        }
+
+        if !entries.is_empty() && !matches!(entries.last(), Some(MenuEntry::Separator)) {
+            entries.push(MenuEntry::Separator);
+        }
+
+        entries.push(MenuEntry::Action {
+            label: "Run Recent Command".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.runRecentCommand", window, cx);
+            }),
+        });
+        entries.push(MenuEntry::Action {
+            label: "Go To Recent Directory".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.goToRecentDirectory", window, cx);
+            }),
+        });
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Action {
+            label: "Learn About Shell Integration".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|_wb, _window, cx| {
+                cx.open_url("https://code.visualstudio.com/docs/terminal/shell-integration");
+            }),
+        });
+
+        self.show_context_menu(
+            ContextMenu { at, entries, above: false, open_submenu: None },
+            cx,
+        );
     }
 }
