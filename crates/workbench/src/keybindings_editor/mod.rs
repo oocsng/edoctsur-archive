@@ -1,6 +1,7 @@
 //! Keyboard Shortcuts editor (view, search, and writes).
 pub(crate) mod define;
 mod render;
+pub(crate) use render::render_keybinding_chips;
 pub mod search;
 
 use crate::app::keystroke_name;

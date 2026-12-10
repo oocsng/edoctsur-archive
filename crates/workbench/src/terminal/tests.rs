@@ -2152,3 +2152,78 @@ fn suggest_widget_explicit_partial_navigation_refilter_details_and_loading(cx: &
 
     cleanup_terminals(&wb, vcx);
 }
+
+#[gpui::test]
+fn initial_hint_keycap_boxes_and_wrap_alignment(cx: &mut TestAppContext) {
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    // Push cursor near the right edge so the normal hint (>500px container) must wrap onto a second line.
+    let cols = view.read_with(vcx, |v, _| v.instance.screen.cols()) as usize;
+    let prompt = format!("\x1b]633;A\x07{}$ \x1b]633;B\x07", "x".repeat(cols.saturating_sub(30)));
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![prompt.into_bytes()], None, cx);
+    });
+    vcx.run_until_parked();
+
+    let hint = vcx.debug_bounds("terminal-initial-hint").expect("hint should be visible");
+    let trigger = vcx.debug_bounds("terminal-initial-hint-trigger").expect("trigger should be visible");
+    let ctrl = vcx.debug_bounds("keycap:Ctrl").expect("Ctrl should have its own keycap box");
+    let space = vcx.debug_bounds("keycap:Space").expect("Space should have its own keycap box");
+    assert!(
+        ctrl.origin.x + ctrl.size.width < space.origin.x,
+        "Ctrl and Space must be separate keycap boxes with '+' between"
+    );
+
+    let dont_show = vcx
+        .debug_bounds("terminal-initial-hint-dont-show")
+        .expect("don't show link should be visible");
+    assert!(
+        dont_show.origin.y > trigger.origin.y,
+        "hint should wrap onto next line when it does not fit (trigger y={:?}, dont_show y={:?})",
+        trigger.origin.y,
+        dont_show.origin.y
+    );
+    assert!(
+        dont_show.origin.x >= hint.origin.x,
+        "wrapped line must align under hint's first character (hint x={:?}, dont_show x={:?})",
+        hint.origin.x,
+        dont_show.origin.x
+    );
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[gpui::test]
+fn suggest_status_bar_shows_selection_mode_and_eye_with_defaults(cx: &mut TestAppContext) {
+    use edoctsur_terminal::completions::{Completion, CompletionKind};
+    use std::rc::Rc;
+
+    // Default settings: quickSuggestions all off, suggestOnTriggerCharacters false.
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    view.update(vcx, |v, cx| {
+        v.test_completion_provider = Some(Rc::new(|_| {
+            vec![Completion {
+                label: "git".into(),
+                detail: None,
+                documentation: None,
+                kind: CompletionKind::Method,
+                replacement_start: 0,
+                replacement_len: 0,
+            }]
+        }));
+        v.apply_pty_events(vec![b"\x1b]633;A\x07$ \x1b]633;B\x07".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("terminal-suggest-selection-mode").is_some(),
+        "Selection Mode label must be visible with default settings"
+    );
+    assert!(
+        vcx.debug_bounds("terminal-suggest-toggle-on-type").is_some(),
+        "Eye toggle button must be visible in status bar"
+    );
+
+    cleanup_terminals(&wb, vcx);
+}

@@ -24,7 +24,7 @@ use gpui::{
     AnyElement, App, AsyncApp, Bounds, BoxShadow, ClipboardItem, Context, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    Render, ScrollDelta, ScrollEvent, Styled, UTF16Selection, WeakEntity, Window, canvas, div,
+    Render, ScrollDelta, ScrollEvent, Styled, UTF16Selection, WeakEntity, Window, canvas, deferred, div,
     point, prelude::*, px, size,
 };
 use std::collections::HashMap;
@@ -1931,7 +1931,7 @@ impl Render for TerminalView {
         });
 
         let initial_hint = self.render_initial_hint(window, cx);
-        let suggest_widget = self.render_suggest_widget(cx);
+        let suggest_widget = self.render_suggest_widget(f32::from(window.viewport_size().height), cx);
 
         div()
             .id(("terminal-view", self.instance.id))
@@ -1968,7 +1968,8 @@ impl Render for TerminalView {
             .children(gutter_overlays)
             .children(sticky_overlay)
             .children(initial_hint)
-            .children(suggest_widget)
+            // Deferred so a widget flipped above a short panel paints over the editor instead of being clipped.
+            .children(suggest_widget.map(|w| deferred(w).with_priority(1)))
     }
 }
 

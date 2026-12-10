@@ -2,11 +2,13 @@
 //! Behaviour and constants match Code-OSS 1.143.1 (`terminalCompletionModel.ts`, `terminalSuggestAddon.ts`,
 //! `simpleSuggestWidget.ts`, `simpleSuggestWidgetDetails.ts`, `terminal.initialHint.contribution.ts`).
 
+use super::element::SCROLLBAR_WIDTH;
 use super::view::{TerminalEvent, TerminalView};
 use crate::colors::{color, color_or};
 use crate::editor_view::EditorFont;
 use crate::find_widget::tooltip;
 use crate::icons::icon;
+use crate::keybindings_editor::render_keybinding_chips;
 use crate::markdown;
 use crate::scale::ui_scale;
 use crate::settings::{TerminalRunOnEnter, TerminalSelectionMode};
@@ -655,6 +657,7 @@ impl TerminalView {
             .cursor_pointer()
             .flex()
             .items_center()
+            .flex_none()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
@@ -663,18 +666,11 @@ impl TerminalView {
                     this.request_completions(true, cx);
                 }),
             )
-            .child(div().text_color(hint_fg).child("Show suggestions "))
-            .child(
-                div()
-                    .px(px(3.0 * scale))
-                    .rounded(px(2.0 * scale))
-                    .border_1()
-                    .border_color(hint_fg)
-                    .text_color(hint_fg)
-                    .text_size(px((font_size * 0.85).max(10.0)))
-                    .child(key_label),
-            )
-            .child(div().text_color(hint_fg).child(if compact { "." } else { ". " }));
+            // Code-OSS `terminal.initialHint.contribution.ts:301-318`, `terminalInitialHint.css:37-45`:
+            // "Show suggestions " is an italic `<a>` link in `textLink.foreground`, followed by KeybindingLabel chips.
+            .child(div().italic().text_color(link_fg).child("Show suggestions "))
+            .child(render_keybinding_chips(&key_label, scale, cx))
+            .child(div().italic().text_color(hint_fg).child(if compact { "." } else { ". " }));
 
         let body = if compact {
             // Compact (`max-width: 500px`, `terminal.initialHint.contribution.ts:345-353`).
@@ -705,16 +701,21 @@ impl TerminalView {
                 )
                 .into_any_element()
         } else {
-            // Normal (`> 500px`, `terminal.initialHint.contribution.ts:301-342`).
+            // Normal (`> 500px`, `terminal.initialHint.contribution.ts:301-342`):
+            // wraps onto the next line under x = cursorX + 1 when the terminal is too narrow for one line.
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
-                .whitespace_nowrap()
                 .child(trigger_el)
                 .child(
                     div()
                         .debug_selector(|| "terminal-initial-hint-prose".into())
+                        .flex_none()
+                        .italic()
                         .text_color(hint_fg)
                         .child("Start typing to dismiss or "),
                 )
@@ -722,6 +723,7 @@ impl TerminalView {
                     div()
                         .id("terminal-initial-hint-dont-show")
                         .debug_selector(|| "terminal-initial-hint-dont-show".into())
+                        .flex_none()
                         .cursor_pointer()
                         .italic()
                         .text_color(link_fg)
@@ -739,7 +741,9 @@ impl TerminalView {
                         )
                         .child("don't show"),
                 )
-                .child(div().italic().text_color(hint_fg).child(" this again."))
+                // The space is its own item so a wrapped "this again." starts under the hint's first character.
+                .child(div().flex_none().text_color(hint_fg).child(" "))
+                .child(div().flex_none().italic().text_color(hint_fg).child("this again."))
                 .into_any_element()
         };
 
@@ -750,14 +754,13 @@ impl TerminalView {
                 .absolute()
                 .left(px(x))
                 .top(px(y))
-                .right_0()
+                .right(px(SCROLLBAR_WIDTH * scale))
                 .pl(px(4.0 * scale))
                 .min_h(px(self.cell_h))
-                .overflow_hidden()
                 .font(base_font)
                 .text_size(px(font_size))
                 .flex()
-                .items_center()
+                .items_start()
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
@@ -779,7 +782,7 @@ impl TerminalView {
     }
 
     /// Suggest widget overlay anchored to the terminal cursor (`simpleSuggestWidget.ts`, `simpleSuggestWidgetDetails.ts`).
-    pub(super) fn render_suggest_widget(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_suggest_widget(&self, window_h: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.suggest.is_visible() {
             return None;
         }
@@ -797,6 +800,13 @@ impl TerminalView {
         let cursor_top = self.grid_top_offset + f32::from(cursor_row) * self.cell_h;
         let viewport_w = f32::from(self.bounds.size.width).max(width);
         let viewport_h = f32::from(self.bounds.size.height).max(item_h * 4.0);
+        // Code-OSS measures the space above/below the cursor against the window body, so the widget
+        // flips above and overflows a short panel onto the editor (`simpleSuggestWidget.ts:776-800`).
+        let origin_y = f32::from(self.bounds.origin.y);
+        let place = |h: f32| {
+            let (l, t) = widget_position(cursor_left, origin_y + cursor_top, self.cell_h, width, h, viewport_w, window_h.max(origin_y + viewport_h));
+            (l, t - origin_y)
+        };
 
         // Message states: Loading / Empty (status bar hidden, `simpleSuggestWidget.ts:553-578`).
         if matches!(self.suggest, SuggestWidgetState::Loading | SuggestWidgetState::Empty) {
@@ -806,7 +816,7 @@ impl TerminalView {
                 "No suggestions."
             };
             let h = item_h + 2.0 * WIDGET_BORDER;
-            let (left, top) = widget_position(cursor_left, cursor_top, self.cell_h, width, h, viewport_w, viewport_h);
+            let (left, top) = place(h);
             return Some(
                 div()
                     .id("terminal-suggest-widget")
@@ -839,7 +849,7 @@ impl TerminalView {
         let show_status = self.settings.suggest.show_status_bar;
         let status_h = if show_status { item_h } else { 0.0 };
         let list_h = rows as f32 * item_h + status_h + 2.0 * WIDGET_BORDER;
-        let (left, top) = widget_position(cursor_left, cursor_top, self.cell_h, width, list_h, viewport_w, viewport_h);
+        let (left, top) = place(list_h);
 
         let sel_bg = color(cx, "editorSuggestWidget.selectedBackground");
         let sel_fg = color(cx, "editorSuggestWidget.selectedForeground");
@@ -956,11 +966,10 @@ impl TerminalView {
             })
             .collect();
 
-        // Status bar row (`terminal.suggest.contribution.ts:283-438`, `simpleSuggestWidget.ts:282-285`).
+        // Status bar row (`terminal.suggest.contribution.ts:283-438`, `simpleSuggestWidget.ts:282-285`, `suggest.css:66-93`).
         let status_bar = show_status.then(|| {
             let qs = self.settings.suggest.quick_suggestions;
             let on_type = (qs.commands || qs.arguments) && self.settings.suggest.suggest_on_trigger_characters;
-            let show_selection_mode = on_type || self.settings.suggest.suggest_on_trigger_characters;
             let (sel_label, next_mode) = match self.settings.suggest.selection_mode {
                 TerminalSelectionMode::Never => ("Selection Mode: None", "partial"),
                 TerminalSelectionMode::Partial => ("Selection Mode: Partial (Tab)", "always"),
@@ -973,6 +982,9 @@ impl TerminalView {
                 "Show Suggest on Type"
             };
             let next_on_type = !on_type;
+            let desc_fg = color_or(cx, &["descriptionForeground", "editorSuggestWidgetStatus.foreground"]);
+            let btn_bg = color(cx, "button.background");
+            let btn_fg = color(cx, "button.foreground");
 
             div()
                 .id("terminal-suggest-status")
@@ -982,38 +994,48 @@ impl TerminalView {
                 .px(px(4.0 * scale))
                 .border_t(px(WIDGET_BORDER))
                 .border_color(border)
+                .font_family("Segoe UI")
                 .text_color(status_fg)
                 .text_size(px(font_size * STATUS_BAR_SCALE))
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().flex().items_center().when(show_selection_mode, |d| {
-                    d.child(
-                        div()
-                            .id("terminal-suggest-selection-mode")
-                            .cursor_pointer()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |_this, _ev: &MouseDownEvent, _window, cx| {
-                                    cx.stop_propagation();
-                                    cx.emit(TerminalEvent::WriteSetting {
-                                        key: "terminal.integrated.suggest.selectionMode",
-                                        value: serde_json::Value::String(next_mode.to_string()),
-                                    });
-                                }),
-                            )
-                            .child(sel_label),
-                    )
-                }))
+                .child(
+                    div()
+                        .id("terminal-suggest-selection-mode")
+                        .debug_selector(|| "terminal-suggest-selection-mode".into())
+                        .cursor_pointer()
+                        .text_color(desc_fg)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_this, _ev: &MouseDownEvent, _window, cx| {
+                                cx.stop_propagation();
+                                cx.emit(TerminalEvent::WriteSetting {
+                                    key: "terminal.integrated.suggest.selectionMode",
+                                    value: serde_json::Value::String(next_mode.to_string()),
+                                });
+                            }),
+                        )
+                        .child(sel_label),
+                )
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(4.0 * scale))
                         .child(
+                            // Code-OSS `suggest.css:90-93`: eye action styled with `button.background` / `button.foreground`.
                             div()
                                 .id("terminal-suggest-toggle-on-type")
+                                .debug_selector(|| "terminal-suggest-toggle-on-type".into())
                                 .cursor_pointer()
+                                .px(px(2.0 * scale))
+                                .py(px(1.0 * scale))
+                                .rounded(px(2.0 * scale))
+                                .bg(btn_bg)
+                                .flex()
+                                .items_center()
+                                .justify_center()
                                 .tooltip(tooltip(eye_tip))
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -1034,7 +1056,7 @@ impl TerminalView {
                                         });
                                     }),
                                 )
-                                .child(icon(eye_icon, 14.0 * scale, status_fg)),
+                                .child(icon(eye_icon, 14.0 * scale, btn_fg)),
                         )
                         .child(
                             div()

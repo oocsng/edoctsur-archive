@@ -145,7 +145,7 @@ fn highlight_text_in(text: &str, matches: &[Range<usize>], fg: Hsla, highlight_f
 }
 
 /// Renders a Windows keybinding string like `"Ctrl+Shift+P"` or `"Ctrl+K Ctrl+S"` as keycap chips.
-fn render_keybinding_chips(label: &str, s: f32, cx: &App) -> AnyElement {
+pub(crate) fn render_keybinding_chips(label: &str, s: f32, cx: &App) -> AnyElement {
     let chip_bg = color(cx, "keybindingLabel.background");
     let chip_fg = color(cx, "keybindingLabel.foreground");
     let chip_border = color(cx, "keybindingLabel.border");
@@ -160,8 +160,11 @@ fn render_keybinding_chips(label: &str, s: f32, cx: &App) -> AnyElement {
             if ki > 0 {
                 row = row.child(div().text_size(px(CHIP_FONT_SIZE * s)).text_color(chip_fg).child("+"));
             }
+            let key_owned = key.to_string();
+            let sel = format!("keycap:{key_owned}");
             row = row.child(
                 div()
+                    .debug_selector(move || sel.clone())
                     .px(px(4.0 * s))
                     .py(px(1.0 * s))
                     .rounded(px(3.0 * s))
@@ -172,7 +175,7 @@ fn render_keybinding_chips(label: &str, s: f32, cx: &App) -> AnyElement {
                     .border_color(chip_border)
                     .border_b_2()
                     .border_color(chip_bottom)
-                    .child(key.to_string()),
+                    .child(key_owned),
             );
         }
     }
