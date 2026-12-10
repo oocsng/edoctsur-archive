@@ -960,10 +960,18 @@ impl Workbench {
 
     fn render_terminal_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
-        let fg = color_or(cx, &["surface.foreground", "foreground"]);
+        let inactive_fg = color_or(cx, &["surface.foreground", "foreground"]);
+        // Code-OSS `src/vs/base/browser/ui/list/listWidget.ts:953-968` & `style.css:206`.
+        let active_fg = color_or(cx, &["list.inactiveSelectionForeground", "surface.foreground", "foreground"]);
+        let inactive_icon_fg = color_or(cx, &["icon.foreground", "surface.foreground", "foreground"]);
+        let active_icon_fg = color_or(
+            cx,
+            &["list.inactiveSelectionIconForeground", "icon.foreground", "surface.foreground", "foreground"],
+        );
         let active_bg = color(cx, "list.inactiveSelectionBackground");
         let hover_bg = color(cx, "list.hoverBackground");
-        // Code-OSS `terminalTabsList.ts`: active row left bar uses `terminal.tab.activeBorder`, defaulting to `tab.activeBorder`.
+        let action_hover_bg = color_or(cx, &["toolbar.hoverBackground", "list.hoverBackground"]);
+        // Code-OSS `terminalTabsList.ts` & `terminal.css:47,320-328`: active row left bar uses `terminal.tab.activeBorder`.
         let active_border = color_or(cx, &["terminal.tab.activeBorder", "tab.activeBorder", "focusBorder"]);
         let sash_hover = color(cx, "sash.hoverBorder");
 
@@ -978,26 +986,35 @@ impl Workbench {
                 let row_idx = flat_idx;
                 flat_idx += 1;
                 let active = self.terminals.active_group == gi && group.active_pane == pi;
+                let hovered = self.hover_terminal_tab == Some(row_idx);
+                let row_fg = if active { active_fg } else { inactive_fg };
+                let row_icon_fg = if active { active_icon_fg } else { inactive_icon_fg };
                 let v = view.read(cx);
                 let title = v.title().to_string();
                 let glyph = v.icon().to_string();
                 let prefix = terminal_tab_prefix(pi, group_len);
 
+                // Code-OSS Modern UI `padding.css:42-47` (4px inset), `roundedCorners.css:48-50` (4px radius),
+                // `tabs.css:1155-1158` (8px horizontal padding when text is shown).
                 let mut row = div()
                     .id(("terminal-tab", row_idx))
                     .debug_selector(move || format!("terminal-tab:{row_idx}"))
-                    .group("terminal-tab")
                     .relative()
                     .h(px(TERMINAL_TABS_TAB_HEIGHT * s))
+                    .mx(px(4.0 * s))
+                    .rounded(px(4.0 * s))
+                    .overflow_hidden()
                     .flex_none()
-                    .px(px(8. * s))
+                    .when(!narrow, |d| d.px(px(8.0 * s)))
+                    .when(narrow, |d| d.justify_center())
                     .flex()
                     .items_center()
                     .gap(px(4. * s))
                     .cursor_pointer()
                     .text_size(px(13. * s))
+                    .text_color(row_fg)
                     .when(active, |d| d.bg(active_bg))
-                    .when(!active, |d| d.hover(move |d| d.bg(hover_bg)))
+                    .when(!active && hovered, |d| d.bg(hover_bg))
                     .when(active, |d| {
                         d.child(
                             div()
@@ -1006,10 +1023,18 @@ impl Workbench {
                                 .left_0()
                                 .top_0()
                                 .bottom_0()
-                                .w(px(2.0 * s))
+                                .w(px(1.0 * s))
                                 .bg(active_border),
                         )
-                    });
+                    })
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        if *over {
+                            this.hover_terminal_tab = Some(row_idx);
+                        } else if this.hover_terminal_tab == Some(row_idx) {
+                            this.hover_terminal_tab = None;
+                        }
+                        cx.notify();
+                    }));
 
                 if !narrow && !prefix.is_empty() {
                     row = row.child(
@@ -1020,24 +1045,26 @@ impl Workbench {
                     );
                 }
 
-                row = row.child(icon(&glyph, 16. * s, fg));
+                row = row.child(icon(&glyph, 16. * s, row_icon_fg));
 
                 if !narrow {
                     row = row.child(div().flex_1().min_w_0().truncate().child(title));
                 }
 
-                if show_actions {
-                    let action_opacity = if active { 1.0 } else { 0.0 };
+                // Code-OSS `src/vs/workbench/contrib/terminal/browser/media/terminal.css:445-488`:
+                // inline actions stay hidden (even on the active row) until hovered.
+                if show_actions && hovered {
                     row = row
                         .child(
                             div()
                                 .id(("terminal-tab-split", row_idx))
                                 .debug_selector(move || format!("terminal-tab-split:{row_idx}"))
                                 .flex_none()
-                                .opacity(action_opacity)
-                                .group_hover("terminal-tab", |d| d.opacity(1.))
+                                .p(px(2.0 * s))
+                                .rounded(px(4.0 * s))
+                                .hover(move |d| d.bg(action_hover_bg))
                                 .tooltip(tooltip("Split Terminal"))
-                                .child(icon("split-horizontal", 16. * s, fg))
+                                .child(icon("split-horizontal", 16. * s, inactive_icon_fg))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.split_terminal_with_profile(None, Some((gi, pi)), window, cx);
@@ -1048,12 +1075,14 @@ impl Workbench {
                                 .id(("terminal-tab-kill", row_idx))
                                 .debug_selector(move || format!("terminal-tab-kill:{row_idx}"))
                                 .flex_none()
-                                .opacity(action_opacity)
-                                .group_hover("terminal-tab", |d| d.opacity(1.))
+                                .p(px(2.0 * s))
+                                .rounded(px(4.0 * s))
+                                .hover(move |d| d.bg(action_hover_bg))
                                 .tooltip(tooltip("Kill Terminal"))
-                                .child(icon("trash", 16. * s, fg))
+                                .child(icon("trash", 16. * s, inactive_icon_fg))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
+                                    this.hover_terminal_tab = None;
                                     this.close_terminal_pane(gi, pi, true, window, cx);
                                 })),
                         );
@@ -1164,6 +1193,47 @@ mod tests {
             });
             vcx.run_until_parked();
         }
+    }
+
+    #[gpui::test]
+    fn sash_grips_render_on_top_level_part_sashes(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(load_dark_2026()));
+            cx.set_global(UiScale(1.0));
+        });
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+        vcx.run_until_parked();
+
+        // Default layout: side bar visible, panel hidden (.nopanel -> no panel sash/grip).
+        let side_sash = vcx.debug_bounds("side-sash").expect("side-sash should render");
+        let side_grip = vcx.debug_bounds("side-sash-grip").expect("side-sash-grip should render");
+        assert!(vcx.debug_bounds("panel-sash").is_none(), "panel-sash absent when panel hidden");
+        assert!(vcx.debug_bounds("panel-sash-grip").is_none(), "panel-sash-grip absent when panel hidden");
+        // Vertical 3-dot grip: 2px wide, 3*2 + 2*3 = 12px tall, centred in side-sash.
+        assert_eq!((f32::from(side_grip.size.width), f32::from(side_grip.size.height)), (2.0, 12.0));
+        assert!((f32::from(side_grip.center().x - side_sash.center().x)).abs() < 0.5);
+        assert!((f32::from(side_grip.center().y - side_sash.center().y)).abs() < 0.5);
+
+        // Hide side bar, show panel: reveal side-sash stays in the gap beside activity bar,
+        // and horizontal panel-sash gets its 3-dot grip (`sashHandles.css:81-86`).
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.run_command("workbench.action.toggleSidebarVisibility", window, cx);
+            wb.run_command("workbench.action.togglePanel", window, cx);
+        });
+        vcx.run_until_parked();
+
+        let hidden_side_sash = vcx.debug_bounds("side-sash").expect("reveal side-sash stays visible beside activity bar");
+        let hidden_side_grip = vcx.debug_bounds("side-sash-grip").expect("reveal side-sash keeps grip");
+        assert!(f32::from(hidden_side_sash.origin.x) < f32::from(side_sash.origin.x), "side-sash moves next to activity bar");
+        assert_eq!((f32::from(hidden_side_grip.size.width), f32::from(hidden_side_grip.size.height)), (2.0, 12.0));
+
+        let panel_sash = vcx.debug_bounds("panel-sash").expect("panel-sash should render");
+        let panel_grip = vcx.debug_bounds("panel-sash-grip").expect("panel-sash-grip should render");
+        // Horizontal 3-dot grip: 12px wide, 2px tall, centred in panel-sash.
+        assert_eq!((f32::from(panel_grip.size.width), f32::from(panel_grip.size.height)), (12.0, 2.0));
+        assert!((f32::from(panel_grip.center().x - panel_sash.center().x)).abs() < 0.5);
+        assert!((f32::from(panel_grip.center().y - panel_sash.center().y)).abs() < 0.5);
     }
 
     #[test]
