@@ -30,8 +30,29 @@ fn is_bash_login_args(args: &[String]) -> bool {
         && (filtered[0].eq_ignore_ascii_case("--login") || filtered[0].eq_ignore_ascii_case("-l"))
 }
 
-/// Injects Code-OSS shell integration for Git Bash (`bash.exe`) when enabled and args are supported.
-/// Source: Code-OSS `src/vs/platform/terminal/node/terminalEnvironment.ts:57-142,335-368`.
+/// Code-OSS `terminalEnvironment.ts:338,341,343-360`.
+fn is_pwsh_implied_arg(arg: &str) -> bool {
+    arg.eq_ignore_ascii_case("-nol") || arg.eq_ignore_ascii_case("-nologo")
+}
+
+fn is_pwsh_login_arg(arg: &str) -> bool {
+    arg.eq_ignore_ascii_case("-login") || arg.eq_ignore_ascii_case("-l")
+}
+
+fn are_pwsh_implied_args(args: &[String]) -> bool {
+    args.is_empty() || (args.len() == 1 && is_pwsh_implied_arg(&args[0]))
+}
+
+fn are_pwsh_login_args(args: &[String]) -> bool {
+    (args.len() == 1 && is_pwsh_login_arg(&args[0]))
+        || (args.len() == 2
+            && ((is_pwsh_login_arg(&args[0]) && is_pwsh_implied_arg(&args[1]))
+                || (is_pwsh_implied_arg(&args[0]) && is_pwsh_login_arg(&args[1]))))
+}
+
+/// Injects Code-OSS shell integration for Git Bash (`bash.exe`) and PowerShell
+/// (`pwsh.exe` / `powershell.exe`) when enabled and args are supported.
+/// Source: Code-OSS `src/vs/platform/terminal/node/terminalEnvironment.ts:57-142,329-368`.
 pub fn inject_shell_integration(
     profile: &Profile,
     scripts_dir: &Path,
@@ -45,6 +66,34 @@ pub fn inject_shell_integration(
         .file_name()?
         .to_string_lossy()
         .to_ascii_lowercase();
+
+    if exe == "pwsh.exe" || exe == "powershell.exe" {
+        let login = if are_pwsh_implied_args(&profile.args) {
+            false
+        } else if are_pwsh_login_args(&profile.args) {
+            true
+        } else {
+            return None;
+        };
+
+        let nonce = generate_nonce();
+        let script_root = scripts_dir.to_string_lossy().replace('/', "\\");
+        let cmd = format!("try {{ . \"{script_root}\\shellIntegration.ps1\" }} catch {{}}");
+
+        let mut injected = profile.clone();
+        // Code-OSS `terminalEnvironment.ts:329-330`.
+        injected.args = if login {
+            vec!["-l".to_string(), "-noexit".to_string(), "-command".to_string(), cmd]
+        } else {
+            vec!["-noexit".to_string(), "-command".to_string(), cmd]
+        };
+        injected.env.push(("VSCODE_INJECTION".to_string(), Some("1".to_string())));
+        injected.env.push(("VSCODE_NONCE".to_string(), Some(nonce.clone())));
+        injected.env.push(("VSCODE_STABLE".to_string(), Some("1".to_string())));
+        injected.env.push(("VSCODE_A11Y_MODE".to_string(), Some("0".to_string())));
+        return Some(InjectionResult { profile: injected, nonce });
+    }
+
     if exe != "bash.exe" {
         return None;
     }
@@ -329,16 +378,41 @@ mod tests {
     }
 
     #[test]
-    fn injection_skipped_for_cmd_pwsh_custom_args_or_disabled() {
+    fn injection_pwsh_and_windows_powershell() {
+        let scripts = Path::new(r"C:\app\resources\terminal");
+        let pwsh = make_profile("PowerShell", r"C:\Program Files\PowerShell\7\pwsh.exe", &[]);
+        let res = inject_shell_integration(&pwsh, scripts, true).expect("should inject pwsh");
+        assert_eq!(res.profile.args.len(), 3);
+        assert_eq!(res.profile.args[0], "-noexit");
+        assert_eq!(res.profile.args[1], "-command");
+        assert!(res.profile.args[2].contains(r"C:\app\resources\terminal\shellIntegration.ps1"));
+        assert_eq!(env_get(&res.profile, "VSCODE_INJECTION"), Some("1"));
+        assert_eq!(env_get(&res.profile, "VSCODE_STABLE"), Some("1"));
+        assert_eq!(env_get(&res.profile, "VSCODE_A11Y_MODE"), Some("0"));
+        assert_eq!(env_get(&res.profile, "VSCODE_NONCE"), Some(res.nonce.as_str()));
+
+        let win_ps = make_profile(
+            "Windows PowerShell",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            &["-NoLogo"],
+        );
+        let res2 = inject_shell_integration(&win_ps, scripts, true).expect("should inject -NoLogo powershell");
+        assert_eq!(res2.profile.args[0], "-noexit");
+
+        let login_pwsh = make_profile("PowerShell", r"C:\pwsh\pwsh.exe", &["-l", "-nol"]);
+        let res3 = inject_shell_integration(&login_pwsh, scripts, true).expect("should inject login pwsh");
+        assert_eq!(res3.profile.args[0], "-l");
+        assert_eq!(res3.profile.args[1], "-noexit");
+
+        let custom_pwsh = make_profile("PowerShell", r"C:\pwsh\pwsh.exe", &["-File", "a.ps1"]);
+        assert!(inject_shell_integration(&custom_pwsh, scripts, true).is_none());
+    }
+
+    #[test]
+    fn injection_skipped_for_cmd_custom_args_or_disabled() {
         let scripts = Path::new(r"C:\app\resources\terminal");
         let cmd = make_profile("Command Prompt", r"C:\Windows\System32\cmd.exe", &[]);
         assert!(inject_shell_integration(&cmd, scripts, true).is_none());
-
-        let pwsh = make_profile("PowerShell", r"C:\Program Files\PowerShell\7\pwsh.exe", &[]);
-        assert!(inject_shell_integration(&pwsh, scripts, true).is_none());
-
-        let win_ps = make_profile("Windows PowerShell", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", &[]);
-        assert!(inject_shell_integration(&win_ps, scripts, true).is_none());
 
         let custom_bash = make_profile("Git Bash", r"C:\Git\bin\bash.exe", &["-c", "echo hi"]);
         assert!(inject_shell_integration(&custom_bash, scripts, true).is_none());

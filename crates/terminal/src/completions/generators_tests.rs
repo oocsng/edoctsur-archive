@@ -490,6 +490,7 @@ fn generator_cache_avoids_reexecution_within_ttl() {
         ..GeneratorSpec::default()
     };
     let ctx = GeneratorContext {
+        existing_suggestions: Vec::new(),
         cwd: dir.path(),
         path_env: Some(&path_str),
         tokens: vec!["countcmd".to_string(), "".to_string()],

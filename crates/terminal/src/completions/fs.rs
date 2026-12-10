@@ -109,14 +109,22 @@ fn is_git_bash_absolute(word: &str) -> bool {
 }
 
 /// Matches `addPathRelativePrefix` in `terminalCompletionService.ts:669-677`.
-fn add_path_relative_prefix(text: &str, has_dot_prefix: bool) -> String {
+fn add_path_relative_prefix(text: &str, sep: char, has_dot_prefix: bool) -> String {
     if !has_dot_prefix {
-        if text.starts_with('/') {
+        if text.starts_with(sep) {
             return format!(".{text}");
         }
-        return format!("./{text}");
+        return format!(".{sep}{text}");
     }
     text.to_string()
+}
+
+fn is_windows_absolute(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
 }
 
 /// Matches `getFriendlyPath` for Git Bash (`sep = '\\'`) in `terminalCompletionService.ts:655-663`.
@@ -135,6 +143,25 @@ pub fn resolve_resources(
     replacement_start: usize,
     replacement_len: usize,
 ) -> Vec<Completion> {
+    resolve_resources_for_shell(
+        opts,
+        super::shell_globals::SuggestShell::GitBash,
+        last_word_raw,
+        replacement_start,
+        replacement_len,
+    )
+}
+
+/// Resolves filesystem completions using shell-appropriate path separators and escaping.
+/// Matches `TerminalCompletionService.resolveResources` in
+/// `src/vs/workbench/contrib/terminalContrib/suggest/browser/terminalCompletionService.ts:250-708`.
+pub fn resolve_resources_for_shell(
+    opts: ResourceOptions<'_>,
+    shell: super::shell_globals::SuggestShell,
+    last_word_raw: &str,
+    replacement_start: usize,
+    replacement_len: usize,
+) -> Vec<Completion> {
     // Files requested implies folders requested (`terminalCompletionService.ts:261`).
     let show_directories = opts.show_directories || opts.show_files;
     let show_files = opts.show_files;
@@ -142,23 +169,41 @@ pub fn resolve_resources(
         return Vec::new();
     }
 
+    let use_windows_paths = shell.is_powershell();
+    let sep = if use_windows_paths { '\\' } else { '/' };
+
     let (last_word, env_prefix_chars) = strip_env_var_prefix(last_word_raw);
     let repl_start = replacement_start + env_prefix_chars;
     let repl_len = replacement_len.saturating_sub(env_prefix_chars);
 
-    let last_slash = last_word.rfind('/');
-    let last_word_folder = match last_slash {
-        Some(idx) => &last_word[..=idx],
-        None => "",
+    let last_slash = if use_windows_paths {
+        last_word.rfind(['\\', '/'])
+    } else {
+        last_word.rfind('/')
+    };
+    let last_word_folder: String = match last_slash {
+        Some(idx) => {
+            let slice = &last_word[..=idx];
+            if use_windows_paths {
+                slice.replace('/', "\\")
+            } else {
+                slice.to_string()
+            }
+        }
+        None => String::new(),
     };
     let has_dot_prefix = last_word_folder.starts_with("./")
         || last_word_folder.starts_with("../")
+        || last_word_folder.starts_with(".\\")
+        || last_word_folder.starts_with("..\\")
         || last_word_folder == "."
         || last_word_folder == "..";
 
     let path_type = if last_word.starts_with('~') && last_word_folder.starts_with('~') {
         PathType::Tilde
-    } else if is_git_bash_absolute(last_word) {
+    } else if (use_windows_paths && is_windows_absolute(last_word))
+        || (!use_windows_paths && is_git_bash_absolute(last_word))
+    {
         PathType::Absolute
     } else {
         PathType::Relative
@@ -168,17 +213,21 @@ pub fn resolve_resources(
     let target_dir: Option<PathBuf> = match path_type {
         PathType::Relative => opts.cwd.map(|cwd| {
             let unescaped = last_word_folder.replace("\\ ", " ");
-            if unescaped.is_empty() || unescaped == "./" {
+            if unescaped.is_empty() || unescaped == "./" || unescaped == ".\\" {
                 cwd.to_path_buf()
             } else {
-                cwd.join(unescaped.trim_start_matches("./"))
+                let rel = unescaped
+                    .strip_prefix("./")
+                    .or_else(|| unescaped.strip_prefix(".\\"))
+                    .unwrap_or(&unescaped);
+                cwd.join(rel)
             }
         }),
         PathType::Tilde => opts.home.map(|home| {
             let rest = last_word_folder
                 .strip_prefix('~')
                 .unwrap_or("")
-                .trim_start_matches('/')
+                .trim_start_matches(['/', '\\'])
                 .replace("\\ ", " ");
             if rest.is_empty() {
                 home.to_path_buf()
@@ -188,7 +237,7 @@ pub fn resolve_resources(
         }),
         PathType::Absolute => {
             let unescaped = last_word_folder.replace("\\ ", " ");
-            if unescaped.starts_with('/') {
+            if !use_windows_paths && unescaped.starts_with('/') {
                 Some(PathBuf::from(git_bash_to_windows_path(
                     &unescaped,
                     system_drive.as_deref(),
@@ -208,16 +257,16 @@ pub fn resolve_resources(
 
     let mut completions = Vec::new();
 
-    // 1. Current directory entry (`.` / `./src/` / `~/` / `/c/.../`)
+    // 1. Current directory entry (`.` / `./src/` / `.\src\` / `~/` / `/c/.../`)
     // Matches `terminalCompletionService.ts:444-470`.
     if show_directories {
         let label = match path_type {
-            PathType::Tilde | PathType::Absolute => last_word_folder.to_string(),
+            PathType::Tilde | PathType::Absolute => last_word_folder.clone(),
             PathType::Relative => {
                 if last_word_folder.is_empty() {
                     ".".to_string()
                 } else {
-                    add_path_relative_prefix(last_word_folder, has_dot_prefix)
+                    add_path_relative_prefix(&last_word_folder, sep, has_dot_prefix)
                 }
             }
         };
@@ -270,18 +319,21 @@ pub fn resolve_resources(
             };
 
             let name = entry.file_name().to_string_lossy().into_owned();
-            let mut label = last_word_folder.to_string();
-            if !label.is_empty() && !label.ends_with('/') {
-                label.push('/');
+            let mut label = last_word_folder.clone();
+            if !label.is_empty() && !label.ends_with(sep) {
+                label.push(sep);
             }
             label.push_str(&name);
             if path_type == PathType::Relative {
-                label = add_path_relative_prefix(&label, has_dot_prefix);
+                label = add_path_relative_prefix(&label, sep, has_dot_prefix);
             }
-            if is_dir && !label.ends_with('/') {
-                label.push('/');
+            if is_dir && !label.ends_with(sep) {
+                label.push(sep);
             }
-            label = escape_bash_label(&label);
+            // Code-OSS `terminalCompletionService.ts:683-689`: do not bash-escape PowerShell labels.
+            if !use_windows_paths {
+                label = escape_bash_label(&label);
+            }
 
             let detail = if is_symlink {
                 match fs::canonicalize(&child_path) {
@@ -313,12 +365,13 @@ pub fn resolve_resources(
         && opts.is_cd_command
         && let Some(cdpath) = opts.cdpath
     {
-        for raw_entry in cdpath.split(':') {
+        let cdpath_sep = if use_windows_paths { ';' } else { ':' };
+        for raw_entry in cdpath.split(cdpath_sep) {
             let trimmed = raw_entry.trim();
             if trimmed.is_empty() {
                 continue;
             }
-            let dir_path = if trimmed.starts_with('/') {
+            let dir_path = if !use_windows_paths && trimmed.starts_with('/') {
                 PathBuf::from(git_bash_to_windows_path(trimmed, system_drive.as_deref()))
             } else if let Some(cwd) = opts.cwd {
                 cwd.join(trimmed)
@@ -335,11 +388,17 @@ pub fn resolve_resources(
                 if !child_path.is_dir() {
                     continue;
                 }
-                let mut label = windows_to_git_bash_path(&strip_verbatim_prefix(&child_path));
-                if !label.ends_with('/') {
-                    label.push('/');
+                let mut label = if use_windows_paths {
+                    friendly_path(&child_path, true)
+                } else {
+                    windows_to_git_bash_path(&strip_verbatim_prefix(&child_path))
+                };
+                if !label.ends_with(sep) {
+                    label.push(sep);
                 }
-                label = escape_bash_label(&label);
+                if !use_windows_paths {
+                    label = escape_bash_label(&label);
+                }
                 completions.push(Completion {
                     label,
                     detail: Some("CDPATH".to_string()),
@@ -352,12 +411,12 @@ pub fn resolve_resources(
         }
     }
 
-    // 4. Parent directory `../` at bottom (`terminalCompletionService.ts:598-611`).
+    // 4. Parent directory `../` or `..\` at bottom (`terminalCompletionService.ts:598-611`).
     if path_type == PathType::Relative && show_directories {
         let label = if last_word_folder.is_empty() {
-            "../".to_string()
+            format!("..{sep}")
         } else {
-            add_path_relative_prefix(&format!("{last_word_folder}../"), has_dot_prefix)
+            add_path_relative_prefix(&format!("{last_word_folder}..{sep}"), sep, has_dot_prefix)
         };
         let parent_dir = target_dir
             .parent()
@@ -381,7 +440,13 @@ pub fn resolve_resources(
         let detail = opts
             .home
             .map(|h| friendly_path(h, true))
-            .unwrap_or_else(|| "$HOME".to_string());
+            .unwrap_or_else(|| {
+                if use_windows_paths {
+                    "Home directory".to_string()
+                } else {
+                    "$HOME".to_string()
+                }
+            });
         completions.push(Completion {
             label: "~".to_string(),
             detail: Some(detail),

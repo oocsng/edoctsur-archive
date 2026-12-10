@@ -58,6 +58,7 @@ pub struct Workbench {
     pub open_menu: Option<usize>,
     pub panel_tab: usize,
     pub hover_panel_tab: Option<usize>,
+    pub(crate) hover_terminal_tab: Option<usize>,
     pub hover_activity: Option<usize>,
     pub explorer: Option<ExplorerState>,
     pub area: EditorArea,
@@ -175,6 +176,7 @@ impl Workbench {
             open_menu: None,
             panel_tab: 0,
             hover_panel_tab: None,
+            hover_terminal_tab: None,
             hover_activity: None,
             status: None,
             output_scroll: UniformListScrollHandle::new(),
@@ -1007,18 +1009,33 @@ impl Workbench {
 
         ctx.set_bool("editorTextFocus", editor_text_focus);
         ctx.set_bool("editorFocus", editor_focus);
-        let any_input = editor_text_focus || find_input_focus || quick_input_focus || search_focus || rename_input_visible;
-        ctx.set_bool("textInputFocus", any_input);
-        ctx.set_bool("inputFocus", any_input);
 
         ctx.set_bool("terminalProcessSupported", cfg!(windows));
         ctx.set_bool("terminalHasBeenCreated", self.terminals.created);
         let active_terminal = self.terminals.active_view();
         let terminal_focus = self.focused_terminal(window, cx).is_some();
+        let terminal_find_visible = active_terminal.is_some_and(|v| v.read(cx).find_is_visible());
+        let terminal_find_input_focused = self.terminal_shown()
+            && active_terminal.is_some_and(|v| v.read(cx).find_input_focused(window, cx));
+        let terminal_find_focused = self.terminal_shown()
+            && active_terminal.is_some_and(|v| v.read(cx).find_widget_focused(window, cx));
+        let terminal_focus_in_any = terminal_focus || terminal_find_focused;
+        let any_input = editor_text_focus
+            || find_input_focus
+            || quick_input_focus
+            || search_focus
+            || rename_input_visible
+            || terminal_find_input_focused;
+        ctx.set_bool("textInputFocus", any_input);
+        ctx.set_bool("inputFocus", any_input);
         let terminal_text_selected = active_terminal.is_some_and(|v| v.read(cx).has_selection());
         let terminal_alt_buffer = active_terminal.is_some_and(|v| v.read(cx).instance.screen.modes().alt_screen);
         ctx.set_bool("terminalIsOpen", !self.terminals.is_empty());
         ctx.set_bool("terminalFocus", terminal_focus);
+        ctx.set_bool("terminalFocusInAny", terminal_focus_in_any);
+        ctx.set_bool("terminalFindVisible", terminal_find_visible);
+        ctx.set_bool("terminalFindFocused", terminal_find_focused);
+        ctx.set_bool("terminalFindInputFocused", terminal_find_input_focused);
         ctx.set_bool("terminalSplitPaneActive", self.terminals.is_split());
         ctx.set_bool("terminalTextSelected", terminal_text_selected);
         ctx.set_bool("terminalAltBufferActive", terminal_alt_buffer);
@@ -1213,8 +1230,13 @@ impl Workbench {
         let parts = compute(w, h, &self.layout, s);
         match sash {
             Sash::Side => {
-                if let Some(r) = parts.side_bar {
-                    resize_sidebar(w, &mut self.layout, f32::from(ev.position.x) - r.x, s);
+                let left = parts.side_bar.map_or(parts.activity_bar.x + parts.activity_bar.w, |r| r.x);
+                let dragged_w = f32::from(ev.position.x) - left;
+                if parts.side_bar.is_some() {
+                    resize_sidebar(w, &mut self.layout, dragged_w, s);
+                } else if dragged_w >= crate::layout::SIDEBAR_MIN * s * 0.5 {
+                    self.layout.sidebar_visible = true;
+                    resize_sidebar(w, &mut self.layout, dragged_w, s);
                 }
             }
             Sash::Panel => {
@@ -1241,22 +1263,54 @@ impl Workbench {
         cx.notify();
     }
 
-    /// A 4 px hit area centred on a part border; it lights up with sash.hoverBorder.
-    fn sash(&self, id: &'static str, r: Rect, which: Sash, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A 4 px hit area centred on a part gap with a 3-dot grip (`sashHandles.css:30-66`)
+    /// that fades out on hover/drag in favour of `sash.hoverBorder`.
+    fn sash(
+        &self,
+        id: &'static str,
+        grip_id: &'static str,
+        r: Rect,
+        which: Sash,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let s = ui_scale(cx);
         let hover = color(cx, "sash.hoverBorder");
-        let base = at(r).id(id).hover(move |s| s.bg(hover)).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                // Code-OSS's Sash stops the pointer event, so the focused part keeps focus.
-                window.prevent_default();
-                this.sash = Some(which);
-                cx.notify();
-            }),
-        );
-        match which {
-            Sash::Side | Sash::TerminalPane { .. } | Sash::TerminalTabs { .. } => base.cursor_col_resize(),
-            Sash::Panel => base.cursor_row_resize(),
-        }
+        let grip_color = color(cx, "modernSash.gripForeground");
+        let active = self.sash == Some(which);
+        let vertical = matches!(which, Sash::Side | Sash::TerminalPane { .. } | Sash::TerminalTabs { .. });
+        let dot = || div().w(px(2.0 * s)).h(px(2.0 * s)).rounded_full().bg(grip_color);
+        // Code-OSS `src/vs/workbench/contrib/modernUI/browser/media/sashHandles.css:30-66`:
+        // three 2px dots at 5px centre spacing (3px gap), hidden on hover/active.
+        let grip = div()
+            .debug_selector(move || grip_id.into())
+            .flex()
+            .when(vertical, |d| d.flex_col())
+            .gap(px(3.0 * s))
+            .when(active, |d| d.opacity(0.0))
+            .group_hover(id, |d| d.opacity(0.0))
+            .child(dot())
+            .child(dot())
+            .child(dot());
+        let base = at(r)
+            .id(id)
+            .debug_selector(move || id.into())
+            .group(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(active, |d| d.bg(hover))
+            .hover(move |st| st.bg(hover))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    // Code-OSS's Sash stops the pointer event, so the focused part keeps focus.
+                    window.prevent_default();
+                    this.sash = Some(which);
+                    cx.notify();
+                }),
+            )
+            .child(grip);
+        if vertical { base.cursor_col_resize() } else { base.cursor_row_resize() }
     }
 }
 
@@ -1288,10 +1342,21 @@ impl Render for Workbench {
         let (w, h) = (f32::from(view.width), f32::from(view.height));
         self.layout.init_defaults(w, h, s);
         let parts = compute(w, h, &self.layout, s);
-        let half = 2.0 * s;
         let sash_w = 4.0 * s;
-        let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - half, y: r.y, w: sash_w, h: r.h }, Sash::Side, cx));
-        let panel_sash = parts.panel.map(|r| self.sash("panel-sash", Rect { x: r.x, y: r.y - CARD_GAP * s, w: r.w, h: sash_w }, Sash::Panel, cx));
+        // Code-OSS `sashHandles.css:81-86`: primary side bar reveal sash sits in the gap
+        // beside the activity bar even when the side bar is hidden.
+        let side_edge = parts.side_bar.unwrap_or(parts.activity_bar);
+        let side_sash = self.sash(
+            "side-sash",
+            "side-sash-grip",
+            Rect { x: side_edge.x + side_edge.w, y: side_edge.y, w: sash_w, h: side_edge.h },
+            Sash::Side,
+            cx,
+        );
+        // Code-OSS `sashHandles.css:84`: hide panel sash/grip when panel is collapsed (.nopanel).
+        let panel_sash = parts.panel.map(|r| {
+            self.sash("panel-sash", "panel-sash-grip", Rect { x: r.x, y: r.y - CARD_GAP * s, w: r.w, h: sash_w }, Sash::Panel, cx)
+        });
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -1317,7 +1382,7 @@ impl Render for Workbench {
             .child(self.render_editor_area(parts.editor, cx))
             .children(parts.panel.map(|r| self.render_panel(r, window, cx)))
             .child(self.render_status_bar(parts.status_bar, cx))
-            .children(side_sash)
+            .child(side_sash)
             .children(panel_sash)
             .child(self.render_title_bar(parts.title_bar, window, cx))
             .children(self.render_notifications(view, parts.status_bar.h, window, cx))

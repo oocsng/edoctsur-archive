@@ -358,27 +358,29 @@ fn cd_spec_suggests_folders_only() {
 
 #[test]
 fn git_subcommands_flags_and_branches_from_temp_repo() {
-    let (_bin, path_str) = fake_path_dir("git_bin", &["git.exe"]);
+    // Generators run `git` from the request's PATH, so it must be the real one.
+    let path_str = std::env::var("PATH").unwrap();
     let dir = TempDir::new("git_repo");
-    let git_dir = dir.path().join(".git");
-    fs::create_dir_all(git_dir.join("refs").join("heads").join("feat")).unwrap();
-    fs::write(
-        git_dir.join("refs").join("heads").join("main"),
-        "0123456789abcdef0123456789abcdef01234567\n",
-    )
-    .unwrap();
-    fs::write(
-        git_dir.join("refs").join("heads").join("feat").join("login"),
-        "0123456789abcdef0123456789abcdef01234567\n",
-    )
-    .unwrap();
-    fs::write(
-        git_dir.join("packed-refs"),
-        "# pack-refs with: peeled fully-peeled sorted\n\
-         aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa refs/heads/release/1.0\n\
-         bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb refs/tags/v1.0.0\n",
-    )
-    .unwrap();
+    let run = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+            .output()
+            .expect("git must be installed");
+        assert!(status.status.success(), "git {args:?} failed");
+    };
+    run(&["init", "-b", "main"]);
+    fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+    run(&["add", "README.md"]);
+    run(&["commit", "-m", "init"]);
+    run(&["branch", "feat/login"]);
+    run(&["branch", "release/1.0"]);
+    run(&["tag", "v1.0.0"]);
+
     let sub = dir.path().join("subdir");
     fs::create_dir_all(&sub).unwrap();
 
@@ -539,30 +541,38 @@ fn path_extension_overrides_and_directory_cache() {
 }
 
 #[test]
-fn git_worktree_file_resolves_branches_via_commondir() {
+fn git_worktree_resolves_branches() {
+    let path_str = std::env::var("PATH").unwrap();
     let root = TempDir::new("git_wt");
-    let main_git = root.path().join("main.git");
-    fs::create_dir_all(main_git.join("refs").join("heads")).unwrap();
-    fs::write(
-        main_git.join("refs").join("heads").join("develop"),
-        "0123456789abcdef0123456789abcdef01234567\n",
-    )
-    .unwrap();
-
-    let wt_git = main_git.join("worktrees").join("wt1");
-    fs::create_dir_all(&wt_git).unwrap();
-    fs::write(wt_git.join("commondir"), "../..\n").unwrap();
-
+    let main_repo = root.path().join("main");
+    fs::create_dir_all(&main_repo).unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+            .output()
+            .expect("git must be installed");
+        assert!(out.status.success(), "git {args:?} failed");
+    };
+    run(&main_repo, &["init", "-b", "main"]);
+    fs::write(main_repo.join("a.txt"), "a\n").unwrap();
+    run(&main_repo, &["add", "a.txt"]);
+    run(&main_repo, &["commit", "-m", "init"]);
     let wt_dir = root.path().join("wt1");
-    fs::create_dir_all(&wt_dir).unwrap();
-    fs::write(
-        wt_dir.join(".git"),
-        format!("gitdir: {}\n", wt_git.display()),
-    )
-    .unwrap();
+    run(&main_repo, &["worktree", "add", "-b", "develop", wt_dir.to_str().unwrap()]);
 
-    let branches = specs::read_local_git_branches(&wt_dir);
-    assert_eq!(branches, vec!["develop".to_string()]);
+    let items = complete(&req_with_path("git checkout ", Some(&wt_dir), &path_str));
+    let branches: Vec<&str> = items
+        .iter()
+        .filter(|c| c.kind == CompletionKind::Branch)
+        .map(|c| c.label.as_str())
+        .collect();
+    assert!(branches.contains(&"develop"), "missing develop in {branches:?}");
+    assert!(branches.contains(&"main"), "missing main in {branches:?}");
 }
 
 #[cfg(windows)]

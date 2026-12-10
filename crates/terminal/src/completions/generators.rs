@@ -26,6 +26,7 @@ use serde::Deserialize;
 
 use super::generators_cargo;
 use super::generators_docker;
+use super::git_generators;
 use super::tokens::ParsedLine;
 use super::{Completion, CompletionKind};
 
@@ -130,6 +131,8 @@ pub(super) struct GeneratorContext<'a> {
     /// Full token array starting with the command name, ending with the current token being typed
     /// (matching `tokenArray` in `state/generators.ts:31`).
     pub tokens: Vec<String>,
+    /// Names of the arg's static suggestions (`git config` keys de-duplicate against them).
+    pub existing_suggestions: Vec<String>,
 }
 
 impl<'a> GeneratorContext<'a> {
@@ -148,6 +151,7 @@ impl<'a> GeneratorContext<'a> {
             cwd,
             path_env,
             tokens,
+            existing_suggestions: Vec::new(),
         }
     }
 
@@ -539,6 +543,7 @@ pub(super) fn run_generate_spec(
 ) -> Vec<GeneratorSuggestion> {
     match spec_stem {
         "cargo" => generators_cargo::generate_spec(ctx),
+        "git" => git_generators::generate_spec(ctx),
         _ => Vec::new(),
     }
 }
@@ -579,8 +584,18 @@ fn resolve_dynamic_script_hook(id: &str, ctx: &GeneratorContext<'_>) -> Option<V
     None
 }
 
+/// Runs a `parserDirectives.alias` function hook.
+pub(super) fn run_alias_hook(id: &str, token: &str, ctx: &GeneratorContext<'_>) -> Option<String> {
+    match id {
+        "git:alias" => git_generators::resolve_alias(token, ctx),
+        _ => None,
+    }
+}
+
 fn has_post_process_hook(id: &str) -> bool {
-    generators_docker::has_post_process(id) || generators_cargo::has_post_process(id)
+    generators_docker::has_post_process(id)
+        || generators_cargo::has_post_process(id)
+        || git_generators::has_post_process(id)
 }
 
 fn run_post_process_hook(
@@ -594,16 +609,22 @@ fn run_post_process_hook(
     if id.starts_with("cargo:") {
         return generators_cargo::post_process(id, stdout, ctx);
     }
+    if id.starts_with("git:") {
+        return git_generators::post_process(id, stdout, ctx);
+    }
     None
 }
 
 fn has_custom_hook(id: &str) -> bool {
-    generators_cargo::has_custom(id)
+    generators_cargo::has_custom(id) || git_generators::has_custom(id)
 }
 
 fn run_custom_hook(id: &str, ctx: &GeneratorContext<'_>) -> Option<Vec<GeneratorSuggestion>> {
     if id.starts_with("cargo:") {
         return generators_cargo::custom(id, ctx);
+    }
+    if id.starts_with("git:") {
+        return git_generators::custom(id, ctx);
     }
     None
 }

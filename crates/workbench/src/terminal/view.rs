@@ -1,5 +1,6 @@
 //! Terminal view: PTY lifecycle, keyboard/IME input, mouse selection and scrollback.
 use super::element::{LEFT_PADDING, SCROLLBAR_WIDTH, resolve_color};
+use super::find::{FindHistory, TerminalFindWidget};
 use super::shell_ui::{
     DECORATION_DEFAULT_DIMENSION, compute_sticky_scroll, decoration_scale, decoration_style,
     decoration_tooltip, navigate_command_scroll_offset,
@@ -14,7 +15,9 @@ use crate::find_widget::{tooltip, tooltip_text};
 use crate::icons::icon;
 use crate::scale::ui_scale;
 use crate::settings::{RightClick, TerminalSettings};
-use edoctsur_terminal::completions::{Completion, CompletionRequest, complete};
+use edoctsur_terminal::completions::{
+    Completion, CompletionRequest, complete_for_shell, shell_globals::SuggestShell,
+};
 use edoctsur_terminal::{
     Color, KeyMods, MouseEncoding, MouseProtocol, MouseReport, MouseReportAction,
     MouseReportButton, Profile, PromptInputModel, PromptInputState, Pty, PtyEvent, Screen,
@@ -343,6 +346,8 @@ pub struct TerminalView {
     /// Per-(bg, fg, dim) contrast adjustment cache (xterm.js `TextureAtlas.ts:434-466`).
     pub(super) contrast_cache: HashMap<ContrastCacheKey, Option<edoctsur_theme::Rgba>>,
     title_tracker: ShellTitleTracker,
+    suggest_shell: Option<SuggestShell>,
+    shell_path: Option<PathBuf>,
     _title_check: Option<gpui::Task<()>>,
     _windows_recheck: Option<gpui::Task<()>>,
     /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
@@ -374,6 +379,9 @@ pub struct TerminalView {
     _paste_timer: Option<gpui::Task<()>>,
     last_prompt_input: PromptInputModel,
     pub(super) initial_hint_dismissed: bool,
+    pub(super) find: Option<TerminalFindWidget>,
+    pub(super) last_find_query: edoctsur_search::TextQuery,
+    pub(super) find_history: FindHistory,
     #[cfg(test)]
     pub(crate) test_writes: Option<Vec<Vec<u8>>>,
     #[cfg(test)]
@@ -414,6 +422,8 @@ impl TerminalView {
             last_cursor: cursor,
             contrast_cache: HashMap::new(),
             title_tracker: ShellTitleTracker::new(initial_exe),
+            suggest_shell: SuggestShell::from_executable(std::path::Path::new(initial_exe)),
+            shell_path: None,
             _title_check: None,
             _windows_recheck: None,
             selection: None,
@@ -438,6 +448,9 @@ impl TerminalView {
             _paste_timer: None,
             last_prompt_input: PromptInputModel::default(),
             initial_hint_dismissed: false,
+            find: None,
+            last_find_query: edoctsur_search::TextQuery::default(),
+            find_history: FindHistory::default(),
             #[cfg(test)]
             test_writes: None,
             #[cfg(test)]
@@ -489,6 +502,7 @@ impl TerminalView {
         };
 
         let title = profile.path.file_stem().map_or_else(|| profile.name.clone(), |s| s.to_string_lossy().into_owned());
+        let profile_path = profile.path.clone();
         let initial_exe = profile
             .path
             .file_name()
@@ -561,6 +575,7 @@ impl TerminalView {
                     Some(reader),
                     &initial_exe,
                 );
+                view.shell_path = Some(profile_path);
                 view.launching = true;
                 view._launch_timer = Some(launch_timer);
                 view.schedule_title_check(cx);
@@ -699,6 +714,7 @@ impl TerminalView {
             self.schedule_title_check(cx);
         }
         if changed {
+            self.find_refresh_for_buffer_change(cx);
             cx.notify();
         }
     }
@@ -864,6 +880,8 @@ impl TerminalView {
             return;
         }
 
+        let suggest_shell = self.suggest_shell;
+        let shell_path = self.shell_path.clone();
         self.suggest_request = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
             let items = cx
                 .background_spawn(async move {
@@ -875,7 +893,7 @@ impl TerminalView {
                         home: home.as_deref(),
                         explicit,
                     };
-                    complete(&req)
+                    complete_for_shell(&req, suggest_shell, shell_path.as_deref())
                 })
                 .await;
             let _ = this.update(cx, |v, cx| v.finish_completions(seq, items, explicit, &prefix, cx));
@@ -1121,6 +1139,7 @@ impl TerminalView {
                 self.drag = None;
                 self.scroll_offset = 0;
                 self.hide_suggest_widget(cx);
+                self.find_refresh_for_buffer_change(cx);
                 cx.notify();
             }
             "triggerSuggest" => {
@@ -1285,7 +1304,10 @@ impl TerminalView {
 
     /// Keys the workbench did not take (see `Workbench::on_key_capture`). Plain text is left to
     /// propagate so it arrives through the input handler.
-    fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find_input_focused(window, cx) {
+            return;
+        }
         if !self.initial_hint_dismissed {
             self.initial_hint_dismissed = true;
             cx.notify();
@@ -1447,6 +1469,7 @@ impl TerminalView {
         cx.emit(TerminalEvent::Focused(self.instance.id));
         self.blink.restart(Instant::now());
         self.hide_suggest_widget(cx);
+        self.clear_active_find_decoration();
         // xterm.js SelectionService.ts:437-447: Shift forces local selection while tracking.
         let tracking = self.instance.screen.modes().mouse_protocol != MouseProtocol::None;
         if tracking && !ev.modifiers.shift {
@@ -1932,6 +1955,7 @@ impl Render for TerminalView {
 
         let initial_hint = self.render_initial_hint(window, cx);
         let suggest_widget = self.render_suggest_widget(f32::from(window.viewport_size().height), cx);
+        let find_widget = self.render_find_widget(cx);
 
         div()
             .id(("terminal-view", self.instance.id))
@@ -1968,6 +1992,7 @@ impl Render for TerminalView {
             .children(gutter_overlays)
             .children(sticky_overlay)
             .children(initial_hint)
+            .children(find_widget)
             // Deferred so a widget flipped above a short panel paints over the editor instead of being clipped.
             .children(suggest_widget.map(|w| deferred(w).with_priority(1)))
     }

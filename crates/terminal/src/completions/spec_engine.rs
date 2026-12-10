@@ -20,7 +20,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::Deserialize;
 
 use super::generators::{
-    GeneratorContext, GeneratorSpec, push_generator_suggestions, run_generate_spec, run_generator,
+    GeneratorContext, GeneratorSpec, push_generator_suggestions, run_alias_hook,
+    run_generate_spec, run_generator,
 };
 use super::specs::{SpecResult, strip_exe_ext};
 use super::tokens::ParsedLine;
@@ -88,6 +89,18 @@ pub(super) struct ArgSpec {
     pub is_command: bool,
     #[serde(default)]
     pub load_spec: Option<String>,
+    #[serde(default)]
+    pub parser_directives: Option<ParserDirectives>,
+}
+
+/// `Fig.Arg.parserDirectives`: a literal alias value, or the id of a Rust alias hook.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ParserDirectives {
+    #[serde(default)]
+    pub alias: Option<String>,
+    #[serde(default)]
+    pub alias_fn: Option<String>,
 }
 
 /// A static suggestion entry from a Fig spec.
@@ -98,6 +111,8 @@ pub(super) struct SuggestionItem {
     pub name: Vec<String>,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub kind: Option<String>,
     #[serde(default)]
     pub hidden: bool,
 }
@@ -263,6 +278,36 @@ fn eval_node(
             continue;
         }
 
+        // Alias expansion (`parseArguments.ts:967-995`): replace the token with the alias
+        // value and re-parse from the same state. `depth` bounds alias cycles.
+        if depth < MAX_SPEC_DEPTH
+            && let Some(dir) = cwd
+            && let Some(directives) = active_positional_arg(&node.args, positional_idx)
+                .and_then(|a| a.parser_directives.as_ref())
+            && let Some(value) = directives.alias.clone().or_else(|| {
+                let ctx = GeneratorContext::from_parsed(parsed, dir, path_env);
+                run_alias_hook(directives.alias_fn.as_deref()?, arg, &ctx)
+            })
+        {
+            let words = split_alias(&value);
+            // `args` is always a suffix of `parsed.args`; generators must see the expanded line.
+            let at = parsed.args.len() - args.len() + i;
+            let mut expanded = parsed.clone();
+            let mut full: Vec<&str> = parsed.args.clone();
+            full.splice(at..=at, words.iter().map(String::as_str));
+            expanded.args = full;
+            return eval_node(
+                node,
+                spec_stem,
+                &expanded.args[at..],
+                persistent_opts,
+                &expanded,
+                cwd,
+                path_env,
+                depth + 1,
+            );
+        }
+
         // Handle `isCommand: true` wrapper args (e.g. `sudo <cmd> ...`) or arg-level `loadSpec`.
         if depth < MAX_SPEC_DEPTH
             && let Some(active_arg) = active_positional_arg(&node.args, positional_idx)
@@ -313,6 +358,7 @@ fn eval_node(
             );
             run_arg_generators(
                 &arg_spec.generators,
+                &arg_spec.suggestions,
                 CompletionKind::OptionValue,
                 parsed,
                 cwd,
@@ -360,6 +406,7 @@ fn eval_node(
         );
         run_arg_generators(
             &arg_spec.generators,
+            &arg_spec.suggestions,
             CompletionKind::Argument,
             parsed,
             cwd,
@@ -391,6 +438,31 @@ fn eval_node(
         show_directories,
         is_cd_command: false,
     }
+}
+
+/// Splits an alias value into words, keeping quoted spaces together.
+fn split_alias(value: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote = None;
+    for c in value.chars() {
+        match quote {
+            None if c.is_whitespace() => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                continue;
+            }
+            None if c == '"' || c == '\'' => quote = Some(c),
+            Some(q) if c == q => quote = None,
+            _ => {}
+        }
+        word.push(c);
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 fn collect_persistent(options: &[OptionSpec], out: &mut Vec<OptionSpec>) {
@@ -466,6 +538,19 @@ fn push_subcommands(
     }
 }
 
+fn parse_suggestion_kind(raw: Option<&str>) -> Option<CompletionKind> {
+    match raw? {
+        "commit" => Some(CompletionKind::Commit),
+        "branch" => Some(CompletionKind::Branch),
+        "tag" => Some(CompletionKind::Tag),
+        "stash" => Some(CompletionKind::Stash),
+        "remote" => Some(CompletionKind::Remote),
+        "pullRequest" => Some(CompletionKind::PullRequest),
+        "pullRequestDone" => Some(CompletionKind::PullRequestDone),
+        _ => None,
+    }
+}
+
 fn push_suggestions(
     suggestions: &[SuggestionItem],
     kind: CompletionKind,
@@ -477,12 +562,13 @@ fn push_suggestions(
             continue;
         }
         let doc = (!item.description.is_empty()).then(|| item.description.clone());
+        let item_kind = parse_suggestion_kind(item.kind.as_deref()).unwrap_or(kind);
         for name in &item.name {
             out.push(Completion {
                 label: name.clone(),
                 detail: doc.clone(),
                 documentation: doc.clone(),
-                kind,
+                kind: item_kind,
                 replacement_start: parsed.replacement_start,
                 replacement_len: parsed.replacement_len,
             });
@@ -552,6 +638,7 @@ fn format_option_args(args: &[ArgSpec]) -> Option<String> {
 
 fn run_arg_generators(
     generators: &[GeneratorSpec],
+    existing_suggestions: &[SuggestionItem],
     kind: CompletionKind,
     parsed: &ParsedLine<'_>,
     cwd: Option<&Path>,
@@ -561,7 +648,11 @@ fn run_arg_generators(
     let Some(cwd) = cwd else {
         return;
     };
-    let ctx = GeneratorContext::from_parsed(parsed, cwd, path_env);
+    let mut ctx = GeneratorContext::from_parsed(parsed, cwd, path_env);
+    ctx.existing_suggestions = existing_suggestions
+        .iter()
+        .flat_map(|s| s.name.iter().cloned())
+        .collect();
     for spec in generators {
         if let Some(suggestions) = run_generator(spec, &ctx) {
             push_generator_suggestions(suggestions, kind, parsed, out);

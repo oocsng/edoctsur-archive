@@ -14,6 +14,44 @@ pub const BASH_RESET_OPERATORS: &[&str] = &[
     ">>", "2>>", "&>>", "2>", "&>", "|&", "&&", "||", "<<", ">", "<", "|", "&", ";", "(", "{",
 ];
 
+/// Zsh command-reset operators from `extensions/terminal-suggest/src/tokens.ts:16`.
+pub const ZSH_RESET_OPERATORS: &[&str] = &[
+    ">>", "2>>", "&>>", "<<<", "2>", "&>", "<>", "|&", "&&", "||", "<<", "<(", ">", "<", "|", "&",
+    ";", "(", "{",
+];
+
+/// PowerShell command-reset operators from `extensions/terminal-suggest/src/tokens.ts:17`.
+pub const PWSH_RESET_OPERATORS: &[&str] = &[
+    " -notcontains ",
+    " -contains ",
+    " -notlike ",
+    " -notmatch ",
+    " -notin ",
+    " -like ",
+    " -match ",
+    " -and ",
+    " -not ",
+    " -or ",
+    " -eq ",
+    " -ne ",
+    " -gt ",
+    " -lt ",
+    " -ge ",
+    " -le ",
+    " -in ",
+    "2>>",
+    "*>>",
+    ">>",
+    "2>",
+    "*>",
+    ">",
+    "<",
+    "|",
+    ";",
+    "!",
+    "&",
+];
+
 /// Parsed command-line context at the cursor position.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedLine<'a> {
@@ -56,10 +94,10 @@ pub fn split_unescaped_spaces(s: &str) -> Vec<(usize, &str)> {
     parts
 }
 
-/// Finds the byte offset immediately after the last Bash reset operator in `before_cursor`.
-fn after_last_reset_operator(before_cursor: &str) -> usize {
+/// Finds the byte offset immediately after the last reset operator in `before_cursor`.
+fn after_last_reset_operator(before_cursor: &str, ops: &[&str]) -> usize {
     let mut best_end = 0usize;
-    for op in BASH_RESET_OPERATORS {
+    for op in ops {
         if let Some(idx) = before_cursor.rfind(op) {
             let end = idx + op.len();
             if end > best_end {
@@ -71,12 +109,34 @@ fn after_last_reset_operator(before_cursor: &str) -> usize {
 }
 
 /// Parses `value` up to `cursor` (a char index) into the current command segment,
-/// token type, and replacement range.
+/// token type, and replacement range (using Bash reset operators).
 pub fn parse_line(value: &str, cursor: usize) -> ParsedLine<'_> {
+    parse_line_with_ops(value, cursor, BASH_RESET_OPERATORS)
+}
+
+/// Parses `value` up to `cursor` using shell-specific reset operators
+/// (`extensions/terminal-suggest/src/tokens.ts:14-20`).
+pub fn parse_line_for_shell(
+    value: &str,
+    cursor: usize,
+    shell: super::shell_globals::SuggestShell,
+) -> ParsedLine<'_> {
+    let ops = match shell {
+        super::shell_globals::SuggestShell::PowerShell
+        | super::shell_globals::SuggestShell::WindowsPowerShell => PWSH_RESET_OPERATORS,
+        super::shell_globals::SuggestShell::Zsh => ZSH_RESET_OPERATORS,
+        super::shell_globals::SuggestShell::Bash
+        | super::shell_globals::SuggestShell::GitBash
+        | super::shell_globals::SuggestShell::Fish => BASH_RESET_OPERATORS,
+    };
+    parse_line_with_ops(value, cursor, ops)
+}
+
+fn parse_line_with_ops<'a>(value: &'a str, cursor: usize, ops: &[&str]) -> ParsedLine<'a> {
     let cursor_byte = char_to_byte_idx(value, cursor);
     let before_cursor = &value[..cursor_byte];
 
-    let seg_start = after_last_reset_operator(before_cursor);
+    let seg_start = after_last_reset_operator(before_cursor, ops);
     let after_reset = &before_cursor[seg_start..];
     let trimmed_offset = after_reset.len() - after_reset.trim_start().len();
     let segment_byte_start = seg_start + trimmed_offset;

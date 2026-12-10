@@ -240,6 +240,19 @@ function toStringArray(v) {
     .filter((x) => typeof x === 'string' && x.length > 0);
 }
 
+function convertIconToKind(icon) {
+  switch (icon) {
+    case 'vscode://icon?type=10': return 'commit';
+    case 'vscode://icon?type=11': return 'branch';
+    case 'vscode://icon?type=12': return 'tag';
+    case 'vscode://icon?type=13': return 'stash';
+    case 'vscode://icon?type=14': return 'remote';
+    case 'vscode://icon?type=15': return 'pullRequest';
+    case 'vscode://icon?type=16': return 'pullRequestDone';
+    default: return null;
+  }
+}
+
 function convertSuggestion(s) {
   if (typeof s === 'string') {
     return { name: [s] };
@@ -250,6 +263,10 @@ function convertSuggestion(s) {
   const out = { name: names };
   if (typeof s.description === 'string' && s.description.length > 0) {
     out.description = s.description;
+  }
+  const kind = convertIconToKind(s.icon);
+  if (kind) {
+    out.kind = kind;
   }
   if (s.hidden === true) {
     out.hidden = true;
@@ -301,10 +318,22 @@ function convertCache(cache) {
 }
 
 function convertGenerator(gen, stem, pathParts, idx, total) {
-  const id =
-    typeof gen.__genName === 'string' && gen.__genName.length > 0
-      ? `${stem}:${gen.__genName}`
-      : `${stem}:${pathParts.join(':')}${total > 1 ? `#${idx}` : ''}`;
+  let id;
+  if (typeof gen.__genName === 'string' && gen.__genName.length > 0) {
+    id = `${stem}:${gen.__genName}`;
+  } else if (
+    stem === 'git' &&
+    Array.isArray(gen.script) &&
+    gen.script.length === 4 &&
+    gen.script[0] === 'git' &&
+    gen.script[1] === 'config' &&
+    gen.script[2] === '--get-regexp' &&
+    gen.script[3] === '.*'
+  ) {
+    id = 'git:gitGenerators.configKeys';
+  } else {
+    id = `${stem}:${pathParts.join(':')}${total > 1 ? `#${idx}` : ''}`;
+  }
 
   const out = { id };
 
@@ -433,6 +462,17 @@ function convertArg(a, skippedGenerators, stem, pathParts) {
   } else if (typeof a.loadSpec === 'function') {
     skippedGenerators.add('arg.loadSpec:fn');
   }
+  if (a.parserDirectives && typeof a.parserDirectives === 'object') {
+    const pd = {};
+    if (typeof a.parserDirectives.alias === 'string' && a.parserDirectives.alias.length > 0) {
+      pd.alias = a.parserDirectives.alias;
+    } else if (typeof a.parserDirectives.alias === 'function') {
+      pd.aliasFn = `${stem}:${pathParts.length > 0 ? pathParts.join(':') : 'alias'}`;
+    }
+    if (Object.keys(pd).length > 0) {
+      out.parserDirectives = pd;
+    }
+  }
   return out;
 }
 
@@ -518,6 +558,20 @@ let converted = 0;
 
 for (const { stem, file } of entries) {
   const mod = await import(pathToFileURL(file).href);
+  // Tag exported generator maps (e.g. `export const gitGenerators = { commits: ..., ... }`).
+  for (const [exportKey, exportVal] of Object.entries(mod)) {
+    if (exportKey === 'default' || !exportVal || typeof exportVal !== 'object') continue;
+    for (const [propKey, propVal] of Object.entries(exportVal)) {
+      if (
+        propVal &&
+        typeof propVal === 'object' &&
+        !propVal.__genName &&
+        (propVal.script || propVal.custom || propVal.postProcess)
+      ) {
+        propVal.__genName = `${exportKey}.${propKey}`;
+      }
+    }
+  }
   let spec = mod.default;
   if (typeof spec === 'function') {
     spec = spec();

@@ -945,6 +945,10 @@ fn tabs_list_shows_at_two(cx: &mut TestAppContext) {
     let previous = active(vcx).1;
 
     let ids = wb.read_with(vcx, |wb, cx| wb.terminals.all_views().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
+    if let Some(row1) = row1 {
+        vcx.simulate_mouse_move(row1.center(), None, Modifiers::none());
+        vcx.run_until_parked();
+    }
     if let Some(trash) = vcx.debug_bounds("terminal-tab-kill:1") {
         vcx.simulate_click(trash.center(), Modifiers::none());
         vcx.run_until_parked();
@@ -1596,11 +1600,18 @@ fn tabs_list_prefixes_and_width_thresholds(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
 
-    // 3 panes in 1 group -> tabs list shown, prefixes present, inline Split/Kill present at width 120 (> 105).
+    // 3 panes in 1 group -> tabs list shown, prefixes present, inline Split/Kill hidden until hovered.
     assert!(vcx.debug_bounds("terminal-tabs").is_some());
     assert!(vcx.debug_bounds("terminal-tab-prefix:0").is_some());
     assert!(vcx.debug_bounds("terminal-tab-prefix:1").is_some());
     assert!(vcx.debug_bounds("terminal-tab-prefix:2").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-kill:0").is_none());
+
+    // Hovering row 0 at width 120 (> 105) reveals Split/Kill.
+    let row0 = vcx.debug_bounds("terminal-tab:0").expect("row 0");
+    vcx.simulate_mouse_move(row0.center(), None, Modifiers::none());
+    vcx.run_until_parked();
     assert!(vcx.debug_bounds("terminal-tab-split:0").is_some());
     assert!(vcx.debug_bounds("terminal-tab-kill:0").is_some());
 
@@ -1622,6 +1633,45 @@ fn tabs_list_prefixes_and_width_thresholds(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("terminal-tab-prefix:0").is_none());
     assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[gpui::test]
+fn tabs_list_active_row_inset_and_actions_only_on_hover(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+        wb.run_command("workbench.action.terminal.new", window, cx);
+    });
+    vcx.run_until_parked();
+
+    let list = vcx.debug_bounds("terminal-tabs").expect("tabs list");
+    let row0 = vcx.debug_bounds("terminal-tab:0").expect("inactive row");
+    let row1 = vcx.debug_bounds("terminal-tab:1").expect("active row");
+
+    // Modern UI 4px horizontal inset (`padding.css:42-47`; 1px left border on `terminal-tabs`).
+    assert!((f32::from(row1.origin.x - list.origin.x) - 5.0).abs() < 0.5);
+    assert!((f32::from(list.right() - row1.right()) - 4.0).abs() < 0.5);
+
+    // Code-OSS `terminal.css:445-488`: no inline actions on active or inactive rows before hover.
+    assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-kill:0").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-split:1").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-kill:1").is_none());
+
+    // Hovering active row reveals inline actions only on that row.
+    vcx.simulate_mouse_move(row1.center(), None, Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-tab-split:1").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-kill:1").is_some());
+    assert!(vcx.debug_bounds("terminal-tab-split:0").is_none());
+
+    // Moving pointer away hides inline actions again.
+    vcx.simulate_mouse_move(point(list.origin.x - px(40.0), row0.center().y), None, Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-tab-split:1").is_none());
+    assert!(vcx.debug_bounds("terminal-tab-kill:1").is_none());
 
     cleanup_terminals(&wb, vcx);
 }

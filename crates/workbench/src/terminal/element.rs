@@ -1,5 +1,5 @@
 //! Terminal grid painting, colour resolution, selection highlight, cursor and IME preedit.
-use super::shell_ui::{decoration_style, ruler_marker_rect};
+use super::shell_ui::{decoration_style, ruler_lanes, ruler_marker_rect};
 use super::view::{ContrastCacheKey, TerminalView};
 use crate::colors::{ThemeGlobal, color, color_or, hsla, mix_srgb, rgba_or};
 use crate::editor_view::EditorFont;
@@ -162,11 +162,23 @@ pub(super) fn sticky_scroll_row_styles(
         .collect()
 }
 
+#[derive(Clone, Copy)]
+struct FindHighlightColors {
+    match_bg: Hsla,
+    match_bg_rgba: Rgba,
+    match_border: Option<Hsla>,
+    active_bg: Hsla,
+    active_bg_rgba: Rgba,
+    active_border: Option<Hsla>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_cell_row(
     line: &[Cell],
     palette: TerminalPalette,
     default_bg_rgba: Rgba,
+    find_spans: &[(usize, usize, bool)],
+    find_colors: Option<FindHighlightColors>,
     sel_cols: Option<(usize, usize)>,
     sel_bg: Hsla,
     sel_bg_rgba: Rgba,
@@ -212,6 +224,36 @@ fn paint_cell_row(
         window.paint_quad(fill(rect, hsla(col)));
     }
 
+    // Pass 1.4: paint terminal find match highlights (xtermTerminal.ts:670-692, terminalFind.css:16-21).
+    if let Some(fc) = find_colors {
+        for &(c0, c1, is_active) in find_spans {
+            if is_active {
+                continue;
+            }
+            let rect = Bounds::new(
+                point(x0 + px(c0 as f32 * cell_w), y),
+                size(px((c1 - c0) as f32 * cell_w), px(cell_h)),
+            );
+            window.paint_quad(fill(rect, fc.match_bg));
+            if let Some(border) = fc.match_border {
+                window.paint_quad(quad(rect, 0.0, gpui::transparent_black(), 1.0, border, gpui::BorderStyle::Solid));
+            }
+        }
+        for &(c0, c1, is_active) in find_spans {
+            if !is_active {
+                continue;
+            }
+            let rect = Bounds::new(
+                point(x0 + px(c0 as f32 * cell_w), y),
+                size(px((c1 - c0) as f32 * cell_w), px(cell_h)),
+            );
+            window.paint_quad(fill(rect, fc.active_bg));
+            if let Some(border) = fc.active_border {
+                window.paint_quad(quad(rect, 0.0, gpui::transparent_black(), 2.0, border, gpui::BorderStyle::Solid));
+            }
+        }
+    }
+
     // Pass 1.5: paint selection highlight on this line.
     if let Some((c0, c1)) = sel_cols {
         let rect = Bounds::new(
@@ -235,11 +277,24 @@ fn paint_cell_row(
             trimmed_end_col = col_idx + usize::from(cell.width);
         }
         let in_sel = sel_cols.is_some_and(|(c0, c1)| col_idx >= c0 && col_idx < c1);
+        let overlay_bg = if in_sel {
+            Some(sel_bg_rgba)
+        } else if let Some(fc) = find_colors {
+            if find_spans.iter().any(|&(c0, c1, active)| active && col_idx >= c0 && col_idx < c1) {
+                Some(fc.active_bg_rgba)
+            } else if find_spans.iter().any(|&(c0, c1, active)| !active && col_idx >= c0 && col_idx < c1) {
+                Some(fc.match_bg_rgba)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let style = resolve_cell_style(
             cell,
             palette,
             default_bg_rgba,
-            in_sel.then_some(sel_bg_rgba),
+            overlay_bg,
             contrast_cache,
         );
         let mut fg = hsla(style.fg);
@@ -570,6 +625,25 @@ impl TerminalView {
         .unwrap_or(Rgba { r: 38, g: 79, b: 120, a: 255 });
         let sel_bg = hsla(sel_bg_rgba);
 
+        // Code-OSS `xtermTerminal.ts:670-692`: terminal.findMatch* theme colours.
+        let find_colors = self.find.as_ref().filter(|w| !w.state.matches.is_empty()).map(|_| {
+            let active_bg_rgba = rgba_or(cx, &["terminal.findMatchBackground", "editor.findMatchBackground"])
+                .unwrap_or(Rgba { r: 81, g: 92, b: 106, a: 255 });
+            let match_raw = rgba_or(cx, &["terminal.findMatchHighlightBackground", "editor.findMatchHighlightBackground"])
+                .unwrap_or(Rgba { r: 234, g: 92, b: 0, a: 85 });
+            let match_bg_rgba = mix_srgb(match_raw, default_bg_rgba, 1.0);
+            let active_border = rgba_or(cx, &["terminal.findMatchBorder"]).filter(|c| c.a > 0).map(hsla);
+            let match_border = rgba_or(cx, &["terminal.findMatchHighlightBorder"]).filter(|c| c.a > 0).map(hsla);
+            FindHighlightColors {
+                match_bg: hsla(match_bg_rgba),
+                match_bg_rgba,
+                match_border,
+                active_bg: hsla(active_bg_rgba),
+                active_bg_rgba,
+                active_border,
+            }
+        });
+
         let scrollback_len = self.instance.screen.scrollback_len();
         if self.instance.screen.modes().alt_screen {
             self.scroll_offset = 0;
@@ -582,10 +656,22 @@ impl TerminalView {
         let visible_rows = screen.rows() as usize;
         let cols = screen.cols();
 
+        let mut row_find_spans: Vec<(usize, usize, bool)> = Vec::new();
         for row_idx in 0..visible_rows {
             let line_idx = top_line + row_idx;
             let line = screen.line(line_idx);
             let y = top + px(row_idx as f32 * cell_h);
+            row_find_spans.clear();
+            if let Some(w) = self.find.as_ref()
+                && !w.state.matches.is_empty()
+            {
+                let active_idx = w.state.active_visible.then_some(w.state.current).flatten();
+                for (i, m) in w.state.matches.iter().enumerate() {
+                    if let Some((c0, c1)) = m.cols_on_line(line_idx, cols) {
+                        row_find_spans.push((c0, c1, active_idx == Some(i)));
+                    }
+                }
+            }
             let sel_cols = self.selection.and_then(|(start, end)| {
                 if line_idx >= start.0 && line_idx <= end.0 {
                     let c0 = if line_idx == start.0 { start.1 } else { 0 };
@@ -599,6 +685,8 @@ impl TerminalView {
                 line,
                 palette,
                 default_bg_rgba,
+                &row_find_spans,
+                find_colors,
                 sel_cols,
                 sel_bg,
                 sel_bg_rgba,
@@ -699,12 +787,14 @@ impl TerminalView {
             }
         }
 
-        // Paint overview ruler in the 10px right scrollbar strip (`xtermTerminal.ts:59-63`, `OverviewRulerRenderer.ts`).
+        // Paint overview ruler in the 10px right scrollbar strip (`xtermTerminal.ts:59-63,679-690`, `OverviewRulerRenderer.ts`).
         let screen = &self.instance.screen;
-        if !screen.modes().alt_screen
+        let show_shell_ruler = !screen.modes().alt_screen
             && self.settings.shell_integration_decorations_enabled.show_overview_ruler()
-            && screen.command_detection().seen_shell_integration
-        {
+            && screen.command_detection().seen_shell_integration;
+        let show_find_ruler = !screen.modes().alt_screen
+            && self.find.as_ref().is_some_and(|w| !w.state.matches.is_empty());
+        if show_shell_ruler || show_find_ruler {
             let ruler_w = SCROLLBAR_WIDTH * scale;
             let ruler_h = f32::from(b.size.height);
             let ruler_x = b.origin.x + b.size.width - px(ruler_w);
@@ -714,10 +804,21 @@ impl TerminalView {
                 border_color,
             ));
             let total_lines = (screen.scrollback_len() + usize::from(screen.rows())).max(1);
-            let cd = screen.command_detection();
-            for cmd in &cd.commands {
-                if let Some(line) = cmd.command_start_marker.and_then(|m| screen.marker_line(m)) {
-                    let st = decoration_style(cmd.exit_code);
+            if show_shell_ruler {
+                let cd = screen.command_detection();
+                for cmd in &cd.commands {
+                    if let Some(line) = cmd.command_start_marker.and_then(|m| screen.marker_line(m)) {
+                        let st = decoration_style(cmd.exit_code);
+                        let (mx, my, mw, mh) = ruler_marker_rect(line, total_lines, ruler_h, ruler_w, st.is_error);
+                        let c = color(cx, st.color_key);
+                        window.paint_quad(fill(
+                            Bounds::new(point(ruler_x + px(mx), b.origin.y + px(my)), size(px(mw), px(mh))),
+                            c,
+                        ));
+                    }
+                }
+                if let Some(line) = cd.current.command_start_marker.and_then(|m| screen.marker_line(m)) {
+                    let st = decoration_style(None);
                     let (mx, my, mw, mh) = ruler_marker_rect(line, total_lines, ruler_h, ruler_w, st.is_error);
                     let c = color(cx, st.color_key);
                     window.paint_quad(fill(
@@ -726,14 +827,49 @@ impl TerminalView {
                     ));
                 }
             }
-            if let Some(line) = cd.current.command_start_marker.and_then(|m| screen.marker_line(m)) {
-                let st = decoration_style(None);
-                let (mx, my, mw, mh) = ruler_marker_rect(line, total_lines, ruler_h, ruler_w, st.is_error);
-                let c = color(cx, st.color_key);
-                window.paint_quad(fill(
-                    Bounds::new(point(ruler_x + px(mx), b.origin.y + px(my)), size(px(mw), px(mh))),
-                    c,
-                ));
+            if let Some(w) = self.find.as_ref().filter(|_| show_find_ruler) {
+                let lanes = ruler_lanes(ruler_w);
+                let total = total_lines as f32;
+                let marker_h = (ruler_h / total).clamp(3.0, 8.0);
+                let marker_w = lanes.center_w.max(2.0);
+                let match_col = color_or(
+                    cx,
+                    &[
+                        "terminalOverviewRuler.findMatchForeground",
+                        "editorOverviewRuler.findMatchForeground",
+                    ],
+                );
+                let mut prev_line: Option<usize> = None;
+                for m in &w.state.matches {
+                    let line = m.start.0;
+                    if prev_line == Some(line) {
+                        continue;
+                    }
+                    prev_line = Some(line);
+                    let my = ((ruler_h - 1.0) * (line as f32 / total))
+                        .round()
+                        .min((ruler_h - marker_h).max(0.0));
+                    window.paint_quad(fill(
+                        Bounds::new(point(ruler_x + px(lanes.center_x), b.origin.y + px(my)), size(px(marker_w), px(marker_h))),
+                        match_col,
+                    ));
+                }
+                if let Some(active) = w.state.active_match() {
+                    let active_col = color_or(
+                        cx,
+                        &[
+                            "terminalOverviewRuler.cursorForeground",
+                            "terminalOverviewRuler.findMatchForeground",
+                        ],
+                    );
+                    let my = ((ruler_h - 1.0) * (active.start.0 as f32 / total))
+                        .round()
+                        .min((ruler_h - marker_h).max(0.0));
+                    window.paint_quad(fill(
+                        Bounds::new(point(ruler_x + px(lanes.center_x), b.origin.y + px(my)), size(px(marker_w), px(marker_h))),
+                        active_col,
+                    ));
+                }
             }
         }
     }
@@ -772,6 +908,8 @@ impl TerminalView {
                 line,
                 palette,
                 sticky_bg_rgba,
+                &[],
+                None,
                 None,
                 gpui::transparent_black(),
                 sticky_bg_rgba,
