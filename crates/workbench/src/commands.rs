@@ -77,6 +77,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.action.terminal.scrollDownPage", title: "Scroll Down (Page)", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.scrollToTop", title: "Scroll to Top", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.scrollToBottom", title: "Scroll to Bottom", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.launchHelp", title: "Open Help", category: Some("Terminal") },
+    CommandInfo { id: "notifications.hideList", title: "Hide Notifications", category: Some("Notifications") },
+    CommandInfo { id: "notifications.hideToasts", title: "Hide Notification Toasts", category: Some("Notifications") },
+    CommandInfo { id: "notifications.toggleList", title: "Toggle Notifications", category: Some("Notifications") },
+    CommandInfo { id: "notifications.clearAll", title: "Clear All Notifications", category: Some("Notifications") },
 ];
 
 /// Formats a command as shown in the command palette: `"Category: Title"` or `"Title"`.

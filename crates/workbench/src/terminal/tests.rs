@@ -264,15 +264,21 @@ fn exit_zero_closes(cx: &mut TestAppContext) {
     let closed = wait_until(vcx, Duration::from_secs(5), |vcx| {
         wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty())
     });
+    let notif_count = wb.read_with(vcx, |wb, _| wb.notifications.items.len());
     cleanup_terminals(&wb, vcx);
     assert!(closed, "exit 0 should close the terminal and empty the list");
+    assert_eq!(notif_count, 0, "exit 0 must not show a notification");
 }
 
 #[gpui::test]
-fn exit_nonzero_keeps_message(cx: &mut TestAppContext) {
+fn exit_nonzero_notifies_and_closes(cx: &mut TestAppContext) {
     let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
     vcx.simulate_click(tab.center(), Modifiers::none());
+    vcx.run_until_parked();
+
+    // Advance past Code-OSS's 500ms ErrorLaunchThresholdDuration so exit 3 is "terminated", not "failed to launch".
+    vcx.background_executor.advance_clock(Duration::from_millis(500));
     vcx.run_until_parked();
 
     let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
@@ -284,16 +290,56 @@ fn exit_nonzero_keeps_message(cx: &mut TestAppContext) {
         "The terminal process \"{} '/d', '/q', '/k'\" terminated with exit code: 3.",
         cmd_exe_path().display()
     );
-    let got_msg = wait_until(vcx, Duration::from_secs(5), |vcx| {
-        view.read_with(vcx, |v, _| v.instance.exit.is_some())
+    let closed = wait_until(vcx, Duration::from_secs(5), |vcx| {
+        wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty())
     });
-    let (count, exit_msg) = wb.read_with(vcx, |wb, cx| {
-        (wb.terminals.list.len(), view.read(cx).instance.exit.clone())
+    let (panel_visible, notif) = wb.read_with(vcx, |wb, _| {
+        let n = wb.notifications.items.first().map(|n| {
+            (
+                n.severity,
+                n.message.clone(),
+                n.actions.iter().map(|a| (a.id, a.label.clone())).collect::<Vec<_>>(),
+            )
+        });
+        (wb.layout.panel_visible, n)
     });
     cleanup_terminals(&wb, vcx);
-    assert!(got_msg, "expected exit message within 5s");
-    assert_eq!(count, 1, "non-zero exit must keep the terminal open");
-    assert_eq!(exit_msg.as_deref(), Some(expected.as_str()));
+    assert!(closed, "non-zero exit should dispose the terminal");
+    assert!(!panel_visible, "disposing the last terminal should hide the panel");
+    assert_eq!(
+        notif,
+        Some((
+            crate::notifications::Severity::Error,
+            expected,
+            vec![("workbench.action.terminal.launchHelp", "Open Help".to_string())],
+        ))
+    );
+}
+
+#[gpui::test]
+fn ctrl_d_then_exit_nonzero_no_notification(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
+    vcx.simulate_click(tab.center(), Modifiers::none());
+    vcx.run_until_parked();
+
+    vcx.background_executor.advance_clock(Duration::from_millis(500));
+    vcx.run_until_parked();
+
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    view.update(vcx, |v, cx| {
+        v.write_bytes(b"exit 3\r", cx);
+        // Simulate Ctrl+D as the last input sent to the PTY (Code-OSS terminalInstance.ts:1788).
+        v.write_bytes(b"\x04", cx);
+    });
+
+    let closed = wait_until(vcx, Duration::from_secs(5), |vcx| {
+        wb.read_with(vcx, |wb, _| wb.terminals.list.is_empty())
+    });
+    let notif_count = wb.read_with(vcx, |wb, _| wb.notifications.items.len());
+    cleanup_terminals(&wb, vcx);
+    assert!(closed, "terminal should close");
+    assert_eq!(notif_count, 0, "Ctrl+D followed by non-zero exit must not show a notification");
 }
 
 #[gpui::test]
@@ -311,12 +357,24 @@ fn launch_failure_message(cx: &mut TestAppContext) {
     let tab1 = vcx1.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
     vcx1.simulate_click(tab1.center(), Modifiers::none());
     vcx1.run_until_parked();
-    let exit1 = wb1.read_with(vcx1, |wb, cx| wb.terminals.list.first().and_then(|v| v.read(cx).instance.exit.clone()));
+    let (count1, exit1, action1) = wb1.read_with(vcx1, |wb, _| {
+        let n = wb.notifications.items.first();
+        (
+            wb.terminals.list.len(),
+            n.map(|n| (n.severity, n.message.clone())),
+            n.and_then(|n| n.actions.first().map(|a| a.label.clone())),
+        )
+    });
     cleanup_terminals(&wb1, vcx1);
+    assert_eq!(count1, 0, "failed launch must not leave a dead terminal");
     assert_eq!(
-        exit1.as_deref(),
-        Some("The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: 2).")
+        exit1,
+        Some((
+            crate::notifications::Severity::Error,
+            "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: 2).".to_string(),
+        ))
     );
+    assert_eq!(action1.as_deref(), Some("Open Help"));
 
     // 2. Missing cwd
     let bad_cwd = "C:\\nonexistent_edoctsur_cwd_999";
@@ -325,11 +383,40 @@ fn launch_failure_message(cx: &mut TestAppContext) {
     let tab2 = vcx2.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
     vcx2.simulate_click(tab2.center(), Modifiers::none());
     vcx2.run_until_parked();
-    let exit2 = wb2.read_with(vcx2, |wb, cx| wb.terminals.list.first().and_then(|v| v.read(cx).instance.exit.clone()));
+    let (count2, exit2, action2) = wb2.read_with(vcx2, |wb, _| {
+        let n = wb.notifications.items.first();
+        (
+            wb.terminals.list.len(),
+            n.map(|n| (n.severity, n.message.clone())),
+            n.and_then(|n| n.actions.first().map(|a| a.label.clone())),
+        )
+    });
     cleanup_terminals(&wb2, vcx2);
+    assert_eq!(count2, 0, "failed launch must not leave a dead terminal");
     assert_eq!(
-        exit2.as_deref(),
-        Some(format!("The terminal process failed to launch: Invalid starting directory \"{bad_cwd}\", review your terminal.integrated.cwd setting.").as_str())
+        exit2,
+        Some((
+            crate::notifications::Severity::Error,
+            format!("The terminal process failed to launch: Invalid starting directory \"{bad_cwd}\", review your terminal.integrated.cwd setting."),
+        ))
+    );
+    assert_eq!(action2.as_deref(), Some("Open Help"));
+}
+
+#[test]
+fn parse_exit_result_formats_code_oss_messages() {
+    use super::view::parse_exit_result;
+
+    assert_eq!(parse_exit_result(None, "cmd.exe", false), None);
+    assert_eq!(parse_exit_result(Some(0), "cmd.exe", false), None);
+    assert_eq!(parse_exit_result(Some(0), "cmd.exe", true), None);
+    assert_eq!(
+        parse_exit_result(Some(3), "cmd.exe '/d'", false).as_deref(),
+        Some("The terminal process \"cmd.exe '/d'\" terminated with exit code: 3.")
+    );
+    assert_eq!(
+        parse_exit_result(Some(3), "cmd.exe '/d'", true).as_deref(),
+        Some("The terminal process \"cmd.exe '/d'\" failed to launch (exit code: 3).")
     );
 }
 

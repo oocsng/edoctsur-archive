@@ -104,7 +104,12 @@ impl Render for SimpleTooltip {
 }
 
 pub(crate) fn tooltip(label: &'static str) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
-    move |_, cx| cx.new(|_| SimpleTooltip(label.into())).into()
+    tooltip_text(label)
+}
+
+pub(crate) fn tooltip_text(label: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
+    let label = label.into();
+    move |_, cx| cx.new(|_| SimpleTooltip(label.clone())).into()
 }
 
 fn end_after_insert(start: Position, inserted: &str) -> Position {

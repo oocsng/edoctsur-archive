@@ -1,5 +1,6 @@
 use crate::app::{StatusInfo, Workbench, at};
 use crate::colors::{color, color_or};
+use crate::find_widget::tooltip_text;
 use crate::icons::icon;
 use crate::layout::*;
 use crate::lsp::LanguageServersGlobal;
@@ -114,9 +115,15 @@ impl Workbench {
                     .children(right.into_iter().map(|t| item(s, hover_bg, hover_fg).child(t)))
                     .child(
                         edge_item(s, hover_bg, hover_fg)
+                            .id("status-bar-notifications")
                             .mr(px(EDGE_MARGIN_X * s))
                             .debug_selector(|| "status-bar-last-right".into())
-                            .child(icon("bell", 16. * s, fg)),
+                            .cursor_pointer()
+                            .tooltip(tooltip_text(self.notification_bell_tooltip()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_notifications_center(cx);
+                            }))
+                            .child(icon(self.notification_bell_icon(), 16. * s, fg)),
                     ),
             )
     }

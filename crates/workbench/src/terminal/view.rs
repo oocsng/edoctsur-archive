@@ -3,7 +3,6 @@ use super::element::{LEFT_PADDING, resolve_color};
 use super::should_skip_shell;
 use crate::app::ChordPending;
 use crate::colors::{ThemeGlobal, hsla};
-use crate::scale::ui_scale;
 use crate::settings::{RightClick, TerminalSettings};
 use edoctsur_terminal::{Color, KeyMods, Profile, Pty, PtyEvent, Screen, encode_key, encode_paste};
 use gpui::{
@@ -14,20 +13,28 @@ use gpui::{
 };
 use std::ops::Range;
 use std::path::PathBuf;
+use std::time::Duration;
+
+/// Threshold for classifying a non-zero exit as a launch failure (`terminalProcessManager.ts:54`).
+const ERROR_LAUNCH_THRESHOLD_MS: u64 = 500;
 
 /// Events emitted by a `TerminalView` to its owning `Workbench`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalEvent {
-    Closed(u64),
+    Closed {
+        id: u64,
+        exit_message: Option<String>,
+        failed_during_launch: bool,
+        last_input_was_ctrl_d: bool,
+    },
 }
 
-/// One terminal instance: its screen buffer, optional live ConPTY process, and exit/error message.
+/// One terminal instance: its screen buffer and optional live ConPTY process.
 pub struct TerminalInstance {
     pub id: u64,
     pub title: String,
     pub screen: Screen,
     pub pty: Option<Pty>,
-    pub exit: Option<String>,
 }
 
 /// All open terminal instances in the workbench panel.
@@ -52,6 +59,11 @@ pub struct TerminalView {
     pub(super) focus: FocusHandle,
     pub(super) settings: TerminalSettings,
     command_line: String,
+    /// True until `ERROR_LAUNCH_THRESHOLD_MS` elapses (`terminalProcessManager.ts:416-420`).
+    launching: bool,
+    _launch_timer: Option<gpui::Task<()>>,
+    /// Last bytes written to the PTY (`terminalInstance.ts:1788` `xterm.lastInputEvent`).
+    last_input: Option<Vec<u8>>,
     _reader: Option<gpui::Task<()>>,
     /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
     pub(super) selection: Option<((usize, u16), (usize, u16))>,
@@ -93,6 +105,9 @@ impl TerminalView {
             focus,
             settings,
             command_line,
+            launching: false,
+            _launch_timer: None,
+            last_input: None,
             _reader: reader,
             selection: None,
             drag: None,
@@ -122,7 +137,6 @@ impl TerminalView {
                 title: "Test".to_string(),
                 screen: Screen::new(80, 24, settings.scrollback),
                 pty: None,
-                exit: None,
             },
             cx.focus_handle(),
             settings.clone(),
@@ -133,39 +147,18 @@ impl TerminalView {
         view
     }
 
-    pub(crate) fn spawn(
+    /// Spawns a ConPTY process and returns the live view, or a Code-OSS launch failure message.
+    pub(crate) fn try_spawn(
         id: u64,
         profile: Option<Profile>,
         cwd: PathBuf,
         settings: &TerminalSettings,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        cx.observe_global::<TerminalSettings>(|this, cx| {
-            this.settings = cx.global::<TerminalSettings>().clone();
-            cx.notify();
-        })
-        .detach();
-
-        let focus = cx.focus_handle();
-        let screen = Screen::new(80, 24, settings.scrollback);
-
+        cx: &mut App,
+    ) -> Result<Entity<Self>, String> {
         let Some(profile) = profile else {
-            return Self::from_parts(
-                TerminalInstance {
-                    id,
-                    title: "Terminal".to_string(),
-                    screen,
-                    pty: None,
-                    exit: Some(
-                        "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: 2)."
-                            .to_string(),
-                    ),
-                },
-                focus,
-                settings.clone(),
-                String::new(),
-                None,
+            return Err(
+                "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: 2)."
+                    .to_string(),
             );
         };
 
@@ -173,21 +166,22 @@ impl TerminalView {
         let command_line = format_command_line(&profile);
 
         if !cwd.is_dir() {
-            let msg = format!(
+            return Err(format!(
                 "The terminal process failed to launch: Invalid starting directory \"{}\", review your terminal.integrated.cwd setting.",
                 cwd.display()
-            );
-            return Self::from_parts(
-                TerminalInstance { id, title, screen, pty: None, exit: Some(msg) },
-                focus,
-                settings.clone(),
-                command_line,
-                None,
-            );
+            ));
         }
 
+        let screen = Screen::new(80, 24, settings.scrollback);
         match Pty::spawn(&profile, &cwd, screen.cols(), screen.rows()) {
-            Ok((pty, rx)) => {
+            Ok((pty, rx)) => Ok(cx.new(|cx| {
+                cx.observe_global::<TerminalSettings>(|this: &mut Self, cx| {
+                    this.settings = cx.global::<TerminalSettings>().clone();
+                    cx.notify();
+                })
+                .detach();
+
+                let focus = cx.focus_handle();
                 let reader = cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
                     while let Ok(first) = rx.recv().await {
                         let mut chunks = Vec::new();
@@ -210,26 +204,28 @@ impl TerminalView {
                         }
                     }
                 });
-                Self::from_parts(
-                    TerminalInstance { id, title, screen, pty: Some(pty), exit: None },
+                let launch_timer = cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+                    cx.background_executor().timer(Duration::from_millis(ERROR_LAUNCH_THRESHOLD_MS)).await;
+                    let _ = this.update(cx, |view, _| {
+                        view.launching = false;
+                    });
+                });
+                let mut view = Self::from_parts(
+                    TerminalInstance { id, title, screen, pty: Some(pty) },
                     focus,
                     settings.clone(),
                     command_line,
                     Some(reader),
-                )
-            }
+                );
+                view.launching = true;
+                view._launch_timer = Some(launch_timer);
+                view
+            })),
             Err(err) => {
                 let code = err.raw_os_error().unwrap_or(2);
-                let msg = format!(
+                Err(format!(
                     "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: {code})."
-                );
-                Self::from_parts(
-                    TerminalInstance { id, title, screen, pty: None, exit: Some(msg) },
-                    focus,
-                    settings.clone(),
-                    command_line,
-                    None,
-                )
+                ))
             }
         }
     }
@@ -266,16 +262,16 @@ impl TerminalView {
         }
         if let Some(code_opt) = exited {
             self.instance.pty = None;
-            if code_opt == Some(0) {
-                cx.emit(TerminalEvent::Closed(self.instance.id));
-            } else {
-                let code = code_opt.unwrap_or(1);
-                self.instance.exit = Some(format!(
-                    "The terminal process \"{}\" terminated with exit code: {code}.",
-                    self.command_line
-                ));
-                changed = true;
-            }
+            let failed_during_launch = self.launching;
+            let exit_message = parse_exit_result(code_opt, &self.command_line, failed_during_launch);
+            // terminalInstance.ts:1788: suppress exit alert when last input was Ctrl+D (\x04).
+            let last_input_was_ctrl_d = self.last_input.as_deref() == Some(b"\x04");
+            cx.emit(TerminalEvent::Closed {
+                id: self.instance.id,
+                exit_message,
+                failed_during_launch,
+                last_input_was_ctrl_d,
+            });
         }
         if changed {
             cx.notify();
@@ -380,6 +376,7 @@ impl TerminalView {
         // Like xterm.js, input jumps to the bottom and drops the selection.
         self.scroll_offset = 0;
         self.selection = None;
+        self.last_input = Some(bytes.to_vec());
         if let Some(pty) = &self.instance.pty {
             let _ = pty.write(bytes);
         } else {
@@ -746,10 +743,7 @@ impl EntityInputHandler for TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let s = ui_scale(cx);
         let bg: Hsla = hsla(resolve_color(Color::Default, false, false, &cx.global::<ThemeGlobal>().0));
-        let fg: Hsla = hsla(resolve_color(Color::Default, true, false, &cx.global::<ThemeGlobal>().0));
-        let exit_msg = self.instance.exit.clone();
         let me = cx.entity();
         div()
             .id(("terminal-view", self.instance.id))
@@ -779,18 +773,26 @@ impl Render for TerminalView {
                 .min_h_0()
                 .size_full(),
             )
-            .when_some(exit_msg, |d, msg| {
-                d.child(
-                    div()
-                        .debug_selector(|| "terminal-exit-message".into())
-                        .px(px(LEFT_PADDING * s))
-                        .py(px(6.0 * s))
-                        .text_size(px(13.0 * s))
-                        .text_color(fg)
-                        .child(msg),
-                )
-            })
     }
+}
+
+/// Code-OSS `parseExitResult` (`terminalInstance.ts:2883-2952`).
+pub(super) fn parse_exit_result(code: Option<u32>, command_line: &str, failed_during_launch: bool) -> Option<String> {
+    let code = match code {
+        None | Some(0) => return None,
+        Some(c) => c,
+    };
+    Some(if failed_during_launch {
+        if command_line.is_empty() {
+            format!("The terminal process failed to launch (exit code: {code}).")
+        } else {
+            format!("The terminal process \"{command_line}\" failed to launch (exit code: {code}).")
+        }
+    } else if command_line.is_empty() {
+        format!("The terminal process terminated with exit code: {code}.")
+    } else {
+        format!("The terminal process \"{command_line}\" terminated with exit code: {code}.")
+    })
 }
 
 fn format_command_line(profile: &Profile) -> String {

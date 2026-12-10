@@ -167,6 +167,8 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("shift-pagedown", "workbench.action.terminal.scrollDownPage", "terminalFocus && !terminalAltBufferActive"),
     ("ctrl-home", "workbench.action.terminal.scrollToTop", "terminalFocus && !terminalAltBufferActive"),
     ("ctrl-end", "workbench.action.terminal.scrollToBottom", "terminalFocus && !terminalAltBufferActive"),
+    ("escape", "notifications.hideToasts", "notificationToastsVisible"),
+    ("escape", "notifications.hideList", "notificationCenterVisible"),
 ];
 
 /// Every default binding as (keystroke, command id, when), lowest precedence first.

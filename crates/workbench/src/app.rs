@@ -80,6 +80,7 @@ pub struct Workbench {
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
     pub(crate) command_history: crate::quick_input::CommandHistory,
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
+    pub notifications: crate::notifications::Notifications,
     pub terminals: crate::terminal::Terminals,
     #[cfg(test)]
     pub(crate) user_dir_override: Option<PathBuf>,
@@ -191,6 +192,7 @@ impl Workbench {
                 cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
             ),
             context_menu: None,
+            notifications: crate::notifications::Notifications::default(),
             terminals: crate::terminal::Terminals::default(),
             #[cfg(test)]
             user_dir_override: None,
@@ -229,9 +231,32 @@ impl Workbench {
             .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
 
-        let view = cx.new(|cx| crate::terminal::TerminalView::spawn(id, profile, cwd, &settings, window, cx));
+        let view = match crate::terminal::TerminalView::try_spawn(id, profile, cwd, &settings, cx) {
+            Ok(view) => view,
+            Err(msg) => {
+                self.notify_terminal_exit(msg, window, cx);
+                if self.terminals.list.is_empty() && self.panel_tab == 3 {
+                    self.layout.panel_visible = false;
+                }
+                cx.notify();
+                return;
+            }
+        };
         cx.subscribe_in(&view, window, |wb, _, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
-            crate::terminal::TerminalEvent::Closed(closed_id) => {
+            crate::terminal::TerminalEvent::Closed {
+                id: closed_id,
+                exit_message,
+                failed_during_launch,
+                last_input_was_ctrl_d,
+            } => {
+                if let Some(msg) = exit_message {
+                    // shortcut: terminal.integrated.showExitAlert is fixed at its default (true); add the setting when someone needs it off.
+                    let show_exit_alert = true;
+                    // terminalInstance.ts:1786-1793
+                    if *failed_during_launch || (show_exit_alert && !*last_input_was_ctrl_d) {
+                        wb.notify_terminal_exit(msg.clone(), window, cx);
+                    }
+                }
                 if let Some(idx) = wb.terminals.list.iter().position(|v| v.read(cx).instance.id == *closed_id) {
                     wb.close_terminal(idx, false, window, cx);
                 }
@@ -243,6 +268,19 @@ impl Workbench {
         self.terminals.created = true;
         self.terminals.active = self.terminals.list.len() - 1;
         cx.notify();
+    }
+
+    /// Shows Code-OSS's terminal exit/launch Error notification with "Open Help" (`terminalInstance.ts:1789-1793`).
+    fn notify_terminal_exit(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::notifications::{NotificationAction, Severity};
+        let action = NotificationAction {
+            id: "workbench.action.terminal.launchHelp",
+            label: "Open Help".into(),
+            run: std::rc::Rc::new(|wb, window, cx| {
+                wb.run_command("workbench.action.terminal.launchHelp", window, cx);
+            }),
+        };
+        self.notify(Severity::Error, message, vec![action], window, cx);
     }
 
     pub(crate) fn kill_terminal(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -318,6 +356,22 @@ impl Workbench {
             "workbench.action.quit" => {
                 self.request_quit(window, cx);
                 return true;
+            }
+            "notifications.hideToasts" => {
+                self.hide_toasts(cx);
+            }
+            "notifications.hideList" => {
+                self.hide_notifications_center(cx);
+            }
+            "notifications.toggleList" => {
+                self.toggle_notifications_center(cx);
+            }
+            "notifications.clearAll" => {
+                self.clear_all_notifications(cx);
+            }
+            "workbench.action.terminal.launchHelp" => {
+                // terminalActions.ts:124-135
+                cx.open_url("https://aka.ms/vscode-troubleshoot-terminal-launch");
             }
             _ if self.run_terminal_command(id, window, cx) => {}
             _ if self.run_area_command(id, window, cx) => {}
@@ -814,6 +868,8 @@ impl Workbench {
         ctx.set_bool("terminalFocus", terminal_focus);
         ctx.set_bool("terminalTextSelected", terminal_text_selected);
         ctx.set_bool("terminalAltBufferActive", terminal_alt_buffer);
+        ctx.set_bool("notificationCenterVisible", self.notifications.center_visible);
+        ctx.set_bool("notificationToastsVisible", self.notifications.has_visible_toasts());
         ctx
     }
 
@@ -1056,6 +1112,7 @@ impl Render for Workbench {
             .children(side_sash)
             .children(panel_sash)
             .child(self.render_title_bar(parts.title_bar, window, cx))
+            .children(self.render_notifications(view, parts.status_bar.h, window, cx))
             .children(self.render_quick_input(view, cx))
             .children(self.render_context_menu(view, cx))
     }

@@ -21,6 +21,7 @@ pub mod keymap;
 pub mod layout;
 pub mod lsp;
 pub mod markdown;
+pub mod notifications;
 pub mod panel;
 pub mod parameter_hints;
 pub mod problems;
