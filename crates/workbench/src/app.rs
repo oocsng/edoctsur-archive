@@ -984,7 +984,9 @@ impl Workbench {
         let hover = color(cx, "sash.hoverBorder");
         let base = at(r).id(id).hover(move |s| s.bg(hover)).on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
+            cx.listener(move |this, _, window, cx| {
+                // Code-OSS's Sash stops the pointer event, so the focused part keeps focus.
+                window.prevent_default();
                 this.sash = Some(which);
                 cx.notify();
             }),

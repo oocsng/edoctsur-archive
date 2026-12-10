@@ -177,6 +177,27 @@ fn terminal_tab_creates_first_terminal(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn dragging_the_panel_sash_keeps_terminal_focus(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
+    vcx.simulate_click(tab.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let view = wb.read_with(vcx, |wb, _| wb.terminals.list[0].clone());
+    let focused = |vcx: &mut gpui::VisualTestContext| vcx.update(|window, cx| view.focus_handle(cx).is_focused(window));
+    assert!(focused(vcx));
+
+    // Code-OSS's Sash stops the pointer event, so focus stays where it was.
+    let panel = vcx.debug_bounds("panel").expect("panel should render");
+    let sash = point(panel.center().x, panel.origin.y - px(2.0));
+    vcx.simulate_mouse_down(sash, MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(sash, MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    let still = focused(vcx);
+    cleanup_terminals(&wb, vcx);
+    assert!(still);
+}
+
+#[gpui::test]
 fn output_reaches_screen(cx: &mut TestAppContext) {
     let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
