@@ -6758,6 +6758,102 @@
   "hcDark": "#ffffff",
   "hcLight": "contrastBorder"
  },
+ "terminal.ansiBlack": {
+  "dark": "#000000",
+  "light": "#000000",
+  "hcDark": "#000000",
+  "hcLight": "#292929"
+ },
+ "terminal.ansiBlue": {
+  "dark": "#2472c8",
+  "light": "#0451a5",
+  "hcDark": "#0000ee",
+  "hcLight": "#0451a5"
+ },
+ "terminal.ansiBrightBlack": {
+  "dark": "#666666",
+  "light": "#666666",
+  "hcDark": "#7f7f7f",
+  "hcLight": "#666666"
+ },
+ "terminal.ansiBrightBlue": {
+  "dark": "#3b8eea",
+  "light": "#3b8eea",
+  "hcDark": "#5c5cff",
+  "hcLight": "#0451a5"
+ },
+ "terminal.ansiBrightCyan": {
+  "dark": "#29b8db",
+  "light": "#29b8db",
+  "hcDark": "#00ffff",
+  "hcLight": "#0598bc"
+ },
+ "terminal.ansiBrightGreen": {
+  "dark": "#23d18b",
+  "light": "#14CE14",
+  "hcDark": "#00ff00",
+  "hcLight": "#00bc00"
+ },
+ "terminal.ansiBrightMagenta": {
+  "dark": "#d670d6",
+  "light": "#d670d6",
+  "hcDark": "#ff00ff",
+  "hcLight": "#bc05bc"
+ },
+ "terminal.ansiBrightRed": {
+  "dark": "#f14c4c",
+  "light": "#f14c4c",
+  "hcDark": "#ff0000",
+  "hcLight": "#cd3131"
+ },
+ "terminal.ansiBrightWhite": {
+  "dark": "#e5e5e5",
+  "light": "#a5a5a5",
+  "hcDark": "#ffffff",
+  "hcLight": "#a5a5a5"
+ },
+ "terminal.ansiBrightYellow": {
+  "dark": "#f5f543",
+  "light": "#b5ba00",
+  "hcDark": "#ffff00",
+  "hcLight": "#b5ba00"
+ },
+ "terminal.ansiCyan": {
+  "dark": "#11a8cd",
+  "light": "#0598bc",
+  "hcDark": "#00cdcd",
+  "hcLight": "#0598bc"
+ },
+ "terminal.ansiGreen": {
+  "dark": "#0DBC79",
+  "light": "#107C10",
+  "hcDark": "#00cd00",
+  "hcLight": "#136C13"
+ },
+ "terminal.ansiMagenta": {
+  "dark": "#bc3fbc",
+  "light": "#bc05bc",
+  "hcDark": "#cd00cd",
+  "hcLight": "#bc05bc"
+ },
+ "terminal.ansiRed": {
+  "dark": "#cd3131",
+  "light": "#cd3131",
+  "hcDark": "#cd0000",
+  "hcLight": "#cd3131"
+ },
+ "terminal.ansiWhite": {
+  "dark": "#e5e5e5",
+  "light": "#555555",
+  "hcDark": "#e5e5e5",
+  "hcLight": "#555555"
+ },
+ "terminal.ansiYellow": {
+  "dark": "#e5e510",
+  "light": "#949800",
+  "hcDark": "#cdcd00",
+  "hcLight": "#949800"
+ },
  "terminal.background": {
   "dark": null,
   "light": null,

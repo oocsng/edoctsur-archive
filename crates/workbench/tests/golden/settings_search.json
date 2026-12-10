@@ -157,6 +157,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "font",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "font size",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -301,6 +379,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "font size",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "find",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -445,6 +601,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "find",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
    "query": "loop",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -586,6 +820,84 @@
    "query": "loop",
    "key": "search.maxResults",
    "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 4,
    "keyMatchScore": 0
   },
   {
@@ -733,6 +1045,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "seed",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "search",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -877,6 +1267,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "search",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
    "query": "exclude",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -1017,6 +1485,84 @@
   {
    "query": "exclude",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -1165,6 +1711,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "theme",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "color theme",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -1305,6 +1929,84 @@
   {
    "query": "color theme",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -1453,6 +2155,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "delay",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "format on save",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -1593,6 +2373,84 @@
   {
    "query": "format on save",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -1741,6 +2599,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "ignore",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "suggest",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -1885,6 +2821,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "suggest",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
    "query": "history",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -2025,6 +3039,84 @@
   {
    "query": "history",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2173,6 +3265,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "fontsize",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -2313,6 +3483,84 @@
   {
    "query": "fontsize",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2461,6 +3709,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "quick",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
    "query": "semantic",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -2605,6 +3931,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "semantic",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "max",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -2749,6 +4153,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "max",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
    "query": "xyz",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -2889,6 +4371,84 @@
   {
    "query": "xyz",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -3034,6 +4594,84 @@
    "query": "smart",
    "key": "search.maxResults",
    "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
    "keyMatchScore": 0
   },
   {
@@ -3181,6 +4819,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "on",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.cwd",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
    "query": "selection",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -3325,6 +5041,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "selection",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
    "query": "word sep",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -3465,6 +5259,84 @@
   {
    "query": "word sep",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -3613,6 +5485,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "files",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "search exclude",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -3757,6 +5707,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "search exclude",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "seed search",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -3901,6 +5929,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "seed search",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "loop font",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -4045,6 +6151,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "loop font",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "font find",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -4189,6 +6373,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "font find",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "search delay",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -4329,6 +6591,84 @@
   {
    "query": "search delay",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -4477,6 +6817,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "quick delay",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "format file",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -4621,6 +7039,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "format file",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "editor find",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -4762,6 +7258,84 @@
    "query": "editor find",
    "key": "search.maxResults",
    "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 8,
    "keyMatchScore": 0
   },
   {
@@ -4909,6 +7483,84 @@
    "keyMatchScore": 0
   },
   {
+   "query": "size font",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 128,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "terminal.integrated.commandsToSkipShell",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
    "query": "theme icon color",
    "key": "editor.fontFamily",
    "matchType": 0,
@@ -5049,6 +7701,84 @@
   {
    "query": "theme icon color",
    "key": "search.maxResults",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.fontFamily",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.fontSize",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.lineHeight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.cursorStyle",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.cursorBlinking",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.scrollback",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.copyOnSelection",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.rightClickBehavior",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.wordSeparators",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.defaultProfile.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.cwd",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.commandsToSkipShell",
    "matchType": 0,
    "keyMatchScore": 0
   }

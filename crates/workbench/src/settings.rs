@@ -31,6 +31,19 @@ pub const SUPPORTED_SETTINGS: &[&str] = &[
     "search.searchOnType",
     "search.searchOnTypeDebouncePeriod",
     "search.maxResults",
+    "terminal.integrated.fontFamily",
+    "terminal.integrated.fontSize",
+    "terminal.integrated.lineHeight",
+    "terminal.integrated.cursorStyle",
+    "terminal.integrated.cursorBlinking",
+    "terminal.integrated.scrollback",
+    "terminal.integrated.copyOnSelection",
+    "terminal.integrated.rightClickBehavior",
+    "terminal.integrated.wordSeparators",
+    "terminal.integrated.defaultProfile.windows",
+    "terminal.integrated.profiles.windows",
+    "terminal.integrated.cwd",
+    "terminal.integrated.commandsToSkipShell",
 ];
 
 /// The editor font keys of `settings.json`. `Default` is VS Code's Windows default.

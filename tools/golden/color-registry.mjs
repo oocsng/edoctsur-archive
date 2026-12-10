@@ -53,6 +53,9 @@ for (const mod of modules) {
   }
 }
 
+// The ANSI colours are registered by a function the terminal contribution calls, not at import time.
+await (await oss('workbench/contrib/terminal/common/terminalColorRegistry.js')).registerColors();
+
 const OP_NAMES = [
   'darken',
   'lighten',

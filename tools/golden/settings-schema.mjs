@@ -22,6 +22,7 @@ const KEYS = [
   'files.participants.timeout', 'files.exclude',
   'workbench.colorTheme', 'workbench.iconTheme', 'workbench.commandPalette.history',
   'search.exclude', 'search.useIgnoreFiles', 'search.smartCase', 'search.searchOnType', 'search.searchOnTypeDebouncePeriod', 'search.maxResults',
+  'terminal.integrated.fontFamily', 'terminal.integrated.fontSize', 'terminal.integrated.lineHeight', 'terminal.integrated.cursorStyle', 'terminal.integrated.cursorBlinking', 'terminal.integrated.scrollback', 'terminal.integrated.copyOnSelection', 'terminal.integrated.rightClickBehavior', 'terminal.integrated.wordSeparators', 'terminal.integrated.defaultProfile.windows', 'terminal.integrated.profiles.windows', 'terminal.integrated.cwd', 'terminal.integrated.commandsToSkipShell',
 ];
 // Registered by modules that don't import under Node; copied from Code-OSS's sources.
 const HAND = {
@@ -35,6 +36,11 @@ const { Registry } = await vs('platform/registry/common/platform.js');
 const { Extensions } = await vs('platform/configuration/common/configurationRegistry.js');
 for (const m of ['editor/common/config/editorConfigurationSchema.js', 'workbench/contrib/search/browser/search.common.contribution.js',
   'workbench/services/themes/common/themeConfiguration.js', 'workbench/services/search/common/search.js', 'platform/files/common/files.js']) await vs(m);
+// The terminal settings are registered by functions its contribution calls, not at import time.
+const termPlatform = await vs('platform/terminal/common/terminalPlatformConfiguration.js');
+termPlatform.registerTerminalPlatformConfiguration();
+termPlatform.registerTerminalDefaultProfileConfiguration();
+await (await vs('workbench/contrib/terminal/common/terminalConfiguration.js')).registerTerminalConfiguration(async () => []);
 const { settingKeyToDisplayFormat } = await vs('workbench/contrib/preferences/browser/settingsTreeModels.js');
 const { tocData, getCommonlyUsedData } = await vs('workbench/contrib/preferences/browser/settingsLayout.js');
 const { resolveSettingsTree } = await vs('workbench/contrib/preferences/browser/settingsTree.js');
