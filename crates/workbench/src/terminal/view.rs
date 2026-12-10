@@ -5,16 +5,20 @@ use super::shell_ui::{
     decoration_tooltip, navigate_command_scroll_offset,
 };
 use super::should_skip_shell;
+use super::suggest::{
+    LOADING_DELAY_MS, SuggestWidgetState, TerminalCompletionModel, acceptance_bytes,
+};
 use crate::app::ChordPending;
 use crate::colors::{ThemeGlobal, color, color_or, hsla};
 use crate::find_widget::{tooltip, tooltip_text};
 use crate::icons::icon;
 use crate::scale::ui_scale;
 use crate::settings::{RightClick, TerminalSettings};
+use edoctsur_terminal::completions::{Completion, CompletionRequest, complete};
 use edoctsur_terminal::{
     Color, KeyMods, MouseEncoding, MouseProtocol, MouseReport, MouseReportAction,
-    MouseReportButton, Profile, Pty, PtyEvent, Screen, ShellTitleTracker, encode_key, encode_mouse,
-    encode_paste, inject_shell_integration,
+    MouseReportButton, Profile, PromptInputModel, PromptInputState, Pty, PtyEvent, Screen,
+    ShellTitleTracker, encode_key, encode_mouse, encode_paste, inject_shell_integration,
 };
 use gpui::{
     AnyElement, App, AsyncApp, Bounds, BoxShadow, ClipboardItem, Context, Entity,
@@ -103,6 +107,17 @@ pub enum TerminalEvent {
         id: u64,
         command_index: usize,
         right_click: bool,
+        position: Point<Pixels>,
+    },
+    WriteSetting {
+        key: &'static str,
+        value: serde_json::Value,
+    },
+    OpenSettings {
+        query: &'static str,
+    },
+    ShowInitialHintMenu {
+        id: u64,
         position: Point<Pixels>,
     },
 }
@@ -307,11 +322,14 @@ struct DragState {
     moved: bool,
 }
 
+#[cfg(test)]
+pub(crate) type TestCompletionProvider = std::rc::Rc<dyn Fn(&CompletionRequest) -> Vec<Completion>>;
+
 /// View owning a `TerminalInstance`, pumping PTY output, painting the grid and handling input.
 pub struct TerminalView {
     pub instance: TerminalInstance,
     pub(super) focus: FocusHandle,
-    pub(super) settings: TerminalSettings,
+    pub(crate) settings: TerminalSettings,
     command_line: String,
     /// True until `ERROR_LAUNCH_THRESHOLD_MS` elapses (`terminalProcessManager.ts:416-420`).
     launching: bool,
@@ -345,8 +363,23 @@ pub struct TerminalView {
     pub(super) left_pad: f32,
     pub(super) cell_w: f32,
     pub(super) cell_h: f32,
+    /// Terminal suggest widget state and pending request/loading tasks.
+    pub(super) suggest: SuggestWidgetState,
+    suggest_details_expanded: bool,
+    suggest_request: Option<gpui::Task<()>>,
+    suggest_loading_timer: Option<gpui::Task<()>>,
+    suggest_request_seq: u64,
+    suggest_request_on_next_sync: bool,
+    is_pasting: bool,
+    _paste_timer: Option<gpui::Task<()>>,
+    last_prompt_input: PromptInputModel,
+    pub(super) initial_hint_dismissed: bool,
     #[cfg(test)]
     pub(crate) test_writes: Option<Vec<Vec<u8>>>,
+    #[cfg(test)]
+    pub(crate) test_completion_provider: Option<TestCompletionProvider>,
+    #[cfg(test)]
+    pub(crate) test_completion_delay: Option<Duration>,
 }
 
 impl EventEmitter<TerminalEvent> for TerminalView {}
@@ -395,8 +428,22 @@ impl TerminalView {
             left_pad: LEFT_PADDING,
             cell_w: 8.4,
             cell_h: 14.0,
+            suggest: SuggestWidgetState::Hidden,
+            suggest_details_expanded: false,
+            suggest_request: None,
+            suggest_loading_timer: None,
+            suggest_request_seq: 0,
+            suggest_request_on_next_sync: false,
+            is_pasting: false,
+            _paste_timer: None,
+            last_prompt_input: PromptInputModel::default(),
+            initial_hint_dismissed: false,
             #[cfg(test)]
             test_writes: None,
+            #[cfg(test)]
+            test_completion_provider: None,
+            #[cfg(test)]
+            test_completion_delay: None,
         }
     }
 
@@ -630,6 +677,11 @@ impl TerminalView {
         {
             self.schedule_windows_start_recheck(cx);
         }
+        let next_input = self.instance.screen.command_detection().prompt_input.clone();
+        if next_input != self.last_prompt_input {
+            let prev_input = std::mem::replace(&mut self.last_prompt_input, next_input.clone());
+            self.sync_suggest(&prev_input, &next_input, cx);
+        }
         if let Some(code_opt) = exited {
             self._title_check = None;
             self.instance.pty = None;
@@ -704,8 +756,309 @@ impl TerminalView {
         self._reader = None;
         self._title_check = None;
         self._windows_recheck = None;
+        self.suggest_request = None;
+        self.suggest_loading_timer = None;
+        self._paste_timer = None;
         if let Some(pty) = self.instance.pty.take() {
             pty.kill();
+        }
+    }
+
+    pub(crate) fn suggest_is_visible(&self) -> bool {
+        self.suggest.is_visible()
+    }
+
+    pub(crate) fn suggest_has_focused(&self) -> bool {
+        self.suggest.model().is_some_and(|m| m.focus.is_some())
+    }
+
+    pub(crate) fn suggest_has_navigated(&self) -> bool {
+        self.suggest.model().is_some_and(|m| m.has_navigated)
+    }
+
+    pub(crate) fn suggest_first_focused(&self) -> bool {
+        self.suggest.model().is_some_and(TerminalCompletionModel::is_first_focused)
+    }
+
+    pub(crate) fn suggest_explicitly_invoked(&self) -> bool {
+        self.suggest.model().is_some_and(|m| m.explicitly_invoked)
+    }
+
+    pub(crate) fn hide_suggest_widget(&mut self, cx: &mut Context<Self>) {
+        self.suggest_request = None;
+        self.suggest_loading_timer = None;
+        self.suggest_request_seq = self.suggest_request_seq.wrapping_add(1);
+        if self.suggest.is_visible() {
+            self.suggest = SuggestWidgetState::Hidden;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn request_completions(&mut self, explicit: bool, cx: &mut Context<Self>) {
+        if !self.settings.suggest.enabled || !self.settings.shell_integration_enabled {
+            return;
+        }
+        let cd = self.instance.screen.command_detection();
+        if !cd.seen_shell_integration || cd.prompt_input.state != PromptInputState::Input {
+            return;
+        }
+        let value = cd.prompt_input.value.clone();
+        let cursor = cd.prompt_input.cursor_index;
+        let prefix = cd.prompt_input.prefix.clone();
+        let cwd = cd
+            .cwd
+            .as_deref()
+            .map(PathBuf::from)
+            .or_else(|| Some(self.instance.cwd.clone()));
+        let path_env = std::env::var("PATH").ok();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+
+        self.suggest_request_seq = self.suggest_request_seq.wrapping_add(1);
+        let seq = self.suggest_request_seq;
+        self.suggest_request = None;
+        self.suggest_loading_timer = None;
+
+        // Code-OSS `simpleSuggestWidget.ts:440-450`: show "Loading..." after 250ms on explicit invoke.
+        if explicit {
+            self.suggest_loading_timer = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+                cx.background_executor().timer(Duration::from_millis(LOADING_DELAY_MS)).await;
+                let _ = this.update(cx, |v, cx| {
+                    if v.suggest_request_seq == seq && !v.suggest.is_visible() {
+                        v.suggest = SuggestWidgetState::Loading;
+                        cx.notify();
+                    }
+                });
+            }));
+        }
+
+        #[cfg(test)]
+        if let Some(provider) = self.test_completion_provider.clone() {
+            if let Some(delay) = self.test_completion_delay {
+                self.suggest_request = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+                    cx.background_executor().timer(delay).await;
+                    let req = CompletionRequest {
+                        value: &value,
+                        cursor,
+                        cwd: cwd.as_deref(),
+                        path_env: path_env.as_deref(),
+                        home: home.as_deref(),
+                        explicit,
+                    };
+                    let items = provider(&req);
+                    let _ = this.update(cx, |v, cx| v.finish_completions(seq, items, explicit, &prefix, cx));
+                }));
+            } else {
+                let req = CompletionRequest {
+                    value: &value,
+                    cursor,
+                    cwd: cwd.as_deref(),
+                    path_env: path_env.as_deref(),
+                    home: home.as_deref(),
+                    explicit,
+                };
+                let items = provider(&req);
+                self.finish_completions(seq, items, explicit, &prefix, cx);
+            }
+            return;
+        }
+
+        self.suggest_request = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+            let items = cx
+                .background_spawn(async move {
+                    let req = CompletionRequest {
+                        value: &value,
+                        cursor,
+                        cwd: cwd.as_deref(),
+                        path_env: path_env.as_deref(),
+                        home: home.as_deref(),
+                        explicit,
+                    };
+                    complete(&req)
+                })
+                .await;
+            let _ = this.update(cx, |v, cx| v.finish_completions(seq, items, explicit, &prefix, cx));
+        }));
+    }
+
+    fn finish_completions(
+        &mut self,
+        seq: u64,
+        items: Vec<Completion>,
+        explicit: bool,
+        prefix: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if seq != self.suggest_request_seq {
+            return;
+        }
+        self.suggest_loading_timer = None;
+        self.suggest_request = None;
+        if self.instance.screen.command_detection().prompt_input.state != PromptInputState::Input {
+            self.suggest = SuggestWidgetState::Hidden;
+            cx.notify();
+            return;
+        }
+        let model = TerminalCompletionModel::new(
+            items,
+            prefix,
+            explicit,
+            self.settings.suggest.selection_mode,
+            self.suggest_details_expanded,
+        );
+        if model.shown.is_empty() {
+            self.suggest = if explicit {
+                SuggestWidgetState::Empty
+            } else {
+                SuggestWidgetState::Hidden
+            };
+        } else {
+            self.suggest = SuggestWidgetState::Open(model);
+        }
+        cx.notify();
+    }
+
+    /// Syncs suggest state when `PromptInputModel` changes (`terminalSuggestAddon.ts:522-662`).
+    fn sync_suggest(&mut self, prev: &PromptInputModel, next: &PromptInputModel, cx: &mut Context<Self>) {
+        if next.state != PromptInputState::Input {
+            self.hide_suggest_widget(cx);
+            return;
+        }
+        if !next.value.is_empty() {
+            self.initial_hint_dismissed = true;
+        }
+        if !self.settings.suggest.enabled {
+            self.hide_suggest_widget(cx);
+            return;
+        }
+        if self.suggest_request_on_next_sync {
+            self.suggest_request_on_next_sync = false;
+            self.request_completions(false, cx);
+            return;
+        }
+
+        let last = self.last_input.as_deref();
+        let is_up_down = matches!(last, Some(b"\x1b[A" | b"\x1b[B" | b"\x1bOA" | b"\x1bOB"));
+        let is_arrow = is_up_down || matches!(last, Some(b"\x1b[C" | b"\x1b[D" | b"\x1bOC" | b"\x1bOD"));
+        let is_tab = last == Some(b"\t");
+        let has_esc = last.is_some_and(|b| b.contains(&0x1b));
+
+        // Trigger characters (`terminalSuggestAddon.ts:550-599`, off by default).
+        if self.settings.suggest.suggest_on_trigger_characters && !self.is_pasting {
+            if next.cursor_index > prev.cursor_index {
+                let ends_dash_after_ws = {
+                    let mut chars = next.prefix.chars().rev();
+                    chars.next() == Some('-') && chars.next().is_some_and(char::is_whitespace)
+                };
+                let ends_slash = next.prefix.ends_with('/') || next.prefix.ends_with('\\');
+                let is_filtering_dirs = self.suggest.model().is_some_and(|m| m.is_filtering_directories);
+                if ends_dash_after_ws || (ends_slash && (!self.suggest.is_visible() || is_filtering_dirs)) {
+                    self.request_completions(false, cx);
+                    return;
+                }
+            } else if self.suggest.is_visible() && next.cursor_index > 0 && next.cursor_index < prev.cursor_index {
+                let deleted = prev.prefix.chars().nth(next.cursor_index);
+                if matches!(deleted, Some('/' | '\\')) {
+                    self.request_completions(false, cx);
+                    return;
+                }
+            }
+        }
+
+        // Quick suggestions while typing (`terminalSuggestAddon.ts:535-543`, off by default).
+        if !self.suggest.is_visible()
+            && !self.is_pasting
+            && next.cursor_index > prev.cursor_index
+            && !is_up_down
+            && !is_tab
+            && !has_esc
+        {
+            let trimmed = next.prefix.trim();
+            let has_space = trimmed.chars().any(char::is_whitespace);
+            let qs = self.settings.suggest.quick_suggestions;
+            let allowed = (!has_space && qs.commands) || (has_space && qs.arguments);
+            let ends_non_ws = next.prefix.chars().last().is_some_and(|c| !c.is_whitespace());
+            if allowed && ends_non_ws {
+                self.request_completions(false, cx);
+                return;
+            }
+        }
+
+        // Auto-hide & local refilter while visible (`terminalSuggestAddon.ts:621-655`).
+        if let SuggestWidgetState::Open(model) = &mut self.suggest {
+            if next.cursor_index > 1 && next.prefix.ends_with(' ') && !is_arrow {
+                self.hide_suggest_widget(cx);
+                return;
+            }
+            if next.cursor_index < model.initial_prefix_len {
+                let prev_ch = prev.value.chars().nth(next.cursor_index);
+                if next.cursor_index == 0
+                    || prev_ch.is_some_and(|c| c.is_whitespace() || c == '/' || c == '\\')
+                {
+                    self.hide_suggest_widget(cx);
+                    return;
+                }
+            }
+            model.refilter(&next.prefix, self.settings.suggest.selection_mode);
+            if model.shown.is_empty() {
+                self.hide_suggest_widget(cx);
+            } else {
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn accept_selected_suggestion(&mut self, respect_run_on_enter: bool, cx: &mut Context<Self>) {
+        let Some(completion) = self
+            .suggest
+            .model()
+            .and_then(TerminalCompletionModel::focused)
+            .map(|e| e.completion.clone())
+        else {
+            return;
+        };
+        let prompt = &self.instance.screen.command_detection().prompt_input;
+        let bytes = acceptance_bytes(
+            &completion,
+            &prompt.value,
+            prompt.cursor_index,
+            respect_run_on_enter,
+            self.settings.suggest.run_on_enter,
+            self.settings.suggest.insert_trailing_space,
+        );
+        if self.settings.suggest.insert_trailing_space
+            && !matches!(
+                completion.kind,
+                edoctsur_terminal::completions::CompletionKind::Folder
+                    | edoctsur_terminal::completions::CompletionKind::SymbolicLinkFolder
+            )
+        {
+            self.suggest_request_on_next_sync = true;
+        }
+        self.hide_suggest_widget(cx);
+        self.write_bytes(&bytes, cx);
+    }
+
+    pub(super) fn toggle_suggest_details(&mut self, cx: &mut Context<Self>) {
+        if let Some(model) = self.suggest.model_mut() {
+            model.details = !model.details;
+            self.suggest_details_expanded = model.details;
+            if !model.details {
+                model.details_focused = false;
+            }
+            cx.notify();
+        }
+    }
+
+    fn toggle_suggest_details_focus(&mut self, cx: &mut Context<Self>) {
+        if let Some(model) = self.suggest.model_mut() {
+            if !model.details {
+                model.details = true;
+                self.suggest_details_expanded = true;
+            }
+            model.details_focused = !model.details_focused;
+            cx.notify();
         }
     }
 
@@ -767,7 +1120,56 @@ impl TerminalView {
                 self.selection = None;
                 self.drag = None;
                 self.scroll_offset = 0;
+                self.hide_suggest_widget(cx);
                 cx.notify();
+            }
+            "triggerSuggest" => {
+                self.initial_hint_dismissed = true;
+                self.request_completions(true, cx);
+            }
+            "acceptSelectedSuggestion" => {
+                self.accept_selected_suggestion(false, cx);
+            }
+            "acceptSelectedSuggestionEnter" => {
+                self.accept_selected_suggestion(true, cx);
+            }
+            "selectNextSuggestion" => {
+                if let Some(m) = self.suggest.model_mut() {
+                    m.select_next();
+                    cx.notify();
+                }
+            }
+            "selectPrevSuggestion" => {
+                if let Some(m) = self.suggest.model_mut() {
+                    m.select_prev();
+                    cx.notify();
+                }
+            }
+            "hideSuggestWidgetAndNavigateHistory" => {
+                // Code-OSS `terminal.suggest.contribution.ts:601-616`.
+                self.hide_suggest_widget(cx);
+                self.write_bytes(b"\x1b[A", cx);
+            }
+            "selectPrevPageSuggestion" => {
+                if let Some(m) = self.suggest.model_mut() {
+                    m.select_prev_page();
+                    cx.notify();
+                }
+            }
+            "selectNextPageSuggestion" => {
+                if let Some(m) = self.suggest.model_mut() {
+                    m.select_next_page();
+                    cx.notify();
+                }
+            }
+            "hideSuggestWidget" => {
+                self.hide_suggest_widget(cx);
+            }
+            "suggestToggleDetails" => {
+                self.toggle_suggest_details(cx);
+            }
+            "suggestToggleDetailsFocus" => {
+                self.toggle_suggest_details_focus(cx);
             }
             "scrollUp" => self.scroll_lines(1, cx),
             "scrollDown" => self.scroll_lines(-1, cx),
@@ -798,6 +1200,7 @@ impl TerminalView {
         let next = scrollback.saturating_sub(target_line.min(scrollback));
         if next != self.scroll_offset {
             self.scroll_offset = next;
+            self.hide_suggest_widget(cx);
             cx.notify();
         }
     }
@@ -830,6 +1233,7 @@ impl TerminalView {
         };
         if next != self.scroll_offset {
             self.scroll_offset = next;
+            self.hide_suggest_widget(cx);
             cx.notify();
         }
     }
@@ -857,6 +1261,15 @@ impl TerminalView {
         if text.is_empty() {
             return;
         }
+        self.initial_hint_dismissed = true;
+        // Code-OSS `terminal.suggest.contribution.ts:194-198`: suppress quick suggestions for 100ms after paste.
+        self.is_pasting = true;
+        self._paste_timer = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let _ = this.update(cx, |v, _| {
+                v.is_pasting = false;
+            });
+        }));
         let bytes = encode_paste(text, self.instance.screen.modes().bracketed_paste);
         self.write_bytes(&bytes, cx);
     }
@@ -873,6 +1286,10 @@ impl TerminalView {
     /// Keys the workbench did not take (see `Workbench::on_key_capture`). Plain text is left to
     /// propagate so it arrives through the input handler.
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.initial_hint_dismissed {
+            self.initial_hint_dismissed = true;
+            cx.notify();
+        }
         let key = &ev.keystroke.key;
         let m = ev.keystroke.modifiers;
         // AltGr and dead keys type a character, and during a composition the keys are the IME's.
@@ -1029,6 +1446,7 @@ impl TerminalView {
         window.focus(&self.focus, cx);
         cx.emit(TerminalEvent::Focused(self.instance.id));
         self.blink.restart(Instant::now());
+        self.hide_suggest_widget(cx);
         // xterm.js SelectionService.ts:437-447: Shift forces local selection while tracking.
         let tracking = self.instance.screen.modes().mouse_protocol != MouseProtocol::None;
         if tracking && !ev.modifiers.shift {
@@ -1297,6 +1715,7 @@ impl EntityInputHandler for TerminalView {
         self.marked_text.clear();
         self.marked_selected = 0..0;
         if !text.is_empty() {
+            self.initial_hint_dismissed = true;
             self.write_bytes(text.as_bytes(), cx);
         } else {
             cx.notify();
@@ -1343,7 +1762,7 @@ impl EntityInputHandler for TerminalView {
 }
 
 impl Render for TerminalView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg: Hsla = hsla(resolve_color(Color::Default, false, false, &cx.global::<ThemeGlobal>().0));
         let me = cx.entity();
         let scale = ui_scale(cx);
@@ -1527,6 +1946,9 @@ impl Render for TerminalView {
                 .into_any_element()
         });
 
+        let initial_hint = self.render_initial_hint(window, cx);
+        let suggest_widget = self.render_suggest_widget(cx);
+
         div()
             .id(("terminal-view", self.instance.id))
             .debug_selector(|| "terminal-view".into())
@@ -1561,6 +1983,8 @@ impl Render for TerminalView {
             )
             .children(gutter_overlays)
             .children(sticky_overlay)
+            .children(initial_hint)
+            .children(suggest_widget)
     }
 }
 

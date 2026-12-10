@@ -1,6 +1,7 @@
 //! The integrated terminal: screen model, key encoding, shell profiles and (on Windows) ConPTY.
 
 pub mod cell;
+pub mod completions;
 pub mod input;
 pub mod process_title;
 pub mod profiles;

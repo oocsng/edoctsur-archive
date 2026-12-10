@@ -256,7 +256,17 @@ impl Workbench {
                 return None;
             }
         };
-        cx.subscribe_in(&view, window, |wb, _, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
+        self.subscribe_terminal_events(&view, window, cx);
+        Some(view)
+    }
+
+    pub(crate) fn subscribe_terminal_events(
+        &mut self,
+        view: &gpui::Entity<crate::terminal::TerminalView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe_in(view, window, |wb, _, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
             crate::terminal::TerminalEvent::Closed {
                 id: closed_id,
                 exit_message,
@@ -294,9 +304,17 @@ impl Workbench {
                     wb.show_terminal_command_menu(view, *command_index, *right_click, *position, cx);
                 }
             }
+            crate::terminal::TerminalEvent::WriteSetting { key, value } => {
+                wb.write_setting(None, key, Some(value), window, cx);
+            }
+            crate::terminal::TerminalEvent::OpenSettings { query } => {
+                wb.open_settings_filtered(query, window, cx);
+            }
+            crate::terminal::TerminalEvent::ShowInitialHintMenu { id: _, position } => {
+                wb.show_initial_hint_menu(*position, cx);
+            }
         })
         .detach();
-        Some(view)
     }
 
     /// Shows Code-OSS's terminal exit/launch Error notification with "Open Help" (`terminalInstance.ts:1789-1793`).
@@ -999,10 +1017,47 @@ impl Workbench {
         let terminal_focus = self.focused_terminal(window, cx).is_some();
         let terminal_text_selected = active_terminal.is_some_and(|v| v.read(cx).has_selection());
         let terminal_alt_buffer = active_terminal.is_some_and(|v| v.read(cx).instance.screen.modes().alt_screen);
+        ctx.set_bool("terminalIsOpen", !self.terminals.is_empty());
         ctx.set_bool("terminalFocus", terminal_focus);
         ctx.set_bool("terminalSplitPaneActive", self.terminals.is_split());
         ctx.set_bool("terminalTextSelected", terminal_text_selected);
         ctx.set_bool("terminalAltBufferActive", terminal_alt_buffer);
+        // Terminal suggest & SimpleSuggestContext keys (`terminalContextKey.ts`, `simpleSuggestWidget.ts:61-66`).
+        let suggest_visible = active_terminal.is_some_and(|v| v.read(cx).suggest_is_visible());
+        ctx.set_bool("terminalSuggestWidgetVisible", suggest_visible);
+        ctx.set_bool(
+            "simpleSuggestWidgetHasFocusedSuggestion",
+            active_terminal.is_some_and(|v| v.read(cx).suggest_has_focused()),
+        );
+        ctx.set_bool(
+            "simpleSuggestWidgetHasNavigated",
+            active_terminal.is_some_and(|v| v.read(cx).suggest_has_navigated()),
+        );
+        ctx.set_bool(
+            "simpleSuggestWidgetFirstSuggestionFocused",
+            active_terminal.is_some_and(|v| v.read(cx).suggest_first_focused()),
+        );
+        ctx.set_bool(
+            "simpleSuggestWidgetExplicitlyInvoked",
+            active_terminal.is_some_and(|v| v.read(cx).suggest_explicitly_invoked()),
+        );
+        let term_settings = active_terminal
+            .map(|v| v.read(cx).settings.suggest.clone())
+            .or_else(|| cx.try_global::<crate::settings::TerminalSettings>().map(|s| s.suggest.clone()))
+            .unwrap_or_default();
+        ctx.set_bool("config.terminal.integrated.suggest.enabled", term_settings.enabled);
+        ctx.set_str(
+            "config.terminal.integrated.suggest.selectionMode",
+            term_settings.selection_mode.as_str(),
+        );
+        ctx.set_str(
+            "config.terminal.integrated.suggest.runOnEnter",
+            term_settings.run_on_enter.as_str(),
+        );
+        ctx.set_bool(
+            "config.terminal.integrated.suggest.upArrowNavigatesHistory",
+            term_settings.up_arrow_navigates_history,
+        );
         ctx.set_bool("notificationCenterVisible", self.notifications.center_visible);
         ctx.set_bool("notificationToastsVisible", self.notifications.has_visible_toasts());
         ctx
@@ -1105,6 +1160,7 @@ impl Workbench {
             }
             let ctx = self.context_keys(window, cx);
             if let Some(id) = command_for(cx, &key, &ctx).map(str::to_string)
+                && !terminal.read(cx).settings.send_keybindings_to_shell
                 && terminal.read(cx).skips_shell(&id)
             {
                 self.dispatch_command(&id, window, cx);

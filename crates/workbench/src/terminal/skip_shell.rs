@@ -179,6 +179,7 @@ const DEFAULT_COMMANDS_TO_SKIP_SHELL: &[&str] = &[
     "workbench.action.terminal.acceptSelectedSuggestion",
     "workbench.action.terminal.acceptSelectedSuggestionEnter",
     "workbench.action.terminal.hideSuggestWidget",
+    "workbench.action.terminal.hideSuggestWidgetAndNavigateHistory",
     "workbench.action.terminal.triggerSuggest",
     "workbench.action.terminal.suggestToggleDetails",
     "workbench.action.terminal.suggestToggleDetailsFocus",
