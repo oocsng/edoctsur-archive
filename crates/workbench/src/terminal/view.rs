@@ -15,7 +15,9 @@ use crate::find_widget::{tooltip, tooltip_text};
 use crate::icons::icon;
 use crate::scale::ui_scale;
 use crate::settings::{RightClick, TerminalSettings};
-use edoctsur_terminal::completions::{Completion, CompletionRequest, complete};
+use edoctsur_terminal::completions::{
+    Completion, CompletionRequest, complete_for_shell, shell_globals::SuggestShell,
+};
 use edoctsur_terminal::{
     Color, KeyMods, MouseEncoding, MouseProtocol, MouseReport, MouseReportAction,
     MouseReportButton, Profile, PromptInputModel, PromptInputState, Pty, PtyEvent, Screen,
@@ -344,6 +346,8 @@ pub struct TerminalView {
     /// Per-(bg, fg, dim) contrast adjustment cache (xterm.js `TextureAtlas.ts:434-466`).
     pub(super) contrast_cache: HashMap<ContrastCacheKey, Option<edoctsur_theme::Rgba>>,
     title_tracker: ShellTitleTracker,
+    suggest_shell: Option<SuggestShell>,
+    shell_path: Option<PathBuf>,
     _title_check: Option<gpui::Task<()>>,
     _windows_recheck: Option<gpui::Task<()>>,
     /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
@@ -418,6 +422,8 @@ impl TerminalView {
             last_cursor: cursor,
             contrast_cache: HashMap::new(),
             title_tracker: ShellTitleTracker::new(initial_exe),
+            suggest_shell: SuggestShell::from_executable(std::path::Path::new(initial_exe)),
+            shell_path: None,
             _title_check: None,
             _windows_recheck: None,
             selection: None,
@@ -496,6 +502,7 @@ impl TerminalView {
         };
 
         let title = profile.path.file_stem().map_or_else(|| profile.name.clone(), |s| s.to_string_lossy().into_owned());
+        let profile_path = profile.path.clone();
         let initial_exe = profile
             .path
             .file_name()
@@ -568,6 +575,7 @@ impl TerminalView {
                     Some(reader),
                     &initial_exe,
                 );
+                view.shell_path = Some(profile_path);
                 view.launching = true;
                 view._launch_timer = Some(launch_timer);
                 view.schedule_title_check(cx);
@@ -872,6 +880,8 @@ impl TerminalView {
             return;
         }
 
+        let suggest_shell = self.suggest_shell;
+        let shell_path = self.shell_path.clone();
         self.suggest_request = Some(cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
             let items = cx
                 .background_spawn(async move {
@@ -883,7 +893,7 @@ impl TerminalView {
                         home: home.as_deref(),
                         explicit,
                     };
-                    complete(&req)
+                    complete_for_shell(&req, suggest_shell, shell_path.as_deref())
                 })
                 .await;
             let _ = this.update(cx, |v, cx| v.finish_completions(seq, items, explicit, &prefix, cx));

@@ -5,6 +5,7 @@ pub mod builtins;
 pub mod fs;
 mod git_generators;
 pub mod path_exec;
+pub mod shell_globals;
 mod spec_engine;
 pub mod specs;
 pub mod tokens;
@@ -13,12 +14,15 @@ pub mod tokens;
 mod git_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_shells;
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use self::fs::ResourceOptions;
-use self::tokens::{TokenType, char_to_byte_idx, parse_line};
+use self::shell_globals::SuggestShell;
+use self::tokens::{TokenType, char_to_byte_idx, parse_line_for_shell};
 
 /// Completion item kind, matching `TerminalCompletionItemKind` in
 /// `src/vs/workbench/contrib/terminalContrib/suggest/browser/terminalCompletionItem.ts:11-34`.
@@ -68,8 +72,21 @@ pub struct CompletionRequest<'a> {
     pub explicit: bool,
 }
 
-/// Computes terminal completions for the given prompt state.
+/// Computes terminal completions for the given prompt state (defaults to Git Bash).
 pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
+    complete_for_shell(req, Some(SuggestShell::GitBash), None)
+}
+
+/// Computes terminal completions for a specific shell type and optional shell executable path.
+/// Unsupported shells (`None`, e.g. `cmd.exe`) return empty (`terminalSuggestMain.ts:264-267`).
+pub fn complete_for_shell(
+    req: &CompletionRequest,
+    shell: Option<SuggestShell>,
+    shell_exe: Option<&Path>,
+) -> Vec<Completion> {
+    let Some(shell) = shell else {
+        return Vec::new();
+    };
     let cursor_byte = char_to_byte_idx(req.value, req.cursor);
     // Match `terminalSuggestMain.ts:439`: if non-whitespace immediately follows cursor
     // and this is not an explicit invoke, return empty; when explicit, complete the
@@ -84,19 +101,33 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
         return Vec::new();
     }
 
-    let parsed = parse_line(req.value, req.cursor);
+    let parsed = parse_line_for_shell(req.value, req.cursor, shell);
     let cdpath = std::env::var("CDPATH").ok();
+    let globals = shell_exe
+        .map(|exe| shell_globals::cached_shell_globals(shell, exe, req.path_env))
+        .unwrap_or_default();
 
     match parsed.token_type {
         TokenType::Command => {
-            // Builtins first, then PATH executables, then cwd files/folders
-            // (`extensions/terminal-suggest/src/terminalSuggestMain.ts:277,308-317`).
-            let mut items =
-                builtins::builtin_completions(parsed.replacement_start, parsed.replacement_len);
-            let mut seen: HashSet<String> = items
-                .iter()
-                .map(|c| c.label.to_ascii_lowercase())
-                .collect();
+            // Shell globals (aliases, pwsh commands) first, then builtins, then PATH executables,
+            // then cwd files/folders (`terminalSuggestMain.ts:276-277,308-317`).
+            let mut items = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
+
+            for g in &globals {
+                if seen.insert(g.label.to_ascii_lowercase()) {
+                    items.push(g.to_completion(parsed.replacement_start, parsed.replacement_len));
+                }
+            }
+
+            if shell.is_bash() {
+                for b in builtins::builtin_completions(parsed.replacement_start, parsed.replacement_len)
+                {
+                    if seen.insert(b.label.to_ascii_lowercase()) {
+                        items.push(b);
+                    }
+                }
+            }
 
             if let Some(path_env) = req.path_env {
                 items.extend(path_exec::path_completions(
@@ -108,7 +139,7 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
                 ));
             }
 
-            items.extend(fs::resolve_resources(
+            items.extend(fs::resolve_resources_for_shell(
                 ResourceOptions {
                     cwd: req.cwd,
                     home: req.home,
@@ -117,6 +148,7 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
                     show_directories: true,
                     is_cd_command: false,
                 },
+                shell,
                 parsed.current_token,
                 parsed.replacement_start,
                 parsed.replacement_len,
@@ -125,12 +157,15 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
             items
         }
         TokenType::Argument => {
-            // Gate command specs on available commands (shell builtins + PATH executables,
+            // Gate command specs on available commands (shell globals + builtins + PATH executables,
             // stripping Windows executable extensions).
             // Matches `extensions/terminal-suggest/src/fig/figInterface.ts:51-101`
             // and `extensions/terminal-suggest/src/terminalSuggestMain.ts:488-495,556-559`.
             let cmd = specs::strip_exe_ext(parsed.command).to_ascii_lowercase();
-            let command_available = builtins::is_builtin(&cmd)
+            let in_globals = globals.iter().any(|g| g.label.eq_ignore_ascii_case(&cmd));
+            let command_available = in_globals
+                || (shell.is_bash() && builtins::is_builtin(&cmd))
+                || (shell.is_powershell() && matches!(cmd.as_str(), "cd" | "set-location"))
                 || req
                     .path_env
                     .is_some_and(|p| path_exec::has_path_command(p, &cmd, None));
@@ -138,7 +173,7 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
             if command_available && let Some(spec) = specs::complete_spec(&parsed, req.cwd) {
                 let mut items = spec.items;
                 if spec.show_files || spec.show_directories {
-                    items.extend(fs::resolve_resources(
+                    items.extend(fs::resolve_resources_for_shell(
                         ResourceOptions {
                             cwd: req.cwd,
                             home: req.home,
@@ -147,6 +182,7 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
                             show_directories: spec.show_directories,
                             is_cd_command: spec.is_cd_command,
                         },
+                        shell,
                         parsed.current_token,
                         parsed.replacement_start,
                         parsed.replacement_len,
@@ -155,7 +191,7 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
                 items
             } else {
                 // Fallback to filesystem completions (`terminalSuggestMain.ts:310-317`).
-                fs::resolve_resources(
+                fs::resolve_resources_for_shell(
                     ResourceOptions {
                         cwd: req.cwd,
                         home: req.home,
@@ -164,6 +200,7 @@ pub fn complete(req: &CompletionRequest) -> Vec<Completion> {
                         show_directories: true,
                         is_cd_command: false,
                     },
+                    shell,
                     parsed.current_token,
                     parsed.replacement_start,
                     parsed.replacement_len,
