@@ -60,8 +60,11 @@ impl Workbench {
                     }
                     cx.notify();
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.panel_tab = i;
+                    if i == 3 && this.terminals.list.is_empty() {
+                        this.new_terminal(window, cx);
+                    }
                     cx.notify();
                 }))
         });
@@ -88,6 +91,7 @@ impl Workbench {
             )
             .when(self.panel_tab == 0, |d| d.child(self.render_problems_tab(cx)))
             .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(cx)))
+            .when(self.panel_tab == 3, |d| d.child(self.render_terminal_tab()))
     }
 
     fn render_output_tab(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -143,6 +147,19 @@ impl Workbench {
             )
             .into_any_element()
     }
+
+    fn render_terminal_tab(&self) -> AnyElement {
+        let active = self.terminals.list.get(self.terminals.active).cloned();
+        div()
+            .debug_selector(|| "panel-terminal".into())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(active)
+            .into_any_element()
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +176,7 @@ mod tests {
 
     #[gpui::test]
     fn panel_has_no_top_border_and_active_tab_renders_as_pill(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         for s in [1.0_f32, 1.5_f32] {
             cx.update(|cx| {
                 cx.set_global(ThemeGlobal(load_dark_2026()));
@@ -194,6 +212,12 @@ mod tests {
             vcx.simulate_click(terminal.center(), Modifiers::none());
             vcx.run_until_parked();
             assert_eq!(wb.read_with(vcx, |wb, _| wb.panel_tab), 3);
+            wb.update(vcx, |wb, cx| {
+                while !wb.terminals.list.is_empty() {
+                    wb.kill_terminal(0, cx);
+                }
+            });
+            vcx.run_until_parked();
         }
     }
 }

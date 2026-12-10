@@ -105,6 +105,8 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                     apply(cx, &contribs, r);
                 }
                 if let Some(user_json) = reloaded_user_json {
+                    let val = serde_json::Value::Object(user_json.clone());
+                    cx.set_global(crate::settings::terminal_settings_from_json(&val));
                     cx.set_global(crate::app::UserSettingsJson(user_json));
                 }
                 if let Some(km) = reloaded_keymap {

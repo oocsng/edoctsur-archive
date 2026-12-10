@@ -37,6 +37,7 @@ pub mod settings_schema;
 pub mod side_bar;
 pub mod status_bar;
 pub mod suggest;
+pub mod terminal;
 pub mod text_input;
 pub mod title_bar;
 pub mod when;

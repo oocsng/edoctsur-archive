@@ -80,6 +80,7 @@ pub struct Workbench {
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
     pub(crate) command_history: crate::quick_input::CommandHistory,
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
+    pub terminals: crate::terminal::Terminals,
     #[cfg(test)]
     pub(crate) user_dir_override: Option<PathBuf>,
 }
@@ -176,9 +177,70 @@ impl Workbench {
                 cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
             ),
             context_menu: None,
+            terminals: crate::terminal::Terminals::default(),
             #[cfg(test)]
             user_dir_override: None,
         }
+    }
+
+    fn terminal_settings(&self, cx: &App) -> crate::settings::TerminalSettings {
+        #[cfg(test)]
+        if let Some(dir) = &self.user_dir_override {
+            if let Ok(text) = std::fs::read_to_string(dir.join("settings.json"))
+                && let Ok(s) = crate::settings::parse_terminal_settings(&text)
+            {
+                return s;
+            }
+            return crate::settings::TerminalSettings::default();
+        }
+        cx.try_global::<crate::settings::TerminalSettings>().cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
+
+        let id = NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed);
+        let settings = self.terminal_settings(cx);
+        let profiles = edoctsur_terminal::windows_profiles(
+            settings.profiles.as_ref(),
+            &|k| std::env::var(k).ok(),
+            &|p| p.exists(),
+        );
+        let profile = edoctsur_terminal::default_profile(&profiles, settings.default_profile.as_deref()).cloned();
+        let cwd = settings
+            .cwd
+            .clone()
+            .or_else(|| self.folder.clone())
+            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+
+        let view = cx.new(|cx| crate::terminal::TerminalView::spawn(id, profile, cwd, &settings, window, cx));
+        cx.subscribe(&view, |wb, _, ev: &crate::terminal::TerminalEvent, cx| match ev {
+            crate::terminal::TerminalEvent::Closed(closed_id) => {
+                if let Some(idx) = wb.terminals.list.iter().position(|v| v.read(cx).instance.id == *closed_id) {
+                    wb.kill_terminal(idx, cx);
+                }
+            }
+        })
+        .detach();
+        self.terminals.list.push(view);
+        self.terminals.active = self.terminals.list.len() - 1;
+        cx.notify();
+    }
+
+    pub(crate) fn kill_terminal(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.terminals.list.len() {
+            return;
+        }
+        let view = self.terminals.list.remove(index);
+        view.update(cx, |v, _| v.kill());
+        if self.terminals.list.is_empty() {
+            self.terminals.active = 0;
+        } else if self.terminals.active >= self.terminals.list.len() {
+            self.terminals.active = self.terminals.list.len() - 1;
+        }
+        cx.notify();
     }
 
     pub fn folder_name(&self) -> Option<String> {
@@ -1051,6 +1113,7 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(crate::settings::semantic_highlighting_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::find_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::search_settings_from_json(&lsp_settings));
+        cx.set_global(crate::settings::terminal_settings_from_json(&lsp_settings));
         let lsp_folder = folder.clone();
         let lsp = cx.new(|_| {
             let mut servers = crate::lsp::LanguageServers::new(lsp_settings);

@@ -17,6 +17,7 @@ edoctsur-search = { version = "0.0.0", path = "../search" }
 async-channel = "2"
 lsp-types = "0.97"
 edoctsur-syntax = { version = "0.0.0", path = "../syntax" }
+edoctsur-terminal = { version = "0.0.0", path = "../terminal" }
 edoctsur-text = { version = "0.0.0", path = "../text" }
 edoctsur-theme = { path = "../theme" }
 gpui.workspace = true

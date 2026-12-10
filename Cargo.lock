@@ -1289,6 +1289,7 @@ dependencies = [
  "edoctsur-lsp",
  "edoctsur-search",
  "edoctsur-syntax",
+ "edoctsur-terminal",
  "edoctsur-text",
  "edoctsur-theme",
  "futures",

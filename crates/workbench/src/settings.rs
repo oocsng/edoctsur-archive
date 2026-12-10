@@ -366,6 +366,143 @@ pub fn search_settings_from_json(json: &Value) -> SearchSettings {
     }
 }
 
+/// `terminal.integrated.cursorStyle` (default: `"block"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorStyle {
+    #[default]
+    Block,
+    Line,
+    Underline,
+}
+
+/// `terminal.integrated.rightClickBehavior` (default on Windows: `"copyPaste"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RightClick {
+    #[default]
+    CopyPaste,
+    Default,
+    Paste,
+    SelectWord,
+    Nothing,
+}
+
+/// Default `terminal.integrated.wordSeparators` from Code-OSS `terminalConfiguration.js`.
+pub const DEFAULT_TERMINAL_WORD_SEPARATORS: &str = " ()[]{}',\"`─‘’“”|";
+
+/// Terminal keys of `settings.json`. `Default` is VS Code's Windows default.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalSettings {
+    pub font_family: Option<Vec<String>>,
+    pub font_size: f32,
+    pub line_height: f32,
+    pub cursor_style: CursorStyle,
+    pub cursor_blinking: bool,
+    pub scrollback: usize,
+    pub copy_on_selection: bool,
+    pub right_click: RightClick,
+    pub word_separators: String,
+    pub default_profile: Option<String>,
+    pub profiles: Option<serde_json::Value>,
+    pub cwd: Option<PathBuf>,
+    pub commands_to_skip_shell: Vec<String>,
+}
+
+impl gpui::Global for TerminalSettings {}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            font_family: None,
+            font_size: 14.0,
+            line_height: 1.0,
+            cursor_style: CursorStyle::Block,
+            cursor_blinking: false,
+            scrollback: 1000,
+            copy_on_selection: false,
+            right_click: RightClick::CopyPaste,
+            word_separators: DEFAULT_TERMINAL_WORD_SEPARATORS.to_string(),
+            default_profile: None,
+            profiles: None,
+            cwd: None,
+            commands_to_skip_shell: Vec::new(),
+        }
+    }
+}
+
+/// Reads `terminal.integrated.*` keys from an already-parsed settings JSON value.
+pub fn terminal_settings_from_json(json: &Value) -> TerminalSettings {
+    let mut s = TerminalSettings::default();
+    if let Some(f) = json.get("terminal.integrated.fontFamily").and_then(Value::as_str) {
+        let families = split_families(f);
+        if !families.is_empty() {
+            s.font_family = Some(families);
+        }
+    }
+    if let Some(n) = json.get("terminal.integrated.fontSize").and_then(Value::as_f64) {
+        s.font_size = (n as f32).clamp(6.0, 100.0);
+    }
+    if let Some(n) = json.get("terminal.integrated.lineHeight").and_then(Value::as_f64)
+        && n > 0.0
+    {
+        s.line_height = n as f32;
+    }
+    if let Some(v) = json.get("terminal.integrated.cursorStyle").and_then(Value::as_str) {
+        match v {
+            "block" => s.cursor_style = CursorStyle::Block,
+            "line" => s.cursor_style = CursorStyle::Line,
+            "underline" => s.cursor_style = CursorStyle::Underline,
+            _ => {}
+        }
+    }
+    if let Some(b) = json.get("terminal.integrated.cursorBlinking").and_then(Value::as_bool) {
+        s.cursor_blinking = b;
+    }
+    if let Some(n) = json.get("terminal.integrated.scrollback").and_then(Value::as_u64) {
+        s.scrollback = n as usize;
+    }
+    if let Some(b) = json.get("terminal.integrated.copyOnSelection").and_then(Value::as_bool) {
+        s.copy_on_selection = b;
+    }
+    if let Some(v) = json.get("terminal.integrated.rightClickBehavior").and_then(Value::as_str) {
+        match v {
+            "copyPaste" => s.right_click = RightClick::CopyPaste,
+            "default" => s.right_click = RightClick::Default,
+            "paste" => s.right_click = RightClick::Paste,
+            "selectWord" => s.right_click = RightClick::SelectWord,
+            "nothing" => s.right_click = RightClick::Nothing,
+            _ => {}
+        }
+    }
+    if let Some(sep) = json.get("terminal.integrated.wordSeparators").and_then(Value::as_str) {
+        s.word_separators = sep.to_string();
+    }
+    if let Some(p) = json.get("terminal.integrated.defaultProfile.windows").and_then(Value::as_str)
+        && !p.is_empty()
+    {
+        s.default_profile = Some(p.to_string());
+    }
+    if let Some(v) = json.get("terminal.integrated.profiles.windows")
+        && v.is_object()
+    {
+        s.profiles = Some(v.clone());
+    }
+    if let Some(cwd) = json.get("terminal.integrated.cwd").and_then(Value::as_str)
+        && !cwd.is_empty()
+    {
+        s.cwd = Some(PathBuf::from(cwd));
+    }
+    if let Some(arr) = json.get("terminal.integrated.commandsToSkipShell").and_then(Value::as_array) {
+        s.commands_to_skip_shell = arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    }
+    s
+}
+
+/// Reads terminal keys from JSONC settings text. A key with the wrong type keeps its default.
+pub fn parse_terminal_settings(text: &str) -> Result<TerminalSettings, String> {
+    let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
+    Ok(terminal_settings_from_json(&json))
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
@@ -782,5 +919,27 @@ mod tests {
     fn search_on_type_debounce_period_key() {
         let s = search_settings_from_json(&serde_json::json!({"search.searchOnTypeDebouncePeriod": 500}));
         assert_eq!(s.search_on_type_debounce, 500);
+    }
+
+    #[test]
+    fn settings_defaults() {
+        let def = parse_terminal_settings("{}").unwrap();
+        assert_eq!(def, TerminalSettings::default());
+        assert_eq!(def.font_family, None);
+        assert_eq!(def.font_size, 14.0);
+        assert_eq!(def.line_height, 1.0);
+        assert_eq!(def.cursor_style, CursorStyle::Block);
+        assert!(!def.cursor_blinking);
+        assert_eq!(def.scrollback, 1000);
+        assert!(!def.copy_on_selection);
+        assert_eq!(def.right_click, RightClick::CopyPaste);
+        assert_eq!(def.word_separators, DEFAULT_TERMINAL_WORD_SEPARATORS);
+        assert_eq!(def.default_profile, None);
+        assert_eq!(def.profiles, None);
+        assert_eq!(def.cwd, None);
+        assert!(def.commands_to_skip_shell.is_empty());
+
+        let custom = parse_terminal_settings(r#"{"terminal.integrated.fontSize": 16}"#).unwrap();
+        assert_eq!(custom.font_size, 16.0);
     }
 }
