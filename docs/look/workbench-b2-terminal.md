@@ -4,7 +4,7 @@ Date: 2026-12-10 · Plan: `docs/superpowers/plans/2026-12-10-workbench-b2-termin
 
 ## Gates
 
-- `cargo test --workspace --offline`: 612 passed, 0 failed, 7 ignored.
+- `cargo test --workspace --offline`: 613 passed, 0 failed, 7 ignored.
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: clean.
 - Golden tests against Code-OSS 1.143.1: the terminal settings schema and defaults, the ANSI colour registry, and the xterm.js screen model.
 
@@ -14,7 +14,7 @@ Done on 2026-12-10. edoctsur ran with a scratch user folder, and VS Code 1.143.1
 
 Matched VS Code already:
 - **Cell grid:** 9 px cells and a 22 px row pitch; a 66-character prompt spans 591 px in both, and glyphs sit at the same offsets in their cells. The grid is bottom-aligned in the pane.
-- **Columns and rows:** `tput cols` and `stty size` follow Code-OSS's formula (width less the 20 px left padding and the 10 px scrollbar, divided by the cell width). They update after a window resize (44, then 55 columns) and after a panel sash drag (15 to 20 rows).
+- **Columns and rows:** `tput cols` and `stty size` follow Code-OSS's formula (width less the 20 px left padding and the 10 px scrollbar, divided by the cell width). They update after a window resize (44, then 55 columns) and after a panel sash drag (15 to 20 rows). In a `stty size` loop that was running during a window resize, every line printed after the resize showed the new size, in both apps.
 - **Output flood:** `time seq 1 100000` takes 8.4 s, against 8.7 s in VS Code, and the window stays responsive. Both keep 1000 lines of scrollback.
 - **Wheel:** 3 lines per notch in the normal buffer, as in VS Code.
 - **`less`:** the alternate screen opens and leaves the shell's screen as it was on `q`.
@@ -26,10 +26,11 @@ Matched VS Code already:
 
 Fixed after the comparison:
 - **Cell metrics** (`a159765`): the cell width, the row height and the glyph baseline now follow xterm.js's measurements at Chromium's device pixel ratio, and the grid is bottom-aligned. Before this, rows were taller and glyphs sat higher than in VS Code.
-- **Wheel in the alternate screen** (`4c66115`): one arrow key per wheel event, as in xterm.js's `MouseService`. It used to send one per line, so `less` moved 3 lines per notch instead of 1.
+- **Wheel in the alternate screen** (`4c66115`): one arrow key per wheel event, as in xterm.js's `MouseService`. It used to send one per line, so `less` moved 3 lines per notch instead of 1. Checked in the app: two notches in `less` now move it 2 lines.
 - **Tab titles** (`4c66115`): a terminal is named after its shell executable (`bash`), Code-OSS's default `${process}` title. It used to show the title the shell sets (`UCRT64:/…`), which Code-OSS shows only for `${sequence}`.
 - **Sash focus** (`50d3546`): dragging the panel or side bar sash keeps the keyboard where it was. Before, the drag took focus off the terminal, so typing went nowhere.
 - **Kill focus** (`28954b3`): killing a terminal (the trash button, the tabs list or the command) focuses the next one, as Code-OSS's `killInstance` does. Before, no terminal was focused after the trash button.
+- **Last terminal** (`9d29133`): closing the last terminal hides the panel, as Code-OSS's `terminal.integrated.hideOnLastClosed` does by default. Before, an empty panel stayed open. The setting itself is not offered; it is fixed at its default.
 
 ## Differences left
 
@@ -46,4 +47,4 @@ Fixed after the comparison:
 
 - Vietnamese typing through UniKey Telex in the terminal (preedit and commit). The automated keys can't drive the IME.
 
-Note on the script: in both apps, the first key after a synthetic resize or drag was sometimes lost (`lear` for `clear`). This comes from the driver, not from either app.
+Note: in both apps, the first key typed right after a window resize or a sash drag was sometimes lost (`lear` for `clear`). It was not traced.
