@@ -560,3 +560,176 @@ fn symlink_detail_shows_target_when_symlinks_allowed() {
         "expected `path -> target` in symlink detail, got `{detail}`"
     );
 }
+
+#[test]
+fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
+    let dir = TempDir::new("npm_spec");
+    fs::write(
+        dir.path().join("package.json"),
+        r#"{
+  "name": "demo",
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "vite",
+    "lint": "eslint ."
+  },
+  "fig": {
+    "dev": { "description": "Start dev server" }
+  },
+  "dependencies": {
+    "react": "^18.0.0"
+  },
+  "devDependencies": {
+    "vitest": "^1.0.0"
+  },
+  "workspaces": ["packages/web", "packages/cli"]
+}"#,
+    )
+    .unwrap();
+    let sub = dir.path().join("packages").join("web");
+    fs::create_dir_all(&sub).unwrap();
+
+    // 1. Top-level subcommands include install / run / test with Code-OSS descriptions.
+    let top = complete(&req("npm ", Some(dir.path())));
+    for (label, expected_desc) in [
+        ("install", "Install a package and its dependencies"),
+        ("run", "Run arbitrary package scripts"),
+        ("test", "Test a package"),
+    ] {
+        let item = top
+            .iter()
+            .find(|c| c.label == label)
+            .unwrap_or_else(|| panic!("missing npm subcommand `{label}`"));
+        assert_eq!(item.kind, CompletionKind::Method);
+        assert_eq!(item.detail.as_deref(), Some(expected_desc));
+        assert_eq!(item.documentation.as_deref(), Some(expected_desc));
+    }
+
+    // 2. `npm run ` lists package.json scripts from cwd and nested subdirs, plus `npm.cmd`.
+    for cmd in ["npm run ", "npm.cmd run "] {
+        let scripts = complete(&req(cmd, Some(&sub)));
+        let build = scripts
+            .iter()
+            .find(|c| c.label == "build")
+            .unwrap_or_else(|| panic!("missing script `build` for `{cmd}`"));
+        assert_eq!(build.kind, CompletionKind::Argument);
+        assert_eq!(build.detail.as_deref(), Some("tsc -b"));
+
+        let dev = scripts
+            .iter()
+            .find(|c| c.label == "dev")
+            .expect("missing script `dev`");
+        assert_eq!(dev.detail.as_deref(), Some("Start dev server"));
+        assert!(scripts.iter().any(|c| c.label == "lint"));
+    }
+
+    // 3. `npm install --` lists flags and excludes already-used flags.
+    let flags = complete(&req("npm install --", Some(dir.path())));
+    let save_dev = flags
+        .iter()
+        .find(|c| c.label == "--save-dev")
+        .expect("missing --save-dev in `npm install --`");
+    assert_eq!(save_dev.kind, CompletionKind::Flag);
+    assert_eq!(
+        save_dev.documentation.as_deref(),
+        Some("Package will appear in your `devDependencies`")
+    );
+    let registry = flags
+        .iter()
+        .find(|c| c.label == "--registry")
+        .expect("missing --registry in `npm install --`");
+    assert_eq!(registry.kind, CompletionKind::Option);
+    assert_eq!(registry.detail.as_deref(), Some(" <registry>"));
+
+    let used = complete(&req("npm install --save-dev --", Some(dir.path())));
+    assert!(!used.iter().any(|c| c.label == "--save-dev" || c.label == "-D"));
+
+    // 4. Option values (`--omit`), workspaces (`-w`), local deps (`uninstall`), nested (`config`).
+    let omit_vals = complete(&req("npm install --omit ", Some(dir.path())));
+    assert!(omit_vals.iter().any(|c| c.label == "dev" && c.kind == CompletionKind::OptionValue));
+    assert!(omit_vals.iter().any(|c| c.label == "optional"));
+    assert!(omit_vals.iter().any(|c| c.label == "peer"));
+
+    let ws_vals = complete(&req("npm run -w ", Some(dir.path())));
+    assert!(ws_vals.iter().any(|c| c.label == "packages/web" && c.kind == CompletionKind::OptionValue));
+
+    let deps = complete(&req("npm uninstall ", Some(dir.path())));
+    assert!(deps.iter().any(|c| c.label == "react" && c.detail.as_deref() == Some("dependency")));
+    assert!(deps.iter().any(|c| c.label == "vitest" && c.detail.as_deref() == Some("devDependency")));
+
+    let cfg_subs = complete(&req("npm config ", Some(dir.path())));
+    assert!(cfg_subs.iter().any(|c| c.label == "list" && c.kind == CompletionKind::Method));
+    assert!(cfg_subs.iter().any(|c| c.label == "set" && c.kind == CompletionKind::Method));
+}
+
+#[test]
+fn cargo_spec_subcommands_flags_values_and_exe_ext() {
+    // 1. Top-level subcommands include build / run / test / check with Code-OSS descriptions.
+    let top = complete(&req("cargo ", None));
+    for (label, expected_desc) in [
+        ("build", "Compile a local package and all of its dependencies"),
+        ("run", "Run a binary or example of the local package"),
+        (
+            "test",
+            "Execute all unit and integration tests and build examples of a local package",
+        ),
+        (
+            "check",
+            "Check a local package and all of its dependencies for errors",
+        ),
+    ] {
+        let item = top
+            .iter()
+            .find(|c| c.label == label)
+            .unwrap_or_else(|| panic!("missing cargo subcommand `{label}`"));
+        assert_eq!(item.kind, CompletionKind::Method);
+        assert_eq!(item.detail.as_deref(), Some(expected_desc));
+        assert_eq!(item.documentation.as_deref(), Some(expected_desc));
+    }
+
+    // 2. `cargo build --`, alias `cargo b --`, and `cargo.exe build --` list `--release`.
+    for cmd in ["cargo build --", "cargo b --", "cargo.exe build --"] {
+        let flags = complete(&req(cmd, None));
+        let release = flags
+            .iter()
+            .find(|c| c.label == "--release")
+            .unwrap_or_else(|| panic!("missing --release for `{cmd}`"));
+        assert_eq!(release.kind, CompletionKind::Flag);
+        assert_eq!(
+            release.documentation.as_deref(),
+            Some("Build artifacts in release mode, with optimizations")
+        );
+        let target = flags
+            .iter()
+            .find(|c| c.label == "--target")
+            .expect("missing --target");
+        assert_eq!(target.kind, CompletionKind::Option);
+        assert_eq!(target.detail.as_deref(), Some(" <target>"));
+    }
+
+    // 3. Non-repeatable flags are excluded after use, repeatable flags stay available.
+    let used = complete(&req("cargo build --release -v --", None));
+    assert!(!used.iter().any(|c| c.label == "--release" || c.label == "-r"));
+    assert!(used.iter().any(|c| c.label == "--verbose"));
+
+    // 4. Option values (`--color`, `--edition`, `--config`) and top-level options (`cargo -`).
+    let colors = complete(&req("cargo build --color ", None));
+    assert!(colors.iter().any(|c| c.label == "always" && c.kind == CompletionKind::OptionValue));
+    assert!(colors.iter().any(|c| c.label == "auto"));
+    assert!(colors.iter().any(|c| c.label == "never"));
+
+    let editions = complete(&req("cargo init --edition ", None));
+    let e2021 = editions
+        .iter()
+        .find(|c| c.label == "2021")
+        .expect("missing 2021 edition");
+    assert_eq!(e2021.kind, CompletionKind::OptionValue);
+    assert_eq!(e2021.detail.as_deref(), Some("2021 edition"));
+
+    let cfg = complete(&req("cargo build --config ", None));
+    assert!(cfg.iter().any(|c| c.label == "build.jobs" && c.kind == CompletionKind::OptionValue));
+
+    let top_flags = complete(&req("cargo -", None));
+    assert!(top_flags.iter().any(|c| c.label == "--version" && c.kind == CompletionKind::Flag));
+    assert!(top_flags.iter().any(|c| c.label == "--list" && c.kind == CompletionKind::Flag));
+}
