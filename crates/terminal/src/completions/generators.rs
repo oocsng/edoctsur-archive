@@ -24,9 +24,14 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::generators_cargo;
-use super::generators_docker;
 use super::git_generators;
+use super::{
+    generators_apt, generators_azd, generators_brew, generators_bundle, generators_cargo,
+    generators_chown, generators_code, generators_dd, generators_docker, generators_docker_compose,
+    generators_echo, generators_env, generators_gh, generators_id, generators_kill,
+    generators_killall, generators_lsof, generators_mount, generators_npm, generators_npx,
+    generators_pnpm, generators_ssh, generators_which, generators_yarn, generators_yo,
+};
 use super::tokens::ParsedLine;
 use super::{Completion, CompletionKind};
 
@@ -158,6 +163,19 @@ impl<'a> GeneratorContext<'a> {
     pub(super) fn execute(&self, command: &str, args: &[&str]) -> Option<CommandOutput> {
         execute_command(command, args, self.cwd, self.path_env, None).ok()
     }
+
+    /// `Fig.ShellContext.environmentVariables`: our environment with the terminal's `PATH`.
+    pub(super) fn env_vars(&self) -> Vec<(String, String)> {
+        let mut vars: Vec<(String, String)> = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+            .collect();
+        if let Some(path) = self.path_env
+            && let Some((_, v)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+        {
+            *v = path.to_string();
+        }
+        vars
+    }
 }
 
 /// Output of a generator hook before mapping to `Completion`.
@@ -175,6 +193,13 @@ impl GeneratorSuggestion {
         Self {
             name: name.into(),
             ..Self::default()
+        }
+    }
+
+    pub(super) fn described(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            description: Some(description.into()),
+            ..Self::simple(name)
         }
     }
 }
@@ -213,7 +238,9 @@ fn resolve_command_on_path(command: &str, path_env: Option<&str>) -> PathBuf {
     let exts: &[&str] = if raw.extension().is_some() {
         &[""]
     } else {
-        &["", ".exe", ".cmd", ".bat", ".com"]
+        // The bare name last: `npm`, `yarn` and `code` ship an extensionless shell script
+        // next to their `.cmd`, which Windows cannot execute.
+        &[".exe", ".cmd", ".bat", ".com", ""]
     };
     #[cfg(not(windows))]
     let exts: &[&str] = &[""];
@@ -338,6 +365,20 @@ pub(super) fn should_trigger(
             new_idx != old_idx
         }
         Some(GeneratorTrigger::Rule(TriggerRule::Fn)) => match generator_id {
+            // `apt.ts:5-6`
+            "apt:packages" => {
+                new_token.is_empty() || (old_token.is_empty() && !new_token.is_empty())
+            }
+            // `npm.ts:104-115`
+            "npm:npmSearchGenerator" | "yarn:npmSearchGenerator" | "pnpm:npmSearchGenerator" => {
+                if old_token.starts_with('@') {
+                    !(old_token.matches('@').count() > 1 && new_token.matches('@').count() > 1)
+                } else {
+                    !(old_token.contains('@') && new_token.contains('@'))
+                }
+            }
+            // `npm.ts:162`
+            "npm:dependenciesGenerator" => new_token == "-g" || new_token == "--global",
             "cargo:searchGenerator" => {
                 // `cargo.ts:340-346`
                 let at_old = old_token.find('@');
@@ -478,8 +519,7 @@ fn resolve_script_command(
 }
 
 /// Runs a single generator spec and returns its suggestions.
-/// Returns `None` if this generator is not handled here (so callers can fall back to
-/// existing local-file hooks like `npmScriptsGenerator`).
+/// Returns `None` if the generator has no consumer for its output.
 pub(super) fn run_generator(
     spec: &GeneratorSpec,
     ctx: &GeneratorContext<'_>,
@@ -511,8 +551,18 @@ pub(super) fn run_generator(
         let default_key = format!("{command} {}", args.join(" "));
         let suggestions = run_with_cache(spec, ctx, &default_key, || {
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            let Ok(output) = execute_command(&command, &arg_refs, ctx.cwd, ctx.path_env, Some(timeout_ms)) else {
-                return Vec::new();
+            let output = match generators_npm::package_json_script_output(&args, ctx.cwd) {
+                Some(stdout) => CommandOutput {
+                    status: 0,
+                    stdout,
+                    stderr: String::new(),
+                },
+                None => {
+                    let Ok(output) = execute_command(&command, &arg_refs, ctx.cwd, ctx.path_env, Some(timeout_ms)) else {
+                        return Vec::new();
+                    };
+                    output
+                }
             };
             if let Some(delim) = spec.split_on.as_deref().filter(|s| !s.is_empty()) {
                 // Matches `scriptSuggestionsGenerator.ts:77-78`.
@@ -577,54 +627,143 @@ pub(super) fn push_generator_suggestions(
 
 // --- Hook registry keyed by `"<spec>:<generatorName>"` ---
 
-fn resolve_dynamic_script_hook(id: &str, ctx: &GeneratorContext<'_>) -> Option<Vec<String>> {
-    if id.starts_with("docker:") {
-        return generators_docker::resolve_script(id, ctx);
+fn spec_of(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(spec, _)| spec)
+}
+
+#[cfg(test)]
+pub(super) fn has_script_hook(id: &str) -> bool {
+    match spec_of(id) {
+        "docker" => generators_docker::has_script(id),
+        "docker-compose" => generators_docker_compose::has_script(id),
+        "yarn" => generators_yarn::has_script(id),
+        _ => false,
     }
-    None
+}
+
+fn resolve_dynamic_script_hook(id: &str, ctx: &GeneratorContext<'_>) -> Option<Vec<String>> {
+    match spec_of(id) {
+        "docker" => generators_docker::resolve_script(id, ctx),
+        "docker-compose" => generators_docker_compose::resolve_script(id, ctx),
+        "yarn" => generators_yarn::resolve_script(id, ctx),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(super) fn has_alias_hook(id: &str) -> bool {
+    matches!(id, "git:alias" | "gh:alias") || generators_yarn::has_alias(id)
 }
 
 /// Runs a `parserDirectives.alias` function hook.
 pub(super) fn run_alias_hook(id: &str, token: &str, ctx: &GeneratorContext<'_>) -> Option<String> {
     match id {
         "git:alias" => git_generators::resolve_alias(token, ctx),
+        "gh:alias" => generators_gh::resolve_alias(token, ctx),
+        _ if generators_yarn::has_alias(id) => generators_yarn::resolve_alias(token, ctx),
         _ => None,
     }
 }
 
-fn has_post_process_hook(id: &str) -> bool {
-    generators_docker::has_post_process(id)
-        || generators_cargo::has_post_process(id)
-        || git_generators::has_post_process(id)
+pub(super) fn has_post_process_hook(id: &str) -> bool {
+    match spec_of(id) {
+        "apt" => generators_apt::has_post_process(id),
+        "azd" => generators_azd::has_post_process(id),
+        "brew" => generators_brew::has_post_process(id),
+        "bundle" => generators_bundle::has_post_process(id),
+        "cargo" => generators_cargo::has_post_process(id),
+        "code" | "code-insiders" | "code-tunnel" | "code-tunnel-insiders" => {
+            generators_code::has_post_process(id)
+        }
+        "docker" => generators_docker::has_post_process(id),
+        "gh" => generators_gh::has_post_process(id),
+        "git" => git_generators::has_post_process(id),
+        "id" => generators_id::has_post_process(id),
+        "kill" => generators_kill::has_post_process(id),
+        "killall" => generators_killall::has_post_process(id),
+        "lsof" => generators_lsof::has_post_process(id),
+        "mount" => generators_mount::has_post_process(id),
+        "npm" => generators_npm::has_post_process(id),
+        "npx" => generators_npx::has_post_process(id),
+        "pnpm" => generators_pnpm::has_post_process(id),
+        "which" => generators_which::has_post_process(id),
+        "yarn" => generators_yarn::has_post_process(id),
+        "yo" => generators_yo::has_post_process(id),
+        _ => false,
+    }
 }
 
-fn run_post_process_hook(
+pub(super) fn run_post_process_hook(
     id: &str,
     stdout: &str,
     ctx: &GeneratorContext<'_>,
 ) -> Option<Vec<GeneratorSuggestion>> {
-    if id.starts_with("docker:") {
-        return generators_docker::post_process(id, stdout, ctx);
+    match spec_of(id) {
+        "apt" => generators_apt::post_process(id, stdout),
+        "azd" => generators_azd::post_process(id, stdout),
+        "brew" => generators_brew::post_process(id, stdout, ctx),
+        "bundle" => generators_bundle::post_process(id, stdout),
+        "cargo" => generators_cargo::post_process(id, stdout, ctx),
+        "code" | "code-insiders" | "code-tunnel" | "code-tunnel-insiders" => {
+            generators_code::post_process(id, stdout)
+        }
+        "docker" => generators_docker::post_process(id, stdout, ctx),
+        "gh" => generators_gh::post_process(id, stdout),
+        "git" => git_generators::post_process(id, stdout, ctx),
+        "id" => generators_id::post_process(id, stdout),
+        "kill" => generators_kill::post_process(id, stdout),
+        "killall" => generators_killall::post_process(id, stdout),
+        "lsof" => generators_lsof::post_process(id, stdout, ctx),
+        "mount" => generators_mount::post_process(id, stdout),
+        "npm" => generators_npm::post_process(id, stdout),
+        "npx" => generators_npx::post_process(id, stdout),
+        "pnpm" => generators_pnpm::post_process(id, stdout, ctx),
+        "which" => generators_which::post_process(id, stdout),
+        "yarn" => generators_yarn::post_process(id, stdout, ctx),
+        "yo" => generators_yo::post_process(id, stdout),
+        _ => None,
     }
-    if id.starts_with("cargo:") {
-        return generators_cargo::post_process(id, stdout, ctx);
-    }
-    if id.starts_with("git:") {
-        return git_generators::post_process(id, stdout, ctx);
-    }
-    None
 }
 
-fn has_custom_hook(id: &str) -> bool {
-    generators_cargo::has_custom(id) || git_generators::has_custom(id)
+pub(super) fn has_custom_hook(id: &str) -> bool {
+    match spec_of(id) {
+        "apt" => generators_apt::has_custom(id),
+        "azd" => generators_azd::has_custom(id),
+        "brew" => generators_brew::has_custom(id),
+        "cargo" => generators_cargo::has_custom(id),
+        "chown" => generators_chown::has_custom(id),
+        "dd" => generators_dd::has_custom(id),
+        "echo" => generators_echo::has_custom(id),
+        "env" => generators_env::has_custom(id),
+        "gh" => generators_gh::has_custom(id),
+        "git" => git_generators::has_custom(id),
+        "npm" => generators_npm::has_custom(id),
+        "pnpm" => generators_pnpm::has_custom(id),
+        "rsync" | "scp" | "ssh" => generators_ssh::has_custom(id),
+        "yarn" => generators_yarn::has_custom(id),
+        _ => false,
+    }
 }
 
-fn run_custom_hook(id: &str, ctx: &GeneratorContext<'_>) -> Option<Vec<GeneratorSuggestion>> {
-    if id.starts_with("cargo:") {
-        return generators_cargo::custom(id, ctx);
+pub(super) fn run_custom_hook(
+    id: &str,
+    ctx: &GeneratorContext<'_>,
+) -> Option<Vec<GeneratorSuggestion>> {
+    match spec_of(id) {
+        "apt" => generators_apt::custom(id, ctx),
+        "azd" => generators_azd::custom(id, ctx),
+        "brew" => generators_brew::custom(id, ctx),
+        "cargo" => generators_cargo::custom(id, ctx),
+        "chown" => generators_chown::custom(id, ctx),
+        "dd" => generators_dd::custom(id),
+        "echo" => generators_echo::custom(id, ctx),
+        "env" => generators_env::custom(id, ctx),
+        "gh" => generators_gh::custom(id, ctx),
+        "git" => git_generators::custom(id, ctx),
+        "npm" => generators_npm::custom(id, ctx),
+        "pnpm" => generators_pnpm::custom(id, ctx),
+        "rsync" | "scp" | "ssh" => generators_ssh::custom(id, ctx),
+        "yarn" => generators_yarn::custom(id, ctx),
+        _ => None,
     }
-    if id.starts_with("git:") {
-        return git_generators::custom(id, ctx);
-    }
-    None
 }

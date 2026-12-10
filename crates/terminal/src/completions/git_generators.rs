@@ -28,7 +28,7 @@ fn external_cmd_cache() -> &'static PairCache {
 }
 
 /// Strips a leading `warning:` or `error:` line (`git.ts:12-16`).
-fn filter_messages(out: &str) -> &str {
+pub(super) fn filter_messages(out: &str) -> &str {
     if out.starts_with("warning:") || out.starts_with("error:") {
         out.split_once('\n').map_or("", |(_, rest)| rest)
     } else {

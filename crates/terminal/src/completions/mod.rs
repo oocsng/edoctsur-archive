@@ -4,8 +4,31 @@
 pub mod builtins;
 pub mod fs;
 mod generators;
+mod generators_apt;
+mod generators_azd;
+mod generators_brew;
+mod generators_bundle;
 mod generators_cargo;
+mod generators_chown;
+mod generators_code;
+mod generators_dd;
 mod generators_docker;
+mod generators_docker_compose;
+mod generators_echo;
+mod generators_env;
+mod generators_gh;
+mod generators_id;
+mod generators_kill;
+mod generators_killall;
+mod generators_lsof;
+mod generators_mount;
+mod generators_npm;
+mod generators_npx;
+mod generators_pnpm;
+mod generators_ssh;
+mod generators_which;
+mod generators_yarn;
+mod generators_yo;
 mod git_generators;
 pub mod path_exec;
 pub mod shell_globals;
@@ -13,6 +36,8 @@ mod spec_engine;
 pub mod specs;
 pub mod tokens;
 
+#[cfg(test)]
+mod generators_ports_tests;
 #[cfg(test)]
 mod generators_tests;
 #[cfg(test)]

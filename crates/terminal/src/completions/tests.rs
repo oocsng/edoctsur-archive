@@ -707,7 +707,8 @@ fn npm_spec_subcommands_scripts_flags_and_cmd_ext() {
         &path_str,
     ));
     assert!(deps.iter().any(|c| c.label == "react" && c.detail.as_deref() == Some("dependency")));
-    assert!(deps.iter().any(|c| c.label == "vitest" && c.detail.as_deref() == Some("devDependency")));
+    // Upstream merges every group into `dependencies` before labelling (`npm.ts:176-186`).
+    assert!(deps.iter().any(|c| c.label == "vitest" && c.detail.as_deref() == Some("dependency")));
 
     let cfg_subs = complete(&req_with_path("npm config ", Some(dir.path()), &path_str));
     assert!(cfg_subs.iter().any(|c| c.label == "list" && c.kind == CompletionKind::Method));

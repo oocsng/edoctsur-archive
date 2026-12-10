@@ -8,7 +8,8 @@ publish = false
 [dependencies]
 async-channel = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# preserve_order: generators list package.json scripts and versions in file order, as JS does.
+serde_json = { version = "1", features = ["preserve_order"] }
 unicode-width = "0.2"
 vte = "0.15"
 

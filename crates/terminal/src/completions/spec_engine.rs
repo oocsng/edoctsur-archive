@@ -7,10 +7,6 @@
 //! - Subcommand/option/arg completion kinds, `<arg>` / `[<arg>]` detail formatting,
 //!   and template -> `show_files` / `show_directories` mapping:
 //!   `extensions/terminal-suggest/src/fig/figInterface.ts:259-325`
-//! - Local-file `package.json` generators (no subprocesses, no network):
-//!   - `npmScriptsGenerator` (`npm.ts:206-252`)
-//!   - `dependenciesGenerator` local branch (`npm.ts:161-191`, `yarn.ts:140-175`)
-//!   - `workspaceGenerator` (`npm.ts:123-158`)
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -195,6 +191,7 @@ pub(super) fn complete_json_spec_with_env(
         cwd,
         path_env,
         0,
+        Vec::new(),
     ))
 }
 
@@ -210,6 +207,8 @@ fn eval_node(
     cwd: Option<&Path>,
     path_env: Option<&str>,
     depth: usize,
+    // Alias tokens already expanded; each expands once (`parseArguments.ts:967-995`).
+    mut substituted: Vec<String>,
 ) -> SpecResult {
     let mut node = root;
     let mut pending_opt: Option<(OptionSpec, usize)> = None;
@@ -272,6 +271,7 @@ fn eval_node(
                     cwd,
                     path_env,
                     depth + 1,
+                    substituted,
                 );
             }
             node = sub;
@@ -281,6 +281,7 @@ fn eval_node(
         // Alias expansion (`parseArguments.ts:967-995`): replace the token with the alias
         // value and re-parse from the same state. `depth` bounds alias cycles.
         if depth < MAX_SPEC_DEPTH
+            && !substituted.iter().any(|s| s == arg)
             && let Some(dir) = cwd
             && let Some(directives) = active_positional_arg(&node.args, positional_idx)
                 .and_then(|a| a.parser_directives.as_ref())
@@ -296,6 +297,7 @@ fn eval_node(
             let mut full: Vec<&str> = parsed.args.clone();
             full.splice(at..=at, words.iter().map(String::as_str));
             expanded.args = full;
+            substituted.push(arg.to_string());
             return eval_node(
                 node,
                 spec_stem,
@@ -305,6 +307,7 @@ fn eval_node(
                 cwd,
                 path_env,
                 depth + 1,
+                substituted,
             );
         }
 
@@ -333,6 +336,7 @@ fn eval_node(
                     cwd,
                     path_env,
                     depth + 1,
+                    substituted,
                 );
             }
         }
@@ -634,7 +638,7 @@ fn format_option_args(args: &[ArgSpec]) -> Option<String> {
     Some(format!(" {}", parts.join(" ")))
 }
 
-// --- Local-file generator hooks (no subprocesses, no network) ---
+// --- Generators ---
 
 fn run_arg_generators(
     generators: &[GeneratorSpec],
@@ -656,133 +660,6 @@ fn run_arg_generators(
     for spec in generators {
         if let Some(suggestions) = run_generator(spec, &ctx) {
             push_generator_suggestions(suggestions, kind, parsed, out);
-            continue;
-        }
-        let short_name = spec.id.rsplit(':').next().unwrap_or(&spec.id);
-        match short_name {
-            "npmScriptsGenerator" => {
-                for (name, desc) in read_npm_scripts(cwd) {
-                    let doc = (!desc.is_empty()).then_some(desc);
-                    out.push(Completion {
-                        label: name,
-                        detail: doc.clone(),
-                        documentation: doc,
-                        kind,
-                        replacement_start: parsed.replacement_start,
-                        replacement_len: parsed.replacement_len,
-                    });
-                }
-            }
-            "dependenciesGenerator" => {
-                if !parsed.args.contains(&"-g") && !parsed.args.contains(&"--global") {
-                    for (name, kind_desc) in read_npm_dependencies(cwd, &parsed.args) {
-                        out.push(Completion {
-                            label: name,
-                            detail: Some(kind_desc.to_string()),
-                            documentation: Some(kind_desc.to_string()),
-                            kind,
-                            replacement_start: parsed.replacement_start,
-                            replacement_len: parsed.replacement_len,
-                        });
-                    }
-                }
-            }
-            "workspaceGenerator" => {
-                for ws in read_npm_workspaces(cwd) {
-                    out.push(Completion {
-                        label: ws,
-                        detail: Some("Workspaces".to_string()),
-                        documentation: Some("Workspaces".to_string()),
-                        kind,
-                        replacement_start: parsed.replacement_start,
-                        replacement_len: parsed.replacement_len,
-                    });
-                }
-            }
-            _ => {}
         }
     }
-}
-
-/// Walks up from `cwd` to locate the nearest `package.json`, matching
-/// `npmScriptsGenerator` (`extensions/terminal-suggest/src/completions/npm.ts:211-215`).
-fn find_package_json(cwd: &Path) -> Option<PathBuf> {
-    let mut cur = Some(cwd);
-    while let Some(dir) = cur {
-        let candidate = dir.join("package.json");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        cur = dir.parent();
-    }
-    None
-}
-
-fn read_package_json(cwd: &Path) -> Option<serde_json::Value> {
-    let path = find_package_json(cwd)?;
-    let raw = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
-}
-
-/// Lists scripts from `package.json` (respecting optional `fig` description overrides),
-/// matching `npmScriptsGenerator` (`extensions/terminal-suggest/src/completions/npm.ts:206-252`).
-fn read_npm_scripts(cwd: &Path) -> Vec<(String, String)> {
-    let Some(pkg) = read_package_json(cwd) else {
-        return Vec::new();
-    };
-    let Some(scripts) = pkg.get("scripts").and_then(|v| v.as_object()) else {
-        return Vec::new();
-    };
-    let fig = pkg.get("fig").and_then(|v| v.as_object());
-    scripts
-        .iter()
-        .map(|(name, val)| {
-            let default_desc = val.as_str().unwrap_or("");
-            let override_desc = fig
-                .and_then(|f| f.get(name))
-                .and_then(|entry| entry.get("description"))
-                .and_then(|d| d.as_str());
-            let desc = override_desc.unwrap_or(default_desc).to_string();
-            (name.clone(), desc)
-        })
-        .collect()
-}
-
-/// Lists local dependencies from `package.json`, matching the non-global branch of
-/// `dependenciesGenerator` (`extensions/terminal-suggest/src/completions/npm.ts:161-191`).
-fn read_npm_dependencies(cwd: &Path, used_args: &[&str]) -> Vec<(String, &'static str)> {
-    let Some(pkg) = read_package_json(cwd) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (field, label) in [
-        ("dependencies", "dependency"),
-        ("devDependencies", "devDependency"),
-        ("optionalDependencies", "optionalDependency"),
-    ] {
-        if let Some(obj) = pkg.get(field).and_then(|v| v.as_object()) {
-            for name in obj.keys() {
-                if !used_args.contains(&name.as_str())
-                    && !out.iter().any(|(existing, _)| existing == name)
-                {
-                    out.push((name.clone(), label));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Lists configured `workspaces` from `package.json`, matching `workspaceGenerator`
-/// (`extensions/terminal-suggest/src/completions/npm.ts:123-158`).
-fn read_npm_workspaces(cwd: &Path) -> Vec<String> {
-    let Some(pkg) = read_package_json(cwd) else {
-        return Vec::new();
-    };
-    let Some(arr) = pkg.get("workspaces").and_then(|v| v.as_array()) else {
-        return Vec::new();
-    };
-    arr.iter()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .collect()
 }

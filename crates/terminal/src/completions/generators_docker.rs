@@ -34,6 +34,17 @@ pub(super) fn has_post_process(id: &str) -> bool {
     )
 }
 
+#[cfg(test)]
+pub(super) fn has_script(id: &str) -> bool {
+    matches!(
+        id,
+        "docker:dockerHubSearch"
+            | "docker:build:--target"
+            | "docker:builder:build:--target"
+            | "docker:image:build:--target"
+    )
+}
+
 /// Dynamic `script(context)` hooks for `docker.ts`.
 pub(super) fn resolve_script(id: &str, ctx: &GeneratorContext<'_>) -> Option<Vec<String>> {
     match id {
