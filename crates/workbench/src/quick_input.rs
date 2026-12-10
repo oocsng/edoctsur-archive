@@ -54,6 +54,7 @@ pub enum QuickAction {
     Run(&'static str),
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
+    SetDefaultProfile(String),
     None,
 }
 
@@ -415,6 +416,7 @@ pub(crate) struct QuickInput {
     scroll: usize,
     visible_rows: usize,
     prev_focus: Option<FocusHandle>,
+    custom_pick: Option<(&'static str, Vec<QuickItem>)>,
     files: Vec<FileCandidate>,
     files_cancel: Arc<AtomicBool>,
     _files_task: Option<Task<()>>,
@@ -518,6 +520,7 @@ impl Workbench {
         self.open_menu = None;
         let (mode, _) = QuickMode::parse(prefix);
         if let Some(q) = &mut self.quick {
+            q.custom_pick = None;
             let input = q.input.clone();
             input.update(cx, |i, cx| {
                 i.set_placeholder(mode.placeholder(), cx);
@@ -544,12 +547,43 @@ impl Workbench {
             scroll: 0,
             visible_rows: 16,
             prev_focus,
+            custom_pick: None,
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
             _sub: sub,
         });
         self.start_quick_file_walk(cx);
+        self.quick_refresh(cx);
+    }
+
+    /// Opens Quick Input as a static picker (e.g. Select Default Profile).
+    pub(crate) fn open_quick_pick(
+        &mut self,
+        placeholder: &'static str,
+        items: Vec<QuickItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu = None;
+        let prev_focus = window.focused(cx);
+        let input = cx.new(|cx| TextInput::new(placeholder, cx));
+        let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
+        window.focus(&input.focus_handle(cx), cx);
+        self.quick = Some(QuickInput {
+            input,
+            items: Vec::new(),
+            empty_message: None,
+            focus: 0,
+            scroll: 0,
+            visible_rows: 16,
+            prev_focus,
+            custom_pick: Some((placeholder, items)),
+            files: Vec::new(),
+            files_cancel: Arc::new(AtomicBool::new(false)),
+            _files_task: None,
+            _sub: sub,
+        });
         self.quick_refresh(cx);
     }
 
@@ -590,6 +624,33 @@ impl Workbench {
     fn quick_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(q) = &self.quick else { return };
         let raw = q.input.read(cx).text();
+        if let Some((placeholder, all_items)) = &q.custom_pick {
+            let placeholder = *placeholder;
+            let query = raw.trim();
+            let items: Vec<QuickItem> = all_items
+                .iter()
+                .filter_map(|item| {
+                    if query.is_empty() {
+                        Some(item.clone())
+                    } else {
+                        let hits = matches_words_or_substring(query, &item.label)?;
+                        let mut cloned = item.clone();
+                        cloned.label_hits = hits;
+                        Some(cloned)
+                    }
+                })
+                .collect();
+            let empty_message = (items.is_empty() && !query.is_empty()).then(|| "No matching results".to_string());
+            q.input.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
+            if let Some(q) = &mut self.quick {
+                q.items = items;
+                q.empty_message = empty_message;
+                q.focus = 0;
+                q.scroll = 0;
+            }
+            cx.notify();
+            return;
+        }
         let (mode, filter) = QuickMode::parse(&raw);
         let placeholder = mode.placeholder();
         q.input.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
@@ -666,6 +727,10 @@ impl Workbench {
                     let pos = Position { line: line.saturating_sub(1), column: col.unwrap_or(1).saturating_sub(1) };
                     view.update(cx, |v, cx| v.select_range_centered(Range { start: pos, end: pos }, true, cx));
                 }
+            }
+            QuickAction::SetDefaultProfile(name) => {
+                let val = serde_json::Value::String(name);
+                self.write_setting(None, "terminal.integrated.defaultProfile.windows", Some(&val), window, cx);
             }
             QuickAction::None => {}
         }
@@ -914,7 +979,7 @@ mod tests {
         let (wb, vcx) = boot(cx);
         wb.update_in(vcx, |wb, window, cx| wb.open_quick(">", window, cx));
         vcx.run_until_parked();
-        vcx.simulate_keystrokes("t o g space p a n");
+        vcx.simulate_keystrokes("t o g space p a n space v i s");
         vcx.run_until_parked();
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
@@ -993,7 +1058,7 @@ mod tests {
         assert!(!wb.read_with(vcx, |wb, _| wb.layout.panel_visible));
         wb.update_in(vcx, |wb, window, cx| wb.open_quick(">", window, cx));
         vcx.run_until_parked();
-        vcx.simulate_keystrokes("t o g space p a n");
+        vcx.simulate_keystrokes("t o g space p a n space v i s");
         vcx.run_until_parked();
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();

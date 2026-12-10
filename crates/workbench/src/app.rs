@@ -44,9 +44,11 @@ pub struct StatusInfo {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Sash {
+pub(crate) enum Sash {
     Side,
     Panel,
+    TerminalPane { sash_idx: usize, last_x: f32 },
+    TerminalTabs { last_x: f32 },
 }
 
 pub struct Workbench {
@@ -68,7 +70,7 @@ pub struct Workbench {
     pub search: crate::search_view::SearchViewState,
     /// The side bar shows the References view instead of the activity's.
     pub(crate) show_references: bool,
-    sash: Option<Sash>,
+    pub(crate) sash: Option<Sash>,
     pub(crate) focus: FocusHandle,
     /// The first keystroke of a chord, waiting for the second.
     chord: Option<String>,
@@ -197,7 +199,7 @@ impl Workbench {
         }
     }
 
-    fn terminal_settings(&self, cx: &App) -> crate::settings::TerminalSettings {
+    pub(crate) fn terminal_settings(&self, cx: &App) -> crate::settings::TerminalSettings {
         #[cfg(test)]
         if let Some(dir) = &self.user_dir_override {
             if let Ok(text) = std::fs::read_to_string(dir.join("settings.json"))
@@ -210,52 +212,159 @@ impl Workbench {
         cx.try_global::<crate::settings::TerminalSettings>().cloned().unwrap_or_default()
     }
 
-    pub(crate) fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
-
-        let id = NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed);
+    pub(crate) fn terminal_profiles(&self, cx: &App) -> (Vec<edoctsur_terminal::Profile>, Option<String>) {
         let settings = self.terminal_settings(cx);
         let profiles = edoctsur_terminal::windows_profiles(
             settings.profiles.as_ref(),
             &|k| std::env::var(k).ok(),
             &|p| p.exists(),
         );
-        let profile = edoctsur_terminal::default_profile(&profiles, settings.default_profile.as_deref()).cloned();
-        let cwd = settings
+        (profiles, settings.default_profile)
+    }
+
+    fn default_terminal_cwd(&self, settings: &crate::settings::TerminalSettings) -> PathBuf {
+        settings
             .cwd
             .clone()
             .or_else(|| self.folder.clone())
             .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    }
 
-        let view = cx.new(|cx| crate::terminal::TerminalView::spawn(id, profile, cwd, &settings, window, cx));
+    fn spawn_terminal_view(
+        &mut self,
+        profile: Option<edoctsur_terminal::Profile>,
+        cwd: PathBuf,
+        settings: &crate::settings::TerminalSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Entity<crate::terminal::TerminalView> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
+
+        let id = NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed);
+        let view = cx.new(|cx| crate::terminal::TerminalView::spawn(id, profile, cwd, settings, window, cx));
         cx.subscribe_in(&view, window, |wb, _, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
             crate::terminal::TerminalEvent::Closed(closed_id) => {
-                if let Some(idx) = wb.terminals.list.iter().position(|v| v.read(cx).instance.id == *closed_id) {
-                    wb.close_terminal(idx, false, window, cx);
+                if let Some((gi, pi)) = wb.terminals.find_by_id(*closed_id, cx) {
+                    wb.close_terminal_pane(gi, pi, false, window, cx);
+                }
+            }
+            crate::terminal::TerminalEvent::Focused(focused_id) => {
+                if let Some((gi, pi)) = wb.terminals.find_by_id(*focused_id, cx) {
+                    wb.terminals.active_group = gi;
+                    wb.terminals.groups[gi].active_pane = pi;
+                    cx.notify();
                 }
             }
         })
         .detach();
+        view
+    }
+
+    pub(crate) fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_terminal_with_profile(None, window, cx);
+    }
+
+    pub(crate) fn new_terminal_with_profile(
+        &mut self,
+        explicit_profile: Option<edoctsur_terminal::Profile>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = self.terminal_settings(cx);
+        let profile = explicit_profile.or_else(|| {
+            let (profiles, default_name) = self.terminal_profiles(cx);
+            edoctsur_terminal::default_profile(&profiles, default_name.as_deref()).cloned()
+        });
+        let cwd = self.default_terminal_cwd(&settings);
+        let view = self.spawn_terminal_view(profile, cwd, &settings, window, cx);
         window.focus(&view.focus_handle(cx), cx);
-        self.terminals.list.push(view);
-        self.terminals.created = true;
-        self.terminals.active = self.terminals.list.len() - 1;
+        self.terminals.push_group(view);
         cx.notify();
     }
 
-    pub(crate) fn kill_terminal(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.terminals.list.len() {
+    /// Splits the target (or active) terminal group by adding a pane right after the active pane,
+    /// inheriting its cwd. Creates a new terminal if none exist yet.
+    pub(crate) fn split_terminal_with_profile(
+        &mut self,
+        explicit_profile: Option<edoctsur_terminal::Profile>,
+        target: Option<(usize, usize)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminals.is_empty() {
+            self.new_terminal_with_profile(explicit_profile, window, cx);
             return;
         }
-        let view = self.terminals.list.remove(index);
-        view.update(cx, |v, _| v.kill());
-        if index < self.terminals.active {
-            self.terminals.active -= 1;
-        }
-        self.terminals.active = self.terminals.active.min(self.terminals.list.len().saturating_sub(1));
+        let gi = target.map_or(self.terminals.active_group, |(g, _)| g).min(self.terminals.groups.len() - 1);
+        let pi = target
+            .map_or(self.terminals.groups[gi].active_pane, |(_, p)| p)
+            .min(self.terminals.groups[gi].panes.len().saturating_sub(1));
+        self.terminals.active_group = gi;
+        self.terminals.groups[gi].active_pane = pi;
+
+        let settings = self.terminal_settings(cx);
+        let profile = explicit_profile.or_else(|| {
+            let (profiles, default_name) = self.terminal_profiles(cx);
+            edoctsur_terminal::default_profile(&profiles, default_name.as_deref()).cloned()
+        });
+        let cwd = self.terminals.groups[gi]
+            .panes
+            .get(pi)
+            .map(|v| v.read(cx).cwd().clone())
+            .unwrap_or_else(|| self.default_terminal_cwd(&settings));
+        let view = self.spawn_terminal_view(profile, cwd, &settings, window, cx);
+        window.focus(&view.focus_handle(cx), cx);
+        self.terminals.groups[gi].insert_after_active(view);
+        self.terminals.created = true;
         cx.notify();
+    }
+
+    pub(crate) fn kill_terminal_pane(&mut self, group_idx: usize, pane_idx: usize, cx: &mut Context<Self>) {
+        if group_idx >= self.terminals.groups.len() {
+            return;
+        }
+        let Some(view) = self.terminals.groups[group_idx].remove_pane(pane_idx) else {
+            return;
+        };
+        view.update(cx, |v, _| v.kill());
+        if self.terminals.groups[group_idx].panes.is_empty() {
+            self.terminals.groups.remove(group_idx);
+            if group_idx < self.terminals.active_group {
+                self.terminals.active_group -= 1;
+            }
+            self.terminals.active_group = self.terminals.active_group.min(self.terminals.groups.len().saturating_sub(1));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_select_default_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (profiles, default_name) = self.terminal_profiles(cx);
+        let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
+        let current_default = edoctsur_terminal::default_profile(&resolved, default_name.as_deref())
+            .map(|p| p.name.clone());
+        let items = resolved
+            .into_iter()
+            .map(|p| {
+                let is_default = current_default.as_deref() == Some(p.name.as_str());
+                crate::quick_input::QuickItem {
+                    label: p.name.clone(),
+                    label_hits: Vec::new(),
+                    description: Some(if is_default {
+                        format!("{} (Default)", p.path.display())
+                    } else {
+                        p.path.display().to_string()
+                    }),
+                    description_hits: Vec::new(),
+                    keybinding: None,
+                    icon: Some(p.icon.into()),
+                    action: crate::quick_input::QuickAction::SetDefaultProfile(p.name),
+                    separator: None,
+                }
+            })
+            .collect();
+        self.open_quick_pick("Select your default terminal profile", items, window, cx);
     }
 
     pub fn folder_name(&self) -> Option<String> {
@@ -274,6 +383,15 @@ impl Workbench {
         match id {
             "workbench.action.toggleSidebarVisibility" => self.layout.sidebar_visible = !self.layout.sidebar_visible,
             "workbench.action.togglePanel" => self.layout.panel_visible = !self.layout.panel_visible,
+            // Code-OSS `panelActions.ts:307-316`.
+            "workbench.action.toggleMaximizedPanel" => {
+                if !self.layout.panel_visible {
+                    self.layout.panel_visible = true;
+                    self.layout.panel_maximized = true;
+                } else {
+                    self.layout.panel_maximized = !self.layout.panel_maximized;
+                }
+            }
             "workbench.actions.view.problems" => {
                 if self.layout.panel_visible && self.panel_tab == 0 {
                     self.layout.panel_visible = false;
@@ -627,7 +745,7 @@ impl Workbench {
                 }),
             },
         ];
-        self.show_context_menu(crate::context_menu::ContextMenu { at, entries, above: false }, cx);
+        self.show_context_menu(crate::context_menu::ContextMenu { at, entries, above: false, open_submenu: None }, cx);
     }
 
     pub(crate) fn open_keybinding_context_menu(
@@ -752,7 +870,7 @@ impl Workbench {
             }),
         });
 
-        self.show_context_menu(ContextMenu { at, entries, above: false }, cx);
+        self.show_context_menu(ContextMenu { at, entries, above: false, open_submenu: None }, cx);
     }
 
     pub(crate) fn context_keys(&self, window: &Window, cx: &App) -> ContextKeys {
@@ -807,11 +925,12 @@ impl Workbench {
 
         ctx.set_bool("terminalProcessSupported", cfg!(windows));
         ctx.set_bool("terminalHasBeenCreated", self.terminals.created);
-        let active_terminal = self.terminals.list.get(self.terminals.active);
+        let active_terminal = self.terminals.active_view();
         let terminal_focus = self.focused_terminal(window, cx).is_some();
         let terminal_text_selected = active_terminal.is_some_and(|v| v.read(cx).has_selection());
         let terminal_alt_buffer = active_terminal.is_some_and(|v| v.read(cx).instance.screen.modes().alt_screen);
         ctx.set_bool("terminalFocus", terminal_focus);
+        ctx.set_bool("terminalSplitPaneActive", self.terminals.is_split());
         ctx.set_bool("terminalTextSelected", terminal_text_selected);
         ctx.set_bool("terminalAltBufferActive", terminal_alt_buffer);
         ctx
@@ -824,8 +943,7 @@ impl Workbench {
     /// The terminal that has the keyboard, if one does.
     pub(crate) fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
         self.terminals
-            .list
-            .get(self.terminals.active)
+            .active_view()
             .filter(|v| self.terminal_shown() && v.focus_handle(cx).is_focused(window))
     }
 
@@ -963,6 +1081,7 @@ impl Workbench {
         let view = window.viewport_size();
         let (w, h) = (f32::from(view.width), f32::from(view.height));
         let s = ui_scale(cx);
+        self.layout.init_defaults(w, h, s);
         let parts = compute(w, h, &self.layout, s);
         match sash {
             Sash::Side => {
@@ -974,6 +1093,21 @@ impl Workbench {
                 if let Some(p) = parts.panel {
                     resize_panel(h, &mut self.layout, p.y + p.h - f32::from(ev.position.y), s);
                 }
+            }
+            Sash::TerminalPane { sash_idx, last_x } => {
+                let x = f32::from(ev.position.x);
+                let delta = (x - last_x) / s;
+                self.sash = Some(Sash::TerminalPane { sash_idx, last_x: x });
+                let total_w = self.terminals.pane_area_width;
+                if let Some(group) = self.terminals.active_group_mut() {
+                    crate::terminal::TerminalGroup::drag_sash_px(&mut group.sizes, sash_idx, total_w, delta);
+                }
+            }
+            Sash::TerminalTabs { last_x } => {
+                let x = f32::from(ev.position.x);
+                let delta = (last_x - x) / s;
+                self.sash = Some(Sash::TerminalTabs { last_x: x });
+                self.terminals.set_tabs_width(self.terminals.tabs_width + delta);
             }
         }
         cx.notify();
@@ -992,7 +1126,7 @@ impl Workbench {
             }),
         );
         match which {
-            Sash::Side => base.cursor_col_resize(),
+            Sash::Side | Sash::TerminalPane { .. } | Sash::TerminalTabs { .. } => base.cursor_col_resize(),
             Sash::Panel => base.cursor_row_resize(),
         }
     }
@@ -1012,7 +1146,7 @@ impl Render for Workbench {
         }
         self.sync_dirty(cx);
         // A hidden terminal gives the keyboard back, or no key binding would reach the workbench.
-        if !self.terminal_shown() && self.terminals.list.iter().any(|v| v.focus_handle(cx).is_focused(window)) {
+        if !self.terminal_shown() && self.terminals.all_views().any(|v| v.focus_handle(cx).is_focused(window)) {
             self.focus_active_editor(window, cx);
         }
         let title = self.title();
@@ -1023,7 +1157,9 @@ impl Render for Workbench {
         self.status = self.area.active_view().map(|e| e.read(cx).status());
         let s = ui_scale(cx);
         let view = window.viewport_size();
-        let parts = compute(f32::from(view.width), f32::from(view.height), &self.layout, s);
+        let (w, h) = (f32::from(view.width), f32::from(view.height));
+        self.layout.init_defaults(w, h, s);
+        let parts = compute(w, h, &self.layout, s);
         let half = 2.0 * s;
         let sash_w = 4.0 * s;
         let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - half, y: r.y, w: sash_w, h: r.h }, Sash::Side, cx));
@@ -1484,5 +1620,23 @@ mod tests {
         ] {
             assert!(theme.color(key).is_some(), "missing theme color key {key}");
         }
+    }
+
+    #[gpui::test]
+    fn default_layout_sizes_stay_fixed_after_window_resize(cx: &mut TestAppContext) {
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(UiScale(1.25));
+        });
+        let win = cx.open_window(size(px(1184.0), px(792.0)), |window, cx| Workbench::new(None, window, cx));
+        cx.run_until_parked();
+        let state = win.read_with(cx, |wb, _| LayoutState { panel_visible: true, ..wb.layout }).unwrap();
+        let before = compute(1184.0, 792.0, &state, 1.25);
+        let after = compute(1600.0, 1000.0, &state, 1.25);
+        assert!((before.side_bar.unwrap().w - 236.8 * 1.25).abs() < 0.01);
+        assert!((before.panel.unwrap().h - 211.2 * 1.25).abs() < 0.01);
+        assert_eq!(after.side_bar.unwrap().w, before.side_bar.unwrap().w);
+        assert_eq!(after.panel.unwrap().h, before.panel.unwrap().h);
     }
 }

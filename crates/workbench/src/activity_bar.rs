@@ -111,7 +111,7 @@ impl Workbench {
             entry("Settings", "workbench.action.openSettings"),
             entry("Keyboard Shortcuts", "workbench.action.openGlobalKeybindings"),
         ];
-        self.show_context_menu(ContextMenu { at, entries, above: true }, cx);
+        self.show_context_menu(ContextMenu { at, entries, above: true, open_submenu: None }, cx);
     }
 }
 
@@ -147,6 +147,7 @@ mod tests {
                 .map(|e| match e {
                     MenuEntry::Separator => None,
                     MenuEntry::Action { label, keys, .. } => Some((label.as_str(), keys.as_deref())),
+                    MenuEntry::Submenu { label, .. } => Some((label.as_str(), None)),
                 })
                 .collect();
             assert_eq!(

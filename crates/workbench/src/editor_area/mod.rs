@@ -98,6 +98,15 @@ impl Workbench {
         self.tabs_changed(true, window, cx);
     }
 
+    /// Opens the Settings editor tab and applies `query` to its search bar.
+    pub fn open_settings_filtered(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings(window, cx);
+        if let Some(TabContent::Settings(ed)) = self.area.content.values().find(|c| matches!(c, TabContent::Settings(_))) {
+            let ed = ed.clone();
+            ed.update(cx, |ed, cx| ed.search(query, cx));
+        }
+    }
+
     /// Opens the Settings editor tab, or activates and focuses it if already open.
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((&id, _)) = self.area.content.iter().find(|(_, c)| matches!(c, TabContent::Settings(_))) {
