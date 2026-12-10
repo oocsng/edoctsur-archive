@@ -1018,6 +1018,7 @@ mod tests {
                 .map(|e| match e {
                     MenuEntry::Separator => ("sep", String::new(), true),
                     MenuEntry::Action { label, enabled, .. } => ("act", label.clone(), *enabled),
+                    MenuEntry::Submenu { label, .. } => ("sub", label.clone(), true),
                 })
                 .collect()
         };

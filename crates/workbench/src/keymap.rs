@@ -161,6 +161,12 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("ctrl-shift-v", "workbench.action.terminal.paste", "terminalFocus"),
     ("ctrl-pagedown", "workbench.action.terminal.focusNext", "terminalFocus"),
     ("ctrl-pageup", "workbench.action.terminal.focusPrevious", "terminalFocus"),
+    // Code-OSS `terminalActions.ts:409-436,1058-1064`.
+    ("ctrl-shift-5", "workbench.action.terminal.split", "terminalFocus"),
+    ("alt-right", "workbench.action.terminal.focusNextPane", "terminalFocus && terminalSplitPaneActive"),
+    ("alt-down", "workbench.action.terminal.focusNextPane", "terminalFocus && terminalSplitPaneActive"),
+    ("alt-left", "workbench.action.terminal.focusPreviousPane", "terminalFocus && terminalSplitPaneActive"),
+    ("alt-up", "workbench.action.terminal.focusPreviousPane", "terminalFocus && terminalSplitPaneActive"),
     ("ctrl-alt-pageup", "workbench.action.terminal.scrollUp", "terminalFocus && !terminalAltBufferActive"),
     ("ctrl-alt-pagedown", "workbench.action.terminal.scrollDown", "terminalFocus && !terminalAltBufferActive"),
     ("shift-pageup", "workbench.action.terminal.scrollUpPage", "terminalFocus && !terminalAltBufferActive"),

@@ -39,11 +39,18 @@ pub struct LayoutState {
     pub sidebar_width: f32,
     pub panel_visible: bool,
     pub panel_height: f32,
+    pub panel_maximized: bool,
 }
 
 impl Default for LayoutState {
     fn default() -> Self {
-        Self { sidebar_visible: true, sidebar_width: SIDEBAR_DEFAULT, panel_visible: false, panel_height: PANEL_DEFAULT }
+        Self {
+            sidebar_visible: true,
+            sidebar_width: SIDEBAR_DEFAULT,
+            panel_visible: false,
+            panel_height: PANEL_DEFAULT,
+            panel_maximized: false,
+        }
     }
 }
 
@@ -77,8 +84,16 @@ pub fn compute(window_w: f32, window_h: f32, s: &LayoutState, scale: f32) -> Par
     let side_w = if s.sidebar_visible { (s.sidebar_width * scale).min((w - side_x).max(0.0)) } else { 0.0 };
     let editor_x = (side_x + side_w + gap).min(w);
     let editor_w = (w - editor_x - gap).max(0.0);
-    let panel_h = if s.panel_visible { (s.panel_height * scale).min(card_h) } else { 0.0 };
-    let editor_h = if s.panel_visible { (card_h - panel_h - gap).max(0.0) } else { card_h };
+    let panel_h = if s.panel_visible {
+        if s.panel_maximized { card_h } else { (s.panel_height * scale).min(card_h) }
+    } else {
+        0.0
+    };
+    let editor_h = if s.panel_visible {
+        if s.panel_maximized { 0.0 } else { (card_h - panel_h - gap).max(0.0) }
+    } else {
+        card_h
+    };
     Parts {
         title_bar: rect(0.0, 0.0, w, title_h),
         activity_bar: rect(activity_x, body_y, activity_w, card_h),
@@ -98,6 +113,7 @@ pub fn resize_sidebar(window_w: f32, s: &mut LayoutState, new_width: f32, scale:
 
 /// Clamped to [PANEL_MIN, editor card height - CARD_GAP - TAB_HEIGHT].
 pub fn resize_panel(window_h: f32, s: &mut LayoutState, new_height: f32, scale: f32) {
+    s.panel_maximized = false;
     let area = window_h / scale - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT - CARD_GAP;
     let max = (area - CARD_GAP - TAB_HEIGHT).max(PANEL_MIN);
     s.panel_height = (new_height / scale).clamp(PANEL_MIN, max);
