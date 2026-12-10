@@ -178,6 +178,17 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("ctrl-down", "workbench.action.terminal.scrollToNextCommand", "terminalFocus"),
     ("ctrl-g", "workbench.action.terminal.goToRecentDirectory", "terminalFocus"),
     ("ctrl-alt-r", "workbench.action.terminal.runRecentCommand", "terminalFocus"),
+    // Code-OSS `terminal.find.contribution.ts:104-238`.
+    ("ctrl-f", "workbench.action.terminal.focusFind", "terminalFindFocused || terminalFocusInAny"),
+    ("escape", "workbench.action.terminal.hideFind", "terminalFocusInAny && terminalFindVisible"),
+    ("shift-escape", "workbench.action.terminal.hideFind", "terminalFocusInAny && terminalFindVisible"),
+    ("alt-r", "workbench.action.terminal.toggleFindRegex", "terminalFindVisible"),
+    ("alt-w", "workbench.action.terminal.toggleFindWholeWord", "terminalFindVisible"),
+    ("alt-c", "workbench.action.terminal.toggleFindCaseSensitive", "terminalFindVisible"),
+    ("f3", "workbench.action.terminal.findNext", "terminalFocusInAny || terminalFindFocused"),
+    ("shift-enter", "workbench.action.terminal.findNext", "terminalFindInputFocused"),
+    ("shift-f3", "workbench.action.terminal.findPrevious", "terminalFocusInAny || terminalFindFocused"),
+    ("enter", "workbench.action.terminal.findPrevious", "terminalFindInputFocused"),
     // Code-OSS `terminal.suggest.contribution.ts:440-616` (ordered lowest precedence first).
     (
         "ctrl-space",
