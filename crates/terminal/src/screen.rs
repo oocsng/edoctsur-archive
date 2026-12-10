@@ -957,6 +957,20 @@ impl Screen {
         std::mem::take(&mut self.state.responses)
     }
 
+    /// VS Code's "Clear": the cursor's line becomes the first line; everything else, scrollback included, goes.
+    // shortcut: ConPTY isn't told, so a full repaint from it can bring old rows back; call ClearPseudoConsole if users see that.
+    pub fn clear(&mut self) {
+        let (cols, rows) = (self.state.cols, self.state.rows);
+        let scrollback = self.scrollback_len();
+        let buf = if self.state.alt_active { &mut self.state.alternate } else { &mut self.state.primary };
+        let mut line = buf.lines.remove(scrollback + usize::from(buf.cursor_y)).expect("cursor line");
+        line.wrapped = false;
+        buf.lines.clear();
+        buf.lines.push_back(line);
+        buf.lines.resize_with(usize::from(rows), || Line::blank(cols, Color::Default));
+        buf.cursor_y = 0;
+    }
+
     // shortcut: no reflow on resize; ConPTY repaints the screen after a resize, so only old scrollback keeps its old wrapping. Upgrade if users see it.
     pub fn resize(&mut self, cols: u16, rows: u16) {
         let cols = cols.max(1);

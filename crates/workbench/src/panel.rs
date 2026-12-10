@@ -1,10 +1,12 @@
 use crate::app::{Workbench, at};
 use crate::colors::{color, color_or};
 use crate::editor_view::EditorFont;
+use crate::find_widget::tooltip;
+use crate::icons::icon;
 use crate::layout::*;
 use crate::lsp::LanguageServersGlobal;
 use crate::scale::ui_scale;
-use gpui::{AnyElement, Context, Focusable, InteractiveElement, IntoElement, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, div, prelude::*, px, uniform_list};
+use gpui::{AnyElement, Context, InteractiveElement, IntoElement, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, div, prelude::*, px, uniform_list};
 use std::ops::Range;
 
 const TABS: &[&str] = &["Problems", "Output", "Debug Console", "Terminal", "Ports"];
@@ -12,6 +14,10 @@ const PILL_HEIGHT: f32 = 24.0;
 const PILL_INSET_X: f32 = 2.0;
 const PILL_PADDING_X: f32 = 8.0;
 const PILL_RADIUS: f32 = 4.0;
+/// Code-OSS `TerminalTabsListSizes`: default width and row height.
+const TERMINAL_TABS_WIDTH: f32 = 120.0;
+const TERMINAL_TAB_HEIGHT: f32 = 22.0;
+const ACTION_SIZE: f32 = 22.0;
 
 impl Workbench {
     pub(crate) fn render_panel(&mut self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
@@ -63,13 +69,39 @@ impl Workbench {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.panel_tab = i;
                     if i == 3 {
-                        match this.terminals.list.get(this.terminals.active) {
-                            Some(v) => window.focus(&v.focus_handle(cx), cx),
-                            None => this.new_terminal(window, cx),
-                        }
+                        this.focus_terminal(window, cx);
                     }
                     cx.notify();
                 }))
+        });
+        let tabs: Vec<_> = tabs.collect();
+        let terminal_actions = (self.panel_tab == 3).then(|| {
+            let fg = color_or(cx, &["surface.foreground", "foreground"]);
+            let hover = color(cx, "toolbar.hoverBackground");
+            let action = |label: &'static str, glyph: &'static str, command: &'static str, cx: &mut Context<Self>| {
+                div()
+                    .id(label)
+                    .debug_selector(move || format!("panel-action:{label}"))
+                    .size(px(ACTION_SIZE * s))
+                    .rounded(px(PILL_RADIUS * s))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(hover))
+                    .tooltip(tooltip(label))
+                    .child(icon(glyph, 16. * s, fg))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.run_command(command, window, cx);
+                    }))
+            };
+            div()
+                .ml_auto()
+                .flex()
+                .items_center()
+                .gap(px(4. * s))
+                .child(action("New Terminal", "add", "workbench.action.terminal.new", cx))
+                .child(action("Kill Terminal", "trash", "workbench.action.terminal.kill", cx))
         });
         at(r)
             .debug_selector(|| "panel".into())
@@ -90,11 +122,12 @@ impl Workbench {
                     .items_stretch()
                     .pl(px(2. * s))
                     .pr(px(4. * s))
-                    .children(tabs),
+                    .children(tabs)
+                    .children(terminal_actions),
             )
             .when(self.panel_tab == 0, |d| d.child(self.render_problems_tab(cx)))
             .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(cx)))
-            .when(self.panel_tab == 3, |d| d.child(self.render_terminal_tab()))
+            .when(self.panel_tab == 3, |d| d.child(self.render_terminal_tab(cx)))
     }
 
     fn render_output_tab(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -151,7 +184,7 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn render_terminal_tab(&self) -> AnyElement {
+    fn render_terminal_tab(&self, cx: &mut Context<Self>) -> AnyElement {
         let active = self.terminals.list.get(self.terminals.active).cloned();
         div()
             .debug_selector(|| "panel-terminal".into())
@@ -159,8 +192,75 @@ impl Workbench {
             .min_h_0()
             .w_full()
             .flex()
+            .child(div().flex_1().min_w_0().h_full().flex().flex_col().children(active))
+            // Code-OSS `terminal.integrated.tabs.hideCondition`: "singleTerminal".
+            .children((self.terminals.list.len() > 1).then(|| self.render_terminal_tabs(cx)))
+            .into_any_element()
+    }
+
+    fn render_terminal_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        let s = ui_scale(cx);
+        let fg = color_or(cx, &["surface.foreground", "foreground"]);
+        let active_bg = color(cx, "list.inactiveSelectionBackground");
+        let hover_bg = color(cx, "list.hoverBackground");
+        let rows: Vec<_> = self
+            .terminals
+            .list
+            .iter()
+            .enumerate()
+            .map(|(i, view)| {
+                let active = self.terminals.active == i;
+                let title = view.read(cx).title().to_string();
+                div()
+                    .id(("terminal-tab", i))
+                    .debug_selector(move || format!("terminal-tab:{i}"))
+                    .group("terminal-tab")
+                    .relative()
+                    .h(px(TERMINAL_TAB_HEIGHT * s))
+                    .flex_none()
+                    .px(px(8. * s))
+                    .flex()
+                    .items_center()
+                    .gap(px(4. * s))
+                    .cursor_pointer()
+                    .text_size(px(13. * s))
+                    .when(active, |d| d.bg(active_bg))
+                    .when(!active, |d| d.hover(move |d| d.bg(hover_bg)))
+                    .when(active, |d| d.child(div().debug_selector(|| "terminal-tab-active".into()).absolute().inset_0()))
+                    .child(icon("terminal", 16. * s, fg))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(
+                        div()
+                            .id(("terminal-tab-kill", i))
+                            .debug_selector(move || format!("terminal-tab-kill:{i}"))
+                            .flex_none()
+                            .opacity(0.)
+                            .group_hover("terminal-tab", |d| d.opacity(1.))
+                            .tooltip(tooltip("Kill Terminal"))
+                            .child(icon("trash", 16. * s, fg))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.close_terminal(i, window, cx);
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.terminals.active = i;
+                        this.focus_terminal(window, cx);
+                    }))
+            })
+            .collect();
+        div()
+            .id("terminal-tabs")
+            .debug_selector(|| "terminal-tabs".into())
+            .w(px(TERMINAL_TABS_WIDTH * s))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(color_or(cx, &["panel.border", "surface.border", "widget.border"]))
+            .flex()
             .flex_col()
-            .children(active)
+            .children(rows)
             .into_any_element()
     }
 }

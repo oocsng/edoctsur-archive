@@ -3,7 +3,7 @@
 //! A chord is two keystrokes separated by a space, as in "ctrl-k ctrl-o".
 //! VS Code has no command id for Enter (it is typed text), so `enter` maps to our own "type.enter".
 use crate::keybindings::UserBinding;
-use crate::when::ContextKeys;
+use crate::when::{ContextKeys, Expr};
 use edoctsur_editor::Command;
 
 #[derive(Clone, Debug, Default)]
@@ -40,17 +40,17 @@ impl Keymap {
         })
     }
 
-    /// True when `keystroke` has a default binding that is suppressed by a user `-command` entry under `ctx`.
+    /// True when `keystroke` has default bindings under `ctx` and user `-command` entries suppress all of them.
     pub fn is_default_removed(&self, keystroke: &str, ctx: &ContextKeys) -> bool {
-        default_command_for(keystroke).is_some_and(|cmd| self.is_removed(keystroke, cmd, ctx))
+        let mut defaults = defaults_for(keystroke, ctx).peekable();
+        defaults.peek().is_some() && defaults.all(|cmd| self.is_removed(keystroke, cmd, ctx))
     }
 
     pub fn command_for(&self, keystroke: &str, ctx: &ContextKeys) -> Option<&str> {
         if let Some(cmd) = self.user_command_for(keystroke, ctx) {
             return Some(cmd);
         }
-        let default = default_command_for(keystroke)?;
-        if self.is_removed(keystroke, default, ctx) { None } else { Some(default) }
+        defaults_for(keystroke, ctx).find(|cmd| !self.is_removed(keystroke, cmd, ctx))
     }
 
     pub fn is_chord_prefix(&self, keystroke: &str) -> bool {
@@ -86,6 +86,8 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-p", "workbench.action.quickOpen"),
     ("ctrl-g", "workbench.action.gotoLine"),
     ("ctrl-,", "workbench.action.openSettings"),
+    ("ctrl-`", "workbench.action.terminal.toggleTerminal"),
+    ("ctrl-shift-`", "workbench.action.terminal.new"),
     ("ctrl-k ctrl-s", "workbench.action.openGlobalKeybindings"),
     ("left", "cursorLeft"),
     ("shift-left", "cursorLeftSelect"),
@@ -151,6 +153,36 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("alt-enter", "editor.action.selectAllMatches"),
 ];
 
+/// Defaults with a `when` clause, as (keystroke, command id, when). A matching one beats `KEYMAP`.
+pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
+    ("ctrl-c", "workbench.action.terminal.copyAndClearSelection", "terminalTextSelected && terminalFocus"),
+    ("ctrl-shift-c", "workbench.action.terminal.copySelection", "terminalTextSelected && terminalFocus"),
+    ("ctrl-v", "workbench.action.terminal.paste", "terminalFocus"),
+    ("ctrl-shift-v", "workbench.action.terminal.paste", "terminalFocus"),
+    ("ctrl-pagedown", "workbench.action.terminal.focusNext", "terminalFocus"),
+    ("ctrl-pageup", "workbench.action.terminal.focusPrevious", "terminalFocus"),
+    ("ctrl-alt-pageup", "workbench.action.terminal.scrollUp", "terminalFocus && !terminalAltBufferActive"),
+    ("ctrl-alt-pagedown", "workbench.action.terminal.scrollDown", "terminalFocus && !terminalAltBufferActive"),
+    ("shift-pageup", "workbench.action.terminal.scrollUpPage", "terminalFocus && !terminalAltBufferActive"),
+    ("shift-pagedown", "workbench.action.terminal.scrollDownPage", "terminalFocus && !terminalAltBufferActive"),
+    ("ctrl-home", "workbench.action.terminal.scrollToTop", "terminalFocus && !terminalAltBufferActive"),
+    ("ctrl-end", "workbench.action.terminal.scrollToBottom", "terminalFocus && !terminalAltBufferActive"),
+];
+
+/// Every default binding as (keystroke, command id, when), lowest precedence first.
+pub fn default_bindings() -> impl DoubleEndedIterator<Item = (&'static str, &'static str, Option<&'static str>)> {
+    let plain = KEYMAP.iter().map(|&(k, c)| (k, c, None));
+    plain.chain(WHEN_KEYMAP.iter().map(|&(k, c, w)| (k, c, Some(w))))
+}
+
+/// Default commands for `keystroke` that apply under `ctx`, highest precedence first.
+fn defaults_for<'a>(keystroke: &'a str, ctx: &'a ContextKeys) -> impl Iterator<Item = &'static str> + 'a {
+    default_bindings()
+        .rev()
+        .filter(move |(k, _, when)| *k == keystroke && when.is_none_or(|w| Expr::parse(w).is_ok_and(|e| e.eval(ctx))))
+        .map(|(_, c, _)| c)
+}
+
 /// The editor command behind a command id; `page` is the number of lines a page key moves. Paste is not here: it needs the clipboard.
 pub fn editor_command(id: &str, page: u32) -> Option<Command> {
     let (base, select) = id.strip_suffix("Select").map_or((id, false), |b| (b, true));
@@ -189,6 +221,7 @@ pub fn editor_command(id: &str, page: u32) -> Option<Command> {
     Some(cmd)
 }
 
+/// The context-free default, for text inputs: bindings with a `when` clause never apply there.
 pub fn default_command_for(keystroke: &str) -> Option<&'static str> {
     KEYMAP.iter().find(|(k, _)| *k == keystroke).map(|(_, c)| *c)
 }
@@ -196,7 +229,7 @@ pub fn default_command_for(keystroke: &str) -> Option<&'static str> {
 pub fn command_for<'a>(cx: &'a gpui::App, keystroke: &str, ctx: &ContextKeys) -> Option<&'a str> {
     match cx.try_global::<Keymap>() {
         Some(km) => km.command_for(keystroke, ctx),
-        None => default_command_for(keystroke),
+        None => defaults_for(keystroke, ctx).next(),
     }
 }
 
@@ -246,6 +279,15 @@ mod tests {
         let mut seen = HashSet::new();
         for (k, _) in KEYMAP {
             assert!(seen.insert(*k), "{k}");
+        }
+    }
+
+    #[test]
+    fn when_clauses_parse_and_never_repeat() {
+        let mut seen = HashSet::new();
+        for (k, _, when) in WHEN_KEYMAP {
+            assert!(Expr::parse(when).is_ok(), "{when}");
+            assert!(seen.insert((*k, *when)), "{k} {when}");
         }
     }
 

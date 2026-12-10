@@ -1,7 +1,7 @@
 //! Effective keybinding rows for the Keyboard Shortcuts editor, command palette, and menus.
 
 use crate::commands::{COMMANDS, palette_label};
-use crate::keymap::{KEYMAP, Keymap};
+use crate::keymap::{Keymap, default_bindings};
 use icu_collator::options::CollatorOptions;
 use icu_collator::{CollatorBorrowed, CollatorPreferences};
 use std::cmp::Ordering;
@@ -51,7 +51,7 @@ pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
 }
 
 /// Effective keybinding rows ordered by precedence (highest first):
-/// user entries in reverse file order, surviving defaults in reverse `KEYMAP` order,
+/// user entries in reverse file order, surviving defaults in reverse `default_bindings` order,
 /// then unbound `COMMANDS` entries.
 pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
     let mut rows = Vec::new();
@@ -74,7 +74,7 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
         });
     }
 
-    for &(keys, command) in KEYMAP.iter().rev() {
+    for (keys, command, when) in default_bindings().rev() {
         if is_default_removed(keymap, keys, command) {
             continue;
         }
@@ -83,7 +83,7 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
             command: command.to_string(),
             label: command_label(command),
             keys: Some(keys.to_string()),
-            when: None,
+            when: when.map(str::to_string),
             source: Source::System,
         });
     }
@@ -91,7 +91,7 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
     for cmd in COMMANDS {
         if !bound_commands.contains(cmd.id) {
             // Code-OSS: an unbound command that has a default keybinding (now removed) counts as User
-            let has_default = KEYMAP.iter().any(|&(_, c)| c == cmd.id);
+            let has_default = default_bindings().any(|(_, c, _)| c == cmd.id);
             rows.push(KeybindingRow {
                 command: cmd.id.to_string(),
                 label: Some(palette_label(cmd)),
@@ -135,10 +135,9 @@ pub fn effective_keys(keymap: &Keymap, command: &str) -> Option<String> {
         return (!b.keys.is_empty()).then(|| b.keys.clone());
     }
     // The first default is the primary key VS Code shows (Ctrl+Shift+P before F1, Ctrl+F4 before Ctrl+W).
-    KEYMAP
-        .iter()
-        .find(|(k, c)| *c == command && !is_default_removed(keymap, k, c))
-        .map(|(k, _)| (*k).to_string())
+    default_bindings()
+        .find(|(k, c, _)| *c == command && !is_default_removed(keymap, k, c))
+        .map(|(k, _, _)| k.to_string())
 }
 
 /// Formats edoctsur's keystroke form (`"ctrl-shift-p"`, `"ctrl-k ctrl-s"`) into VS Code's

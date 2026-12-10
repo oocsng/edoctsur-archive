@@ -67,7 +67,7 @@ const MENUS: &[(&str, &[Item])] = &[
     ),
     ("Go", &[]),
     ("Run", &[]),
-    ("Terminal", &[]),
+    ("Terminal", &[Cmd("New Terminal", "workbench.action.terminal.new")]),
     ("Help", &[]),
 ];
 
@@ -359,6 +359,14 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("workbench.action.openSettings").is_some(), "File entries replace the list");
         assert!(vcx.debug_bounds("menu-sub-File").is_none());
+    }
+
+    #[gpui::test]
+    fn terminal_menu(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ThemeGlobal(load_dark_2026())));
+        let (_, items) = MENUS.iter().find(|(name, _)| *name == "Terminal").expect("Terminal menu");
+        assert!(matches!(items.first(), Some(Cmd("New Terminal", "workbench.action.terminal.new"))));
+        assert_eq!(cx.update(|cx| shortcut_text("workbench.action.terminal.new", cx)), "Ctrl+Shift+`");
     }
 
     #[gpui::test]

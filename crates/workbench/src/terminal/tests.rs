@@ -648,3 +648,257 @@ fn hiding_the_panel_returns_the_keyboard(cx: &mut TestAppContext) {
     assert!(wb.read_with(vcx, |wb, _| wb.layout.panel_visible), "Ctrl+J must still work after the panel hid");
     assert!(take_writes(&view, vcx).is_empty());
 }
+
+const COMMAND_TITLES: &[(&str, &str)] = &[
+    ("new", "Create New Terminal"),
+    ("kill", "Kill the Active Terminal Instance"),
+    ("focus", "Focus Terminal"),
+    ("focusNext", "Focus Next Terminal Group"),
+    ("focusPrevious", "Focus Previous Terminal Group"),
+    ("copySelection", "Copy Selection"),
+    ("copyAndClearSelection", "Copy and Clear Selection"),
+    ("paste", "Paste into Active Terminal"),
+    ("selectAll", "Select All"),
+    ("clear", "Clear"),
+    ("scrollUp", "Scroll Up (Line)"),
+    ("scrollDown", "Scroll Down (Line)"),
+    ("scrollUpPage", "Scroll Up (Page)"),
+    ("scrollDownPage", "Scroll Down (Page)"),
+    ("scrollToTop", "Scroll to Top"),
+    ("scrollToBottom", "Scroll to Bottom"),
+];
+
+#[test]
+fn commands_registered() {
+    let find = |id: &str| crate::commands::COMMANDS.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("missing {id}"));
+    let toggle = find("workbench.action.terminal.toggleTerminal");
+    assert_eq!((toggle.title, toggle.category), ("Toggle Terminal", Some("View")));
+    for (name, title) in COMMAND_TITLES {
+        let c = find(&format!("workbench.action.terminal.{name}"));
+        assert_eq!((c.title, c.category), (*title, Some("Terminal")), "{name}");
+    }
+}
+
+#[test]
+fn default_keys() {
+    let km = crate::keymap::Keymap::default();
+    let ctx = |focus: bool, selected: bool, alt: bool| {
+        let mut c = crate::when::ContextKeys::new();
+        c.set_bool("terminalFocus", focus);
+        c.set_bool("terminalTextSelected", selected);
+        c.set_bool("terminalAltBufferActive", alt);
+        c
+    };
+    let term = |keys: &str, c: &crate::when::ContextKeys| {
+        km.command_for(keys, c).and_then(|id| id.strip_prefix("workbench.action.terminal.")).map(str::to_string)
+    };
+    let nowhere = ctx(false, false, false);
+    assert_eq!(term("ctrl-`", &nowhere).as_deref(), Some("toggleTerminal"));
+    assert_eq!(term("ctrl-shift-`", &nowhere).as_deref(), Some("new"));
+
+    let selected = ctx(true, true, false);
+    assert_eq!(term("ctrl-c", &selected).as_deref(), Some("copyAndClearSelection"));
+    assert_eq!(term("ctrl-shift-c", &selected).as_deref(), Some("copySelection"));
+    let focused = ctx(true, false, false);
+    assert_eq!(km.command_for("ctrl-c", &focused), Some("editor.action.clipboardCopyAction"));
+    assert_eq!(term("ctrl-shift-c", &focused), None);
+
+    for (keys, cmd) in [("ctrl-v", "paste"), ("ctrl-shift-v", "paste"), ("ctrl-pagedown", "focusNext"), ("ctrl-pageup", "focusPrevious")] {
+        assert_eq!(term(keys, &focused).as_deref(), Some(cmd), "{keys}");
+        assert_eq!(term(keys, &nowhere), None, "{keys} without terminal focus");
+    }
+    for (keys, cmd) in [
+        ("ctrl-alt-pageup", "scrollUp"),
+        ("ctrl-alt-pagedown", "scrollDown"),
+        ("shift-pageup", "scrollUpPage"),
+        ("shift-pagedown", "scrollDownPage"),
+        ("ctrl-home", "scrollToTop"),
+        ("ctrl-end", "scrollToBottom"),
+    ] {
+        assert_eq!(term(keys, &focused).as_deref(), Some(cmd), "{keys}");
+        assert_eq!(term(keys, &ctx(true, false, true)), None, "{keys} in the alt buffer");
+        assert_eq!(term(keys, &nowhere), None, "{keys} without terminal focus");
+    }
+    // Outside the terminal the editor keeps its keys.
+    assert_eq!(km.command_for("ctrl-v", &nowhere), Some("editor.action.clipboardPasteAction"));
+    assert_eq!(crate::keymap::default_command_for("ctrl-home"), Some("cursorTop"));
+
+    // Removing the terminal binding falls back to the editor's one.
+    let (user, errors) = crate::keybindings::parse(
+        r#"[
+            { "key": "ctrl+v", "command": "-workbench.action.terminal.paste" },
+            { "key": "ctrl+shift+v", "command": "-workbench.action.terminal.paste" }
+        ]"#,
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    let km = crate::keymap::Keymap::new(user);
+    assert_eq!(km.command_for("ctrl-v", &focused), Some("editor.action.clipboardPasteAction"));
+    assert!(!km.is_default_removed("ctrl-v", &focused));
+    assert!(km.is_default_removed("ctrl-shift-v", &focused));
+}
+
+fn panel_state(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> (bool, usize, usize, bool) {
+    wb.update_in(vcx, |wb, window, cx| {
+        (
+            wb.layout.panel_visible,
+            wb.panel_tab,
+            wb.terminals.list.len(),
+            wb.context_keys(window, cx).get_bool("terminalFocus"),
+        )
+    })
+}
+
+#[gpui::test]
+fn toggle_terminal(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.togglePanel", window, cx);
+        window.focus(&wb.focus_handle(cx), cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.simulate_keystrokes("ctrl-`");
+    vcx.run_until_parked();
+    let opened = panel_state(&wb, vcx);
+    vcx.simulate_keystrokes("ctrl-`");
+    vcx.run_until_parked();
+    let hidden = panel_state(&wb, vcx);
+    vcx.simulate_keystrokes("ctrl-`");
+    vcx.run_until_parked();
+    let reopened = panel_state(&wb, vcx);
+    cleanup_terminals(&wb, vcx);
+
+    assert_eq!(opened, (true, 3, 1, true));
+    assert_eq!((hidden.0, hidden.3), (false, false));
+    assert_eq!(reopened, (true, 3, 1, true), "reopening reuses the terminal");
+}
+
+#[gpui::test]
+fn tabs_list_shows_at_two(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    let active = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| (wb.terminals.list.len(), wb.terminals.active));
+
+    vcx.simulate_keystrokes("ctrl-shift-`");
+    vcx.run_until_parked();
+    let one = (active(vcx), vcx.debug_bounds("terminal-tabs").is_some());
+
+    vcx.simulate_keystrokes("ctrl-shift-`");
+    vcx.run_until_parked();
+    let two = active(vcx);
+    let list = vcx.debug_bounds("terminal-tabs");
+    let view = vcx.debug_bounds("terminal-view");
+    let row0 = vcx.debug_bounds("terminal-tab:0");
+    let row1 = vcx.debug_bounds("terminal-tab:1");
+    let highlighted = vcx.debug_bounds("terminal-tab-active");
+
+    if let Some(row0) = row0 {
+        vcx.simulate_click(row0.center(), Modifiers::none());
+        vcx.run_until_parked();
+    }
+    let clicked = (active(vcx), panel_state(&wb, vcx).3);
+
+    vcx.simulate_keystrokes("ctrl-pagedown");
+    let next = active(vcx).1;
+    vcx.simulate_keystrokes("ctrl-pageup");
+    let previous = active(vcx).1;
+
+    let ids = wb.read_with(vcx, |wb, cx| wb.terminals.list.iter().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
+    if let Some(trash) = vcx.debug_bounds("terminal-tab-kill:1") {
+        vcx.simulate_click(trash.center(), Modifiers::none());
+        vcx.run_until_parked();
+    }
+    let left = wb.read_with(vcx, |wb, cx| wb.terminals.list.iter().map(|v| v.read(cx).instance.id).collect::<Vec<_>>());
+    let list_after = vcx.debug_bounds("terminal-tabs").is_some();
+    cleanup_terminals(&wb, vcx);
+
+    assert_eq!(one, ((1, 0), false), "one terminal: no tabs list");
+    assert_eq!(two, (2, 1));
+    let (list, view) = (list.expect("tabs list"), view.expect("terminal view"));
+    assert_eq!(f32::from(list.size.width), 120.0);
+    assert!(list.origin.x >= view.right(), "the list is right of the terminal");
+    let (row0, row1) = (row0.expect("row 0"), row1.expect("row 1"));
+    assert_eq!((f32::from(row0.size.height), f32::from(row1.size.height)), (22.0, 22.0));
+    assert_eq!(highlighted.expect("active row").origin, row1.origin);
+    assert_eq!(clicked, ((2, 0), true), "clicking a row activates and focuses it");
+    assert_eq!((next, previous), (1, 0));
+    assert_eq!(left, vec![ids[0]], "the trash icon kills its own row");
+    assert!(!list_after);
+}
+
+#[gpui::test]
+fn panel_title_actions_create_and_kill(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    assert!(vcx.debug_bounds("panel-action:New Terminal").is_none(), "only on the Terminal tab");
+    let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");
+    vcx.simulate_click(tab.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let count = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| wb.terminals.list.len());
+
+    let add = vcx.debug_bounds("panel-action:New Terminal");
+    if let Some(add) = add {
+        vcx.simulate_click(add.center(), Modifiers::none());
+        vcx.run_until_parked();
+    }
+    let added = count(vcx);
+    let kill = vcx.debug_bounds("panel-action:Kill Terminal");
+    if let Some(kill) = kill {
+        vcx.simulate_click(kill.center(), Modifiers::none());
+        vcx.run_until_parked();
+    }
+    let killed = count(vcx);
+    cleanup_terminals(&wb, vcx);
+    assert_eq!((added, killed), (2, 1));
+}
+
+#[gpui::test]
+fn title_follows_the_shell(cx: &mut TestAppContext) {
+    let (_wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    assert_eq!(view.read_with(vcx, |v, _| v.title().to_string()), "Test");
+    view.update(vcx, |v, _| v.instance.screen.advance(b"\x1b]0;vim\x07"));
+    assert_eq!(view.read_with(vcx, |v, _| v.title().to_string()), "vim");
+}
+
+#[gpui::test]
+fn buffer_commands(cx: &mut TestAppContext) {
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    view.update(vcx, |v, cx| {
+        for i in 1..=100 {
+            v.instance.screen.advance(format!("line-{i}\r\n").as_bytes());
+        }
+        v.instance.screen.advance(b"prompt>");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let (max, rows) = view.read_with(vcx, |v, _| (v.instance.screen.scrollback_len(), v.instance.screen.rows() as usize));
+    let offset = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.scroll_offset);
+
+    for (keys, want) in [
+        ("ctrl-alt-pageup", 1),
+        ("ctrl-alt-pagedown", 0),
+        ("shift-pageup", rows - 1),
+        ("shift-pagedown", 0),
+        ("ctrl-home", max),
+        ("ctrl-end", 0),
+    ] {
+        vcx.simulate_keystrokes(keys);
+        assert_eq!(offset(vcx), want, "{keys}");
+    }
+    assert!(take_writes(&view, vcx).is_empty());
+
+    let run = |id: &str, vcx: &mut VisualTestContext| {
+        wb.update_in(vcx, |wb, window, cx| assert!(wb.run_command(id, window, cx), "{id}"));
+    };
+    run("workbench.action.terminal.selectAll", vcx);
+    vcx.simulate_keystrokes("ctrl-shift-c");
+    let copied = vcx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+    assert!(copied.trim_start().starts_with("line-1\n") && copied.ends_with("prompt>"), "{copied:?}");
+    assert!(view.read_with(vcx, |v, _| v.has_selection()), "Copy Selection keeps the selection");
+
+    run("workbench.action.terminal.clear", vcx);
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.instance.screen.scrollback_len(), 0);
+        assert_eq!(v.instance.screen.cursor(), (7, 0));
+        assert_eq!(screen_text(&v.instance.screen).trim_end(), "prompt>");
+        assert!(!v.has_selection());
+    });
+}

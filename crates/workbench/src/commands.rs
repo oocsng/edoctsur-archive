@@ -60,6 +60,23 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.action.openSettingsJson", title: "Open User Settings (JSON)", category: Some("Preferences") },
     CommandInfo { id: "workbench.action.openSettings", title: "Settings", category: None },
     CommandInfo { id: "workbench.action.openSettings2", title: "Open Settings (UI)", category: Some("Preferences") },
+    CommandInfo { id: "workbench.action.terminal.toggleTerminal", title: "Toggle Terminal", category: Some("View") },
+    CommandInfo { id: "workbench.action.terminal.new", title: "Create New Terminal", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.kill", title: "Kill the Active Terminal Instance", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.focus", title: "Focus Terminal", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.focusNext", title: "Focus Next Terminal Group", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.focusPrevious", title: "Focus Previous Terminal Group", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.copySelection", title: "Copy Selection", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.copyAndClearSelection", title: "Copy and Clear Selection", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.paste", title: "Paste into Active Terminal", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.selectAll", title: "Select All", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.clear", title: "Clear", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.scrollUp", title: "Scroll Up (Line)", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.scrollDown", title: "Scroll Down (Line)", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.scrollUpPage", title: "Scroll Up (Page)", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.scrollDownPage", title: "Scroll Down (Page)", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.scrollToTop", title: "Scroll to Top", category: Some("Terminal") },
+    CommandInfo { id: "workbench.action.terminal.scrollToBottom", title: "Scroll to Bottom", category: Some("Terminal") },
 ];
 
 /// Formats a command as shown in the command palette: `"Category: Title"` or `"Title"`.
@@ -73,7 +90,7 @@ pub fn palette_label(c: &CommandInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::KEYMAP;
+    use crate::keymap::default_bindings;
     use crate::title_bar::menu_command_ids;
     use std::collections::HashSet;
 
@@ -90,7 +107,7 @@ mod tests {
             assert!(seen.insert(c.id), "duplicate command id in COMMANDS: {}", c.id);
             assert!(!c.title.is_empty(), "empty title for {}", c.id);
         }
-        for (_, id) in KEYMAP {
+        for (_, id, _) in default_bindings() {
             if !is_editor_internal(id) {
                 assert!(seen.contains(id), "KEYMAP command missing from COMMANDS: {id}");
             }

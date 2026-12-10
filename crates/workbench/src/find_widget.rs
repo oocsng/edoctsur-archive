@@ -103,7 +103,7 @@ impl Render for SimpleTooltip {
     }
 }
 
-fn tooltip(label: &'static str) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
+pub(crate) fn tooltip(label: &'static str) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
     move |_, cx| cx.new(|_| SimpleTooltip(label.into())).into()
 }
 

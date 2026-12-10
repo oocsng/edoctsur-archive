@@ -306,6 +306,55 @@ impl TerminalView {
         }
     }
 
+    /// What the tabs list shows: the shell's own title if it set one, else the profile name.
+    pub(crate) fn title(&self) -> &str {
+        match self.instance.screen.title() {
+            "" => &self.instance.title,
+            title => title,
+        }
+    }
+
+    /// Commands that act on this terminal; `name` is the id after `workbench.action.terminal.`.
+    pub(crate) fn run_command(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        let page = i32::from(self.instance.screen.rows()).saturating_sub(1).max(1);
+        match name {
+            "copySelection" => {
+                self.copy_selection(cx);
+            }
+            "copyAndClearSelection" => {
+                if self.copy_selection(cx) {
+                    self.clear_selection(cx);
+                }
+            }
+            "paste" => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.paste_text(&text, cx);
+                }
+            }
+            "selectAll" => {
+                let screen = &self.instance.screen;
+                let last = screen.scrollback_len() + usize::from(screen.rows()) - 1;
+                self.selection = Some(((0, 0), (last, screen.cols())));
+                cx.notify();
+            }
+            "clear" => {
+                self.instance.screen.clear();
+                self.selection = None;
+                self.drag = None;
+                self.scroll_offset = 0;
+                cx.notify();
+            }
+            "scrollUp" => self.scroll_lines(1, cx),
+            "scrollDown" => self.scroll_lines(-1, cx),
+            "scrollUpPage" => self.scroll_lines(page, cx),
+            "scrollDownPage" => self.scroll_lines(-page, cx),
+            "scrollToTop" => self.scroll_lines(i32::MAX, cx),
+            "scrollToBottom" => self.scroll_lines(-i32::MAX, cx),
+            _ => return false,
+        }
+        true
+    }
+
     /// True when the workbench runs `command_id` instead of the shell getting its key.
     pub(crate) fn skips_shell(&self, command_id: &str) -> bool {
         should_skip_shell(command_id, &self.settings.commands_to_skip_shell)
@@ -370,23 +419,6 @@ impl TerminalView {
         // AltGr and dead keys type a character, and during a composition the keys are the IME's.
         if m.platform || !self.marked_text.is_empty() || (ev.prefer_character_input && ev.keystroke.key_char.is_some()) {
             return;
-        }
-
-        // Built-in Ctrl+C (copy-and-clear when selected, else 0x03) and Ctrl+V (paste).
-        if m.control && !m.alt && !m.shift && !m.platform {
-            if key == "c" && self.has_selection() {
-                self.copy_selection(cx);
-                self.clear_selection(cx);
-                cx.stop_propagation();
-                return;
-            }
-            if key == "v" {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.paste_text(&text, cx);
-                }
-                cx.stop_propagation();
-                return;
-            }
         }
 
         // Like xterm.js, Ctrl+Shift+letter sends nothing, so a workbench binding on it still runs.

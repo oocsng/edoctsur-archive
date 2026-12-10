@@ -125,6 +125,20 @@ pub(crate) fn keystroke_name(k: &Keystroke) -> String {
     s + &k.key
 }
 
+/// `keystroke_name` in the spelling bindings use. Windows reports Shift+` as "~" with shift
+/// dropped, so the platform mapper puts it back to "shift-`". A user binding written the raw way still wins.
+pub(crate) fn bound_keystroke_name(k: &Keystroke, cx: &App) -> String {
+    let raw = keystroke_name(k);
+    let user_has_raw = cx
+        .try_global::<Keymap>()
+        .is_some_and(|km| km.user_bindings().iter().any(|b| b.keys.split(' ').any(|part| part == raw)));
+    if user_has_raw {
+        return raw;
+    }
+    let mapped = cx.keyboard_mapper().map_key_equivalent(k.clone(), false);
+    keystroke_name(&Keystroke { modifiers: *mapped.modifiers(), key: mapped.key().to_string(), key_char: None })
+}
+
 pub(crate) fn at(r: Rect) -> Div {
     div().absolute().left(px(r.x)).top(px(r.y)).w(px(r.w)).h(px(r.h))
 }
@@ -216,17 +230,10 @@ impl Workbench {
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
 
         let view = cx.new(|cx| crate::terminal::TerminalView::spawn(id, profile, cwd, &settings, window, cx));
-        cx.subscribe_in(&view, window, |wb, view, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
+        cx.subscribe_in(&view, window, |wb, _, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
             crate::terminal::TerminalEvent::Closed(closed_id) => {
                 if let Some(idx) = wb.terminals.list.iter().position(|v| v.read(cx).instance.id == *closed_id) {
-                    let had_focus = view.focus_handle(cx).is_focused(window);
-                    wb.kill_terminal(idx, cx);
-                    if had_focus {
-                        match wb.terminals.list.get(wb.terminals.active) {
-                            Some(next) => window.focus(&next.focus_handle(cx), cx),
-                            None => wb.focus_active_editor(window, cx),
-                        }
-                    }
+                    wb.close_terminal(idx, window, cx);
                 }
             }
         })
@@ -244,11 +251,10 @@ impl Workbench {
         }
         let view = self.terminals.list.remove(index);
         view.update(cx, |v, _| v.kill());
-        if self.terminals.list.is_empty() {
-            self.terminals.active = 0;
-        } else if self.terminals.active >= self.terminals.list.len() {
-            self.terminals.active = self.terminals.list.len() - 1;
+        if index < self.terminals.active {
+            self.terminals.active -= 1;
         }
+        self.terminals.active = self.terminals.active.min(self.terminals.list.len().saturating_sub(1));
         cx.notify();
     }
 
@@ -313,6 +319,7 @@ impl Workbench {
                 self.request_quit(window, cx);
                 return true;
             }
+            _ if self.run_terminal_command(id, window, cx) => {}
             _ if self.run_area_command(id, window, cx) => {}
             _ => return false,
         }
@@ -815,7 +822,7 @@ impl Workbench {
     }
 
     /// The terminal that has the keyboard, if one does.
-    fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
+    pub(crate) fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
         self.terminals
             .list
             .get(self.terminals.active)
@@ -841,7 +848,7 @@ impl Workbench {
         {
             return;
         }
-        let key = keystroke_name(&ev.keystroke);
+        let key = bound_keystroke_name(&ev.keystroke, cx);
         if let Some(first) = self.chord.take() {
             cx.stop_propagation();
             self.leave_chord(cx);
@@ -939,7 +946,8 @@ impl Workbench {
             return cx.stop_propagation();
         }
         let ctx = self.context_keys(window, cx);
-        if let Some(id) = command_for(cx, &keystroke_name(&ev.keystroke), &ctx).map(str::to_string)
+        let key = bound_keystroke_name(&ev.keystroke, cx);
+        if let Some(id) = command_for(cx, &key, &ctx).map(str::to_string)
             && self.run_command(&id, window, cx)
         {
             cx.stop_propagation();
