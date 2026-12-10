@@ -218,6 +218,19 @@ fn kill_focuses_the_next_terminal(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn killing_the_last_terminal_hides_the_panel(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+    let visible = wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+        wb.run_command("workbench.action.terminal.kill", window, cx);
+        wb.layout.panel_visible
+    });
+    cleanup_terminals(&wb, vcx);
+    // Code-OSS terminal.integrated.hideOnLastClosed defaults to true.
+    assert!(!visible);
+}
+
+#[gpui::test]
 fn output_reaches_screen(cx: &mut TestAppContext) {
     let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
     let tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab should render");

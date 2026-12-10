@@ -29,6 +29,10 @@ impl Workbench {
     pub(crate) fn close_terminal(&mut self, index: usize, user_kill: bool, window: &mut Window, cx: &mut Context<Self>) {
         let had_focus = self.terminals.list.get(index).is_some_and(|v| v.focus_handle(cx).is_focused(window));
         self.kill_terminal(index, cx);
+        // shortcut: Code-OSS hideOnLastClosed is fixed at its default (true); add the setting when someone needs it off.
+        if self.terminals.list.is_empty() && self.panel_tab == 3 {
+            self.layout.panel_visible = false;
+        }
         match self.terminals.list.get(self.terminals.active) {
             Some(next) if had_focus || user_kill => window.focus(&next.focus_handle(cx), cx),
             None if had_focus => self.focus_active_editor(window, cx),
