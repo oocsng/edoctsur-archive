@@ -32,19 +32,28 @@ Fixed after the comparison:
 - **Kill focus** (`28954b3`): killing a terminal (the trash button, the tabs list or the command) focuses the next one, as Code-OSS's `killInstance` does. Before, no terminal was focused after the trash button.
 - **Last terminal** (`9d29133`): closing the last terminal hides the panel, as Code-OSS's `terminal.integrated.hideOnLastClosed` does by default. Before, an empty panel stayed open. The setting itself is not offered; it is fixed at its default.
 
-## Differences left
+## Differences closed after B2
 
-- **Non-zero exit:** VS Code closes the terminal and shows an error notification with an "Open Help" button. edoctsur keeps the terminal and prints the same message in it, because there is no notification service yet.
-- **Panel header:** VS Code shows the profile picker, split, maximize and close actions. edoctsur has New Terminal and Kill Terminal only.
-- **Tab icons:** VS Code shows the profile's icon (the Git logo for Git Bash); edoctsur shows the plain terminal icon. Code-OSS can also change `${process}` while a program runs; edoctsur's title stays fixed.
-- **Shell integration:** command decorations in the gutter, sticky scroll and scrollbar markers are not built.
-- **Reflow:** wrapped lines are not re-joined when the terminal gets wider; xterm.js re-joins them.
-- **Not built:** mouse-tracking modes, the cursor blink, and `terminal.integrated.minimumContrastRatio`.
-- **Selection drift:** a selection can move while output trims the scrollback.
-- **Layout:** the panel and side bar default sizes differ from VS Code. This was already so before the terminal work.
+Each item below was rechecked side by side with VS Code in a release build, using the same scratch profile, folder and driver script. Gates on `main` at `a56e2ce`: 687 passed, 0 failed; clippy clean.
+
+- **Non-zero exit** (`45ae5a2`): the terminal closes and an error toast says "The terminal process "…\bash.exe '--login', '-i'" terminated with exit code: 3." with Open Help, as in VS Code. There are now notification toasts, a status-bar bell and a notification center.
+- **Panel header** (`5130751`): the profile label, New Terminal with the profile dropdown, Split, Kill, More Actions, Maximize and Hide. Split terminals sit side by side with sashes; the tabs list marks a group with ┌ └.
+- **Tab icons and titles** (`5130751`): the Git Bash icon, and the title follows the process running in the shell, as Code-OSS's process-tree check does.
+- **Shell integration** (`701a572`, `d1ad80c`): Code-OSS's `shellIntegration-bash.sh` is injected. You get gutter circles (blue for success, red for an error, a hollow circle at the prompt), scrollbar markers, and sticky scroll that keeps the prompt's colours. Ctrl+Up and Ctrl+Down jump between commands, and Go to Recent Directory and Run Recent Command are added. `~/.bashrc` aliases still load.
+- **Terminal emulation** (`c5a3f22`): reflow on resize, the mouse-tracking modes, cursor blink, minimum contrast ratio 4.5, and the selection now follows scrollback trims.
+- **Layout defaults** (`91fb037`): the side bar takes min(300, width/4) and the panel height/3, from the window, as Code-OSS.
+- **Terminal suggest** (`cdd1222`, `81c18dc`, `6c0323e`, `a56e2ce`):
+  - the hint "Show suggestions Ctrl+Space. Start typing to dismiss or don't show this again."
+  - Ctrl+Space opens the widget with "Selection Mode: Partial (Tab)", and the list flips above the cursor over the editor when the panel is short.
+  - `cd` lists `./.git/`, `-`, `.`, `../` and `~` in VS Code's order, and `git ch` lists the git subcommands.
+
+Still different:
+- The suggest providers cover files and folders, PATH programs, bash builtins, `cd` and `git`. VS Code's other command specs (npm, cargo and others) and live alias discovery are not ported.
+- The hint wraps whole phrases; VS Code wraps word by word.
+- With a narrow window, the panel header actions run past the edge; VS Code moves them into an overflow menu.
 
 ## Left to the owner
 
 - Vietnamese typing through UniKey Telex in the terminal (preedit and commit). The automated keys can't drive the IME.
 
-Note: in both apps, the first key typed right after a window resize or a sash drag was sometimes lost (`lear` for `clear`). It was not traced.
+Note: the first key lost after a window resize, in both apps, comes from the test driver. To bring the window forward again, it taps Alt, and that swallows the next key. It is not an app bug.
