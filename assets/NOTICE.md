@@ -38,3 +38,7 @@ Values and strings below were read from Code-OSS 1.143.1 and are used as data, n
 - Settings editor layout metrics and strings ("Search settings", "{0} Settings Found", "1 Setting Found", "No Settings Found", "Edit in settings.json", "User", "Commonly Used") in `crates/workbench/src/settings_editor/` (from `settingsEditor2.css`, `settingsEditor2.js`).
 - Keyboard Shortcuts editor layout metrics, context menu labels, and strings ("Type to search in keybindings", "Recording Keys. Press Escape to exit", "Recording Keys", "Record Keys", "Sort by Precedence (Highest first)", "No when context") in `crates/workbench/src/keybindings_editor/` and `crates/workbench/src/app.rs` (from `keybindingsEditor.css`, `keybindings.css`, `keybindingsEditor.js`).
 - File/Preferences menu and Manage gear menu entries ("Preferences", "Command Palette...", "Settings", "Keyboard Shortcuts") and Settings/Keyboard Shortcuts tab codicon names in `crates/workbench/src/{title_bar,activity_bar,editor_area/tabs}.rs`.
+
+## xterm.js (MIT)
+
+- `crates/terminal/tests/golden/terminal.json`: buffer snapshots recorded by `tools/golden/terminal.mjs` from `@xterm/headless` 6.1.0-beta.303 and `@xterm/addon-unicode11` 0.10.0-beta.301 (the versions pinned by Code-OSS 1.143.1). Behaviour data only; no xterm.js code is used.

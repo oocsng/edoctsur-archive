@@ -1,0 +1,7069 @@
+[
+ {
+  "name": "textBasic",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "hello\r\nworld",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "l",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "l",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "o",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "w",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "o",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "r",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "l",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   5,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "wrapLastCol",
+  "cols": 10,
+  "rows": 3,
+  "scrollback": 100,
+  "input": "abcdefghijKL",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "j",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "K",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "pendingWrap",
+  "cols": 10,
+  "rows": 3,
+  "scrollback": 100,
+  "input": "abcdefghij",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "j",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   10,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "crLfBsHt",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "ab\bc\tX\r\nY\rZ",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "Z",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "tabsToEnd",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\t\t\t\tE",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "E",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   20,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "tabSetAndClear",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "   \u001bH\r\tX\u001b[3g\r\n\tY",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "Y",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   20,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgrFlags",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[1mB\u001b[22m\u001b[2mD\u001b[22m\u001b[3mI\u001b[23m\u001b[4mU\u001b[24m\u001b[5mK\u001b[25m\u001b[7mV\u001b[27m\u001b[8mH\u001b[28m\u001b[9mS\u001b[29m\u001b[53mO\u001b[55mn",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "B",
+      1,
+      "d",
+      "d",
+      "b"
+     ],
+     [
+      "D",
+      1,
+      "d",
+      "d",
+      "d"
+     ],
+     [
+      "I",
+      1,
+      "d",
+      "d",
+      "i"
+     ],
+     [
+      "U",
+      1,
+      "d",
+      "d",
+      "u"
+     ],
+     [
+      "K",
+      1,
+      "d",
+      "d",
+      "k"
+     ],
+     [
+      "V",
+      1,
+      "d",
+      "d",
+      "v"
+     ],
+     [
+      "H",
+      1,
+      "d",
+      "d",
+      "h"
+     ],
+     [
+      "S",
+      1,
+      "d",
+      "d",
+      "s"
+     ],
+     [
+      "O",
+      1,
+      "d",
+      "d",
+      "o"
+     ],
+     [
+      "n",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   10,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgr16",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[30mf\u001b[31mf\u001b[32mf\u001b[33mf\u001b[34mf\u001b[35mf\u001b[36mf\u001b[37mf\u001b[40mb\u001b[41mb\u001b[42mb\u001b[43mb\u001b[44mb\u001b[45mb\u001b[46mb\u001b[47mb\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "f",
+      1,
+      "i0",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i1",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i2",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i3",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i4",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i5",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i6",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i7",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i0",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i1",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i2",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i3",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i4",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i5",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i6",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i7",
+      "i7",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   16,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgrBright",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[90mf\u001b[91mf\u001b[92mf\u001b[93mf\u001b[94mf\u001b[95mf\u001b[96mf\u001b[97mf\u001b[100mb\u001b[101mb\u001b[102mb\u001b[103mb\u001b[104mb\u001b[105mb\u001b[106mb\u001b[107mb\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "f",
+      1,
+      "i8",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i9",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i10",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i11",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i12",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i13",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i14",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "i15",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i8",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i9",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i10",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i11",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i12",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i13",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i14",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "i15",
+      "i15",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   16,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgr256",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[38;5;196mx\u001b[48;5;21my\u001b[38;5;244mz\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "x",
+      1,
+      "i196",
+      "d",
+      ""
+     ],
+     [
+      "y",
+      1,
+      "i196",
+      "i21",
+      ""
+     ],
+     [
+      "z",
+      1,
+      "i244",
+      "i21",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   3,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgrTruecolor",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[38;2;1;2;3ma\u001b[48;2;250;128;0mb\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "#010203",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "#010203",
+      "#fa8000",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgrColon",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[38:2::10:20:30ma\u001b[48:5:100mb\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "#0a141e",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "#0a141e",
+      "i100",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sgrReset",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[1;31;42ma\u001b[0mb\u001b[1;31mc\u001b[39md\u001b[49me\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "i1",
+      "i2",
+      "b"
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "i1",
+      "d",
+      "b"
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      "b"
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      "b"
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   5,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "boldThenColor",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[1;34mbold blue\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "b",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "o",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "l",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "d",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      " ",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "b",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "l",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "u",
+      1,
+      "i4",
+      "d",
+      "b"
+     ],
+     [
+      "e",
+      1,
+      "i4",
+      "d",
+      "b"
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   9,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "cup",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[3;5HX\u001b[HY\u001b[10;30HZ",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "Y",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "Z",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   20,
+   5
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "cursorRelative",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[3;3H\u001b[AU\u001b[2BD\u001b[3CF\u001b[2DB",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "U",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "D",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "B",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "F",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   7,
+   3
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "chaVpa",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[5GX\u001b[4dY",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "Y",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   6,
+   3
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "cnlCpl",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[3;5H\u001b[2Ea\u001b[1Fb",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   3
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "saveRestore",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[2;2H\u001b7\u001b[5;5HX\u001b8Y",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "Y",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "cursorHidden",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "a\u001b[?25l",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   0
+  ],
+  "cursorVisible": false,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "cursorShownAgain",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "a\u001b[?25l\u001b[?25h",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ed0",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbccccccccccccccccccccddddddddddddddddddddeeeeeeeeeeeeeeeeeeeeffffffffffffffffffff\u001b[3;5H\u001b[0J",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   2
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ed1",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbccccccccccccccccccccddddddddddddddddddddeeeeeeeeeeeeeeeeeeeeffffffffffffffffffff\u001b[3;5H\u001b[1J",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   4,
+   2
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ed2",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbccccccccccccccccccccddddddddddddddddddddeeeeeeeeeeeeeeeeeeeeffffffffffffffffffff\u001b[3;5H\u001b[2J",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   2
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ed3",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 10,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\r\nL07\r\nL08\r\nL09\r\nL10\r\nL11\r\nL12\u001b[3J",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "7",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "8",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "9",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   3,
+   5
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "el0",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[1;5H\u001b[0K",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "el1",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[1;5H\u001b[1K",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "j",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "el2",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[1;5H\u001b[2K",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "eraseWithBackground",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[44m\u001b[1;5H\u001b[0K\u001b[0m",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "i4",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ech",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[1;3H\u001b[3X",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "j",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ich",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[1;3H\u001b[2@XY",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "Y",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "j",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "dch",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdefghij\u001b[1;3H\u001b[2P",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "j",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "insertMode",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abcdef\u001b[1;3H\u001b[4hXY\u001b[4l",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "Y",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "il",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2;1H\u001b[2L",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   0,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "dl",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2;1H\u001b[2M",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   0,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "su",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2S",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   3,
+   5
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "sd",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[1T",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   3,
+   5
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "regionLf",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2;4r\u001b[4;1H\n\nX",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   1,
+   3
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "regionRi",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2;4r\u001b[2;1H\u001bMX",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   1,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "regionInd",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2;4r\u001b[4;1H\u001bDX",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "X",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   1,
+   3
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "lfBelowRegion",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\u001b[2;4r\u001b[6;1H\n\nZ",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "Z",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   1,
+   5
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "altScreenLeft",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "main\u001b[?1049halt\u001b[?1049l",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "m",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "n",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   4,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "altScreenActive",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "main\r\n\u001b[?1049halt",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "l",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "t",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   3,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": true
+  },
+  "responses": ""
+ },
+ {
+  "name": "appCursor",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[?1h",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   0,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": true,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "bracketedPaste",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[?2004h",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   0,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": true,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "noAutowrap",
+  "cols": 10,
+  "rows": 3,
+  "scrollback": 100,
+  "input": "\u001b[?7labcdefghijKLMN",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "e",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "f",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "h",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "N",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   10,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "wideCjk",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "中文字",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "中",
+      2,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "",
+      0,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "文",
+      2,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "",
+      0,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "字",
+      2,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "",
+      0,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   6,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "wideAtLastCol",
+  "cols": 5,
+  "rows": 3,
+  "scrollback": 100,
+  "input": "abcd中",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "b",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "c",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "d",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": true,
+    "cells": [
+     [
+      "中",
+      2,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "",
+      0,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   1
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "emoji",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "😀a",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "😀",
+      2,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "",
+      0,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "a",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   3,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "combining",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "éx",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "é",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "x",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   2,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "vietnamese",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "Tiếng Việt",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "T",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "ế",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "n",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "g",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      " ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "V",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "i",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "ệ",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "t",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   10,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "oscTitleBel",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b]0;hello\u0007x",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "x",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "hello",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "oscTitleSt",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b]2;world\u001b\\x",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "x",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "world",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "dsr",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[3;4H\u001b[6n",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   3,
+   2
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": "\u001b[3;4R"
+ },
+ {
+  "name": "da",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "\u001b[c",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   0,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": "\u001b[?1;2c"
+ },
+ {
+  "name": "scrollbackCap",
+  "cols": 10,
+  "rows": 5,
+  "scrollback": 10,
+  "input": "L01\r\nL02\r\nL03\r\nL04\r\nL05\r\nL06\r\nL07\r\nL08\r\nL09\r\nL10\r\nL11\r\nL12\r\nL13\r\nL14\r\nL15\r\nL16\r\nL17\r\nL18\r\nL19\r\nL20\r\nL21\r\nL22\r\nL23\r\nL24\r\nL25\r\nL26\r\nL27\r\nL28\r\nL29\r\nL30",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "7",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "8",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "9",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "1",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "4",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "5",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "6",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "7",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "8",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "2",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "9",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "L",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "3",
+      1,
+      "d",
+      "d",
+      ""
+     ],
+     [
+      "0",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   }
+  ],
+  "cursor": [
+   3,
+   4
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ },
+ {
+  "name": "ris",
+  "cols": 20,
+  "rows": 6,
+  "scrollback": 100,
+  "input": "abc\u001b[31m\u001bcx",
+  "lines": [
+   {
+    "wrapped": false,
+    "cells": [
+     [
+      "x",
+      1,
+      "d",
+      "d",
+      ""
+     ]
+    ]
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   },
+   {
+    "wrapped": false,
+    "cells": []
+   }
+  ],
+  "cursor": [
+   1,
+   0
+  ],
+  "cursorVisible": true,
+  "title": "",
+  "modes": {
+   "appCursor": false,
+   "bracketedPaste": false,
+   "altScreen": false
+  },
+  "responses": ""
+ }
+]
