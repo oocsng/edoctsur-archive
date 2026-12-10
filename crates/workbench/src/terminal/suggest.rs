@@ -1,0 +1,1365 @@
+//! Terminal suggest completion model, PTY acceptance encoder, widget layout/rendering, and initial hint.
+//! Behaviour and constants match Code-OSS 1.143.1 (`terminalCompletionModel.ts`, `terminalSuggestAddon.ts`,
+//! `simpleSuggestWidget.ts`, `simpleSuggestWidgetDetails.ts`, `terminal.initialHint.contribution.ts`).
+
+use super::view::{TerminalEvent, TerminalView};
+use crate::colors::{color, color_or};
+use crate::editor_view::EditorFont;
+use crate::find_widget::tooltip;
+use crate::icons::icon;
+use crate::markdown;
+use crate::scale::ui_scale;
+use crate::settings::{TerminalRunOnEnter, TerminalSelectionMode};
+use crate::suggest::highlight_spans;
+use edoctsur_editor::fuzzy::fuzzy_score;
+use edoctsur_terminal::completions::{Completion, CompletionKind};
+use gpui::{
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement, StatefulInteractiveElement, Styled, StyledText, TextRun, Window,
+    div, prelude::*, px,
+};
+use std::cmp::Ordering;
+
+/// Code-OSS `simpleSuggestWidget.ts:890-891`, `suggest.css:31`.
+pub(crate) const WIDGET_WIDTH: f32 = 430.0;
+pub(crate) const MAX_VISIBLE_ROWS: usize = 12;
+/// Code-OSS `suggest.css:16,35,57`.
+pub(crate) const WIDGET_BORDER: f32 = 1.0;
+pub(crate) const WIDGET_RADIUS: f32 = 3.0;
+pub(crate) const ROW_PAD_RIGHT: f32 = 10.0;
+pub(crate) const ICON_SIZE: f32 = 16.0;
+pub(crate) const ICON_GAP: f32 = 4.0;
+pub(crate) const DETAIL_SCALE: f32 = 0.85;
+pub(crate) const STATUS_BAR_SCALE: f32 = 0.80;
+/// Code-OSS `simpleSuggestWidgetDetails.ts:53,402-459`.
+pub(crate) const DETAILS_WIDTH: f32 = 330.0;
+pub(crate) const DETAILS_FONT_SIZE: f32 = 13.0;
+pub(crate) const VERTICAL_PADDING: f32 = 22.0;
+/// Code-OSS `src/vs/editor/common/config/fontInfo.ts:14` (Windows `GOLDEN_LINE_HEIGHT_RATIO`).
+pub(crate) const GOLDEN_LINE_HEIGHT_RATIO: f32 = 1.35;
+/// Code-OSS `simpleSuggestWidget.ts:440-450` (delay before showing `"Loading..."`).
+pub(crate) const LOADING_DELAY_MS: u64 = 250;
+/// Code-OSS `terminalInitialHint.css:19-35`.
+pub(crate) const INITIAL_HINT_COMPACT_MAX_WIDTH: f32 = 500.0;
+pub(crate) const INITIAL_HINT_HIDDEN_MAX_WIDTH: f32 = 240.0;
+
+/// Code-OSS `terminalSuggestAddon.ts:749-756`, `simpleSuggestWidget.ts`.
+pub(crate) fn widget_row_height(font_size: f32, line_height: f32) -> f32 {
+    let lh = (line_height * font_size).round().max(GOLDEN_LINE_HEIGHT_RATIO * font_size);
+    lh.clamp(8.0, 1000.0)
+}
+
+/// Codicon name and theme color keys `(codicon, primary_key, fallback_key)` for `CompletionKind`.
+/// Source: Code-OSS `terminalSuggestAddon.ts:111-131`, `terminalSymbolIcons.ts:13-57`.
+pub(crate) fn kind_icon(kind: CompletionKind) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        CompletionKind::File => ("symbol-file", "terminalSymbolIcon.fileForeground", "symbolIcon.fileForeground"),
+        CompletionKind::Folder => ("symbol-folder", "terminalSymbolIcon.folderForeground", "symbolIcon.folderForeground"),
+        CompletionKind::Method => ("symbol-method", "terminalSymbolIcon.methodForeground", "symbolIcon.methodForeground"),
+        CompletionKind::Alias => ("symbol-method", "terminalSymbolIcon.aliasForeground", "symbolIcon.methodForeground"),
+        CompletionKind::Argument => ("symbol-variable", "terminalSymbolIcon.argumentForeground", "symbolIcon.variableForeground"),
+        CompletionKind::Option => ("symbol-enum", "terminalSymbolIcon.optionForeground", "symbolIcon.enumeratorForeground"),
+        CompletionKind::OptionValue => ("symbol-enum-member", "terminalSymbolIcon.optionValueForeground", "symbolIcon.enumeratorMemberForeground"),
+        CompletionKind::Flag => ("flag", "terminalSymbolIcon.flagForeground", "symbolIcon.enumeratorForeground"),
+        CompletionKind::SymbolicLinkFile => ("file-symlink-file", "terminalSymbolIcon.symbolicLinkFileForeground", "symbolIcon.fileForeground"),
+        CompletionKind::SymbolicLinkFolder => ("file-symlink-directory", "terminalSymbolIcon.symbolicLinkFolderForeground", "symbolIcon.folderForeground"),
+        CompletionKind::Commit => ("git-commit", "terminalSymbolIcon.commitForeground", "symbolIcon.fileForeground"),
+        CompletionKind::Branch => ("git-branch", "terminalSymbolIcon.branchForeground", "symbolIcon.fileForeground"),
+        CompletionKind::Tag => ("tag", "terminalSymbolIcon.tagForeground", "symbolIcon.fileForeground"),
+        CompletionKind::Stash => ("git-stash", "terminalSymbolIcon.stashForeground", "symbolIcon.fileForeground"),
+        CompletionKind::Remote => ("remote", "terminalSymbolIcon.remoteForeground", "symbolIcon.fileForeground"),
+        CompletionKind::PullRequest => ("git-pull-request", "terminalSymbolIcon.pullRequestForeground", "symbolIcon.fileForeground"),
+        CompletionKind::PullRequestDone => ("git-pull-request-done", "terminalSymbolIcon.pullRequestDoneForeground", "symbolIcon.fileForeground"),
+        CompletionKind::InlineSuggestion | CompletionKind::InlineSuggestionAlwaysOnTop => {
+            ("star", "terminalSymbolIcon.inlineSuggestionForeground", "editorSuggestWidget.foreground")
+        }
+    }
+}
+
+/// One completion item with its fuzzy score and highlight offsets.
+#[derive(Clone, Debug)]
+pub(crate) struct ScoredCompletion {
+    pub completion: Completion,
+    pub score: i32,
+    pub matches: Vec<u32>,
+    pub punctuation_penalty: u8,
+}
+
+/// Code-OSS `terminalCompletionItem.ts:217-219`.
+fn compute_punctuation_penalty(label: &str) -> u8 {
+    let trimmed = label.trim_end_matches(['/', '\\']);
+    let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    if basename.starts_with('_') || !label.chars().any(char::is_alphanumeric) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Code-OSS `terminalCompletionModel.ts:110-145`: Windows executable extension priority.
+fn exe_extension_priority(ext: &str) -> i32 {
+    match ext.to_ascii_lowercase().as_str() {
+        "ps1" => 9,
+        "exe" => 8,
+        "bat" | "cmd" => 7,
+        "msi" | "com" => 6,
+        "sh" | "bash" => -5,
+        _ => 0,
+    }
+}
+
+fn split_basename_ext(label: &str) -> (&str, &str) {
+    let trimmed = label.trim_end_matches(['/', '\\']);
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    match base.rfind('.') {
+        Some(dot) if dot > 0 => (&base[..dot], &base[dot + 1..]),
+        _ => (base, ""),
+    }
+}
+
+fn folder_depth(label: &str) -> usize {
+    let trimmed = label.trim_end_matches(['/', '\\']);
+    trimmed.chars().filter(|&c| c == '/' || c == '\\').count()
+}
+
+fn kind_precedence(kind: CompletionKind) -> u8 {
+    match kind {
+        CompletionKind::Method | CompletionKind::Alias => 0,
+        CompletionKind::Argument => 1,
+        CompletionKind::File
+        | CompletionKind::Folder
+        | CompletionKind::SymbolicLinkFile
+        | CompletionKind::SymbolicLinkFolder => 3,
+        _ => 2,
+    }
+}
+
+fn cmp_ignore_punctuation(a: &str, b: &str) -> Ordering {
+    let mut ia = a.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase);
+    let mut ib = b.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase);
+    loop {
+        match (ia.next(), ib.next()) {
+            (Some(ca), Some(cb)) => {
+                let ord = ca.cmp(&cb);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (None, None) => return a.cmp(b),
+        }
+    }
+}
+
+/// Code-OSS `compareCompletionsFn` (`terminalCompletionModel.ts:21-201`).
+fn compare_completions(a: &ScoredCompletion, b: &ScoredCompletion, leading: &str) -> Ordering {
+    // 1. InlineSuggestionAlwaysOnTop first.
+    let a_top = a.completion.kind == CompletionKind::InlineSuggestionAlwaysOnTop;
+    let b_top = b.completion.kind == CompletionKind::InlineSuggestionAlwaysOnTop;
+    if a_top != b_top {
+        return b_top.cmp(&a_top);
+    }
+
+    // 2. Higher fuzzy score first.
+    let score_ord = b.score.cmp(&a.score);
+    if score_ord != Ordering::Equal {
+        return score_ord;
+    }
+
+    // 3. InlineSuggestion next.
+    let a_inline = a.completion.kind == CompletionKind::InlineSuggestion;
+    let b_inline = b.completion.kind == CompletionKind::InlineSuggestion;
+    if a_inline != b_inline {
+        return b_inline.cmp(&a_inline);
+    }
+
+    // 4. Punctuation penalty (0 before 1).
+    let punct_ord = a.punctuation_penalty.cmp(&b.punctuation_penalty);
+    if punct_ord != Ordering::Equal {
+        return punct_ord;
+    }
+
+    // 5. Command-position files/executables: basename -> shorter basename -> exe ext priority -> shorter ext.
+    let is_cmd_pos = !leading.trim_start().contains(' ');
+    if is_cmd_pos {
+        let is_file_like = |k: CompletionKind| matches!(k, CompletionKind::File | CompletionKind::Method);
+        if is_file_like(a.completion.kind) && is_file_like(b.completion.kind) {
+            let (a_base, a_ext) = split_basename_ext(&a.completion.label);
+            let (b_base, b_ext) = split_basename_ext(&b.completion.label);
+            if !a_ext.is_empty() && !b_ext.is_empty() && a_base.eq_ignore_ascii_case(b_base) {
+                let len_ord = a_base.len().cmp(&b_base.len());
+                if len_ord != Ordering::Equal {
+                    return len_ord;
+                }
+                let ext_ord = exe_extension_priority(b_ext).cmp(&exe_extension_priority(a_ext));
+                if ext_ord != Ordering::Equal {
+                    return ext_ord;
+                }
+                let ext_len_ord = a_ext.len().cmp(&b_ext.len());
+                if ext_len_ord != Ordering::Equal {
+                    return ext_len_ord;
+                }
+            }
+        }
+    }
+
+    // 6. `git` Argument items: `main` and `master` boosted first.
+    if leading.trim_start().starts_with("git ")
+        && a.completion.kind == CompletionKind::Argument
+        && b.completion.kind == CompletionKind::Argument
+    {
+        let rank = |l: &str| match l {
+            "main" => 0u8,
+            "master" => 1u8,
+            _ => 2u8,
+        };
+        let git_ord = rank(&a.completion.label).cmp(&rank(&b.completion.label));
+        if git_ord != Ordering::Equal {
+            return git_ord;
+        }
+    }
+
+    // 7. Method items: documentation (+2) / detail (+1) boosted.
+    if a.completion.kind == CompletionKind::Method && b.completion.kind == CompletionKind::Method {
+        let bonus = |c: &Completion| {
+            let doc = if c.documentation.as_deref().is_some_and(|d| !d.is_empty()) { 2u8 } else { 0 };
+            let det = if c.detail.as_deref().is_some_and(|d| !d.is_empty()) { 1u8 } else { 0 };
+            doc + det
+        };
+        let bonus_ord = bonus(&b.completion).cmp(&bonus(&a.completion));
+        if bonus_ord != Ordering::Equal {
+            return bonus_ord;
+        }
+    }
+
+    // 8. Folder items: shallower path depth first, shorter prefix first.
+    let is_folder = |k: CompletionKind| matches!(k, CompletionKind::Folder | CompletionKind::SymbolicLinkFolder);
+    if is_folder(a.completion.kind) && is_folder(b.completion.kind) {
+        let depth_ord = folder_depth(&a.completion.label).cmp(&folder_depth(&b.completion.label));
+        if depth_ord != Ordering::Equal {
+            return depth_ord;
+        }
+        let len_ord = a.completion.label.len().cmp(&b.completion.label.len());
+        if len_ord != Ordering::Equal {
+            return len_ord;
+        }
+    }
+
+    // 9. Kind precedence: Method/Alias > Argument > others > Resources last.
+    let kind_ord = kind_precedence(a.completion.kind).cmp(&kind_precedence(b.completion.kind));
+    if kind_ord != Ordering::Equal {
+        return kind_ord;
+    }
+
+    // 10. Alphabetical ignoring punctuation.
+    cmp_ignore_punctuation(&a.completion.label, &b.completion.label)
+}
+
+/// Filtered and ranked terminal completions with widget navigation state.
+#[derive(Clone, Debug)]
+pub(crate) struct TerminalCompletionModel {
+    pub items: Vec<ScoredCompletion>,
+    pub shown: Vec<usize>,
+    pub focus: Option<usize>,
+    pub scroll: usize,
+    pub has_navigated: bool,
+    pub partial_selection: bool,
+    pub explicitly_invoked: bool,
+    pub details: bool,
+    pub details_focused: bool,
+    pub is_filtering_directories: bool,
+    /// Prompt prefix length (in chars) when the widget was opened.
+    pub initial_prefix_len: usize,
+    pub leading_line_content: String,
+}
+
+impl TerminalCompletionModel {
+    pub(crate) fn new(
+        completions: Vec<Completion>,
+        prefix: &str,
+        explicitly_invoked: bool,
+        selection_mode: TerminalSelectionMode,
+        details: bool,
+    ) -> Self {
+        let is_filtering_directories = completions
+            .iter()
+            .any(|c| matches!(c.kind, CompletionKind::Folder | CompletionKind::SymbolicLinkFolder));
+        let items: Vec<ScoredCompletion> = completions
+            .into_iter()
+            .map(|c| {
+                let punctuation_penalty = compute_punctuation_penalty(&c.label);
+                ScoredCompletion { completion: c, score: 0, matches: Vec::new(), punctuation_penalty }
+            })
+            .collect();
+        let partial_selection = !explicitly_invoked && selection_mode == TerminalSelectionMode::Partial;
+        let mut model = Self {
+            items,
+            shown: Vec::new(),
+            focus: None,
+            scroll: 0,
+            has_navigated: false,
+            partial_selection,
+            explicitly_invoked,
+            details,
+            details_focused: false,
+            is_filtering_directories,
+            initial_prefix_len: prefix.chars().count(),
+            leading_line_content: prefix.to_string(),
+        };
+        model.refilter(prefix, selection_mode);
+        model
+    }
+
+    /// Filters items against `prefix` using `fuzzy_score(..., true)` and sorts via `compare_completions`.
+    pub(crate) fn refilter(&mut self, prefix: &str, selection_mode: TerminalSelectionMode) {
+        self.leading_line_content = prefix.to_string();
+        let prefix_chars: Vec<char> = prefix.chars().collect();
+        let cursor_chars = prefix_chars.len();
+        let mut kept = Vec::new();
+        for (i, item) in self.items.iter_mut().enumerate() {
+            let start = item.completion.replacement_start;
+            if cursor_chars < start {
+                continue;
+            }
+            let mut typed: String = prefix_chars[start..cursor_chars].iter().collect();
+            let mut target = item.completion.label.clone();
+            if self.is_filtering_directories {
+                typed = typed.replace('\\', "/");
+                target = target.replace('\\', "/");
+            }
+            item.matches.clear();
+            item.score = 0;
+            if !typed.is_empty() {
+                // Code-OSS `simpleCompletionModel.ts`: `firstMatchCanBeWeak: true`.
+                let Some((score, matches)) = fuzzy_score(&typed, &target, true) else {
+                    continue;
+                };
+                item.score = score;
+                item.matches = matches;
+            }
+            kept.push(i);
+        }
+        let items = &self.items;
+        let leading = &self.leading_line_content;
+        kept.sort_by(|&a, &b| compare_completions(&items[a], &items[b], leading));
+        self.shown = kept;
+        self.scroll = 0;
+        self.focus = if self.shown.is_empty()
+            || (!self.explicitly_invoked && !self.has_navigated && selection_mode == TerminalSelectionMode::Never)
+        {
+            None
+        } else {
+            Some(0)
+        };
+    }
+
+    pub(crate) fn focused(&self) -> Option<&ScoredCompletion> {
+        self.focus.and_then(|f| self.shown.get(f)).map(|&i| &self.items[i])
+    }
+
+    pub(crate) fn is_first_focused(&self) -> bool {
+        self.focus == Some(0)
+    }
+
+    pub(crate) fn move_focus(&mut self, to: usize) {
+        if self.shown.is_empty() {
+            self.focus = None;
+            return;
+        }
+        let clamped = to.min(self.shown.len() - 1);
+        self.focus = Some(clamped);
+        self.partial_selection = false;
+        self.has_navigated = true;
+        if clamped < self.scroll {
+            self.scroll = clamped;
+        } else if clamped >= self.scroll + MAX_VISIBLE_ROWS {
+            self.scroll = clamped + 1 - MAX_VISIBLE_ROWS;
+        }
+    }
+
+    pub(crate) fn select_next(&mut self) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let next = match self.focus {
+            None => 0,
+            Some(f) => (f + 1) % self.shown.len(),
+        };
+        self.move_focus(next);
+    }
+
+    pub(crate) fn select_prev(&mut self) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let prev = match self.focus {
+            None => self.shown.len() - 1,
+            Some(f) => (f + self.shown.len() - 1) % self.shown.len(),
+        };
+        self.move_focus(prev);
+    }
+
+    pub(crate) fn select_next_page(&mut self) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let cur = self.focus.unwrap_or(0);
+        self.move_focus((cur + MAX_VISIBLE_ROWS - 1).min(self.shown.len() - 1));
+    }
+
+    pub(crate) fn select_prev_page(&mut self) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let cur = self.focus.unwrap_or(0);
+        self.move_focus(cur.saturating_sub(MAX_VISIBLE_ROWS - 1));
+    }
+}
+
+/// Computes the exact PTY byte sequence to accept `completion` on `prompt_value` at char index `cursor_index`.
+/// Source: Code-OSS `terminalSuggestAddon.ts:939-1043`.
+pub(crate) fn acceptance_bytes(
+    completion: &Completion,
+    prompt_value: &str,
+    cursor_index: usize,
+    respect_run_on_enter: bool,
+    run_on_enter_mode: TerminalRunOnEnter,
+    insert_trailing_space: bool,
+) -> Vec<u8> {
+    let chars: Vec<char> = prompt_value.chars().collect();
+    let cursor = cursor_index.min(chars.len());
+    let start = completion.replacement_start.min(cursor);
+    let replacement_text: String = chars[start..cursor].iter().collect();
+    let prefix: String = chars[..cursor].iter().collect();
+    let suffix: String = chars[cursor..].iter().collect();
+
+    // Right side of replacement text in the same word (`terminalSuggestAddon.ts:961-972`).
+    let right_side_len = if chars.len() > cursor + 1 && chars[cursor] != ' ' {
+        chars[cursor..]
+            .iter()
+            .position(|&c| c == ' ')
+            .unwrap_or(chars.len() - cursor)
+    } else {
+        0
+    };
+
+    // Escape spaces in folder paths (`terminalSuggestAddon.ts:980-983`).
+    let completion_text = if matches!(completion.kind, CompletionKind::Folder | CompletionKind::SymbolicLinkFolder)
+        && completion.label.contains(' ')
+    {
+        completion.label.replace(' ', "\\ ")
+    } else {
+        completion.label.clone()
+    };
+
+    let run_on_enter = if respect_run_on_enter {
+        match run_on_enter_mode {
+            TerminalRunOnEnter::Never => false,
+            TerminalRunOnEnter::Always => true,
+            TerminalRunOnEnter::ExactMatch => replacement_text.eq_ignore_ascii_case(&completion_text),
+            TerminalRunOnEnter::ExactMatchIgnoreExtension => {
+                if replacement_text.eq_ignore_ascii_case(&completion_text) {
+                    true
+                } else if matches!(completion.kind, CompletionKind::File | CompletionKind::Method) {
+                    let stripped = match completion_text.rfind('.') {
+                        Some(dot) if dot > 0 => &completion_text[..dot],
+                        _ => &completion_text,
+                    };
+                    replacement_text.eq_ignore_ascii_case(stripped)
+                } else {
+                    false
+                }
+            }
+        }
+    } else {
+        false
+    };
+
+    let repl_chars: Vec<char> = replacement_text.chars().collect();
+    let comp_chars: Vec<char> = completion_text.chars().collect();
+    let common_prefix_len = repl_chars
+        .iter()
+        .zip(comp_chars.iter())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let common_prefix: String = comp_chars[..common_prefix_len].iter().collect();
+    let completion_suffix: String = comp_chars[common_prefix_len..].iter().collect();
+
+    let mut out = String::new();
+    // Suffix-match fast path (`terminalSuggestAddon.ts:1009-1011`).
+    if !suffix.is_empty() && prefix.ends_with(&common_prefix) && suffix.starts_with(&completion_suffix) {
+        for _ in 0..(comp_chars.len() - common_prefix_len) {
+            out.push_str("\x1bOC");
+        }
+    } else {
+        // Backspace (DEL) for mismatched tail before cursor.
+        for _ in 0..(repl_chars.len() - common_prefix_len) {
+            out.push('\x7F');
+        }
+        // Delete key for remainder of word after cursor.
+        for _ in 0..right_side_len {
+            out.push_str("\x1b[3~");
+        }
+        out.push_str(&completion_suffix);
+        if run_on_enter {
+            out.push('\r');
+        }
+    }
+
+    // Trailing space if enabled and not a folder (`terminalSuggestAddon.ts:1033-1037`).
+    if insert_trailing_space
+        && !matches!(completion.kind, CompletionKind::Folder | CompletionKind::SymbolicLinkFolder)
+    {
+        out.push(' ');
+    }
+
+    out.into_bytes()
+}
+
+/// Placement of the details pane relative to the suggest list (`simpleSuggestWidgetDetails.ts:450-459`).
+/// Preference order for terminal: East -> South -> North (West is prevented by `terminalSuggestAddon.ts:818`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DetailsPlacement {
+    East,
+    South,
+    North,
+}
+
+/// Computes widget `(left, top)` relative to the terminal container, flipping above/left when needed.
+/// Source: Code-OSS `simpleSuggestWidget.ts:775-829`.
+pub(crate) fn widget_position(
+    cursor_left: f32,
+    cursor_top: f32,
+    cursor_h: f32,
+    widget_w: f32,
+    widget_h: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> (f32, f32) {
+    let max_below = (viewport_h - (cursor_top + cursor_h) - VERTICAL_PADDING).max(0.0);
+    let max_above = (cursor_top - VERTICAL_PADDING).max(0.0);
+    let top = if widget_h > max_below && max_above > max_below {
+        (cursor_top - widget_h).max(0.0)
+    } else {
+        cursor_top + cursor_h
+    };
+    let left = if cursor_left + widget_w > viewport_w {
+        (cursor_left - widget_w).max(0.0)
+    } else {
+        cursor_left.max(0.0)
+    };
+    (left, top)
+}
+
+/// Chooses East, South, or North placement for the details pane (never West).
+/// Source: Code-OSS `terminalSuggestAddon.ts:818`, `simpleSuggestWidgetDetails.ts:450-459`.
+pub(crate) fn details_placement(
+    widget_pos: (f32, f32),
+    widget_size: (f32, f32),
+    details_size: (f32, f32),
+    viewport: (f32, f32),
+) -> DetailsPlacement {
+    if widget_pos.0 + widget_size.0 + details_size.0 <= viewport.0 {
+        DetailsPlacement::East
+    } else if widget_pos.1 + widget_size.1 + details_size.1 <= viewport.1 {
+        DetailsPlacement::South
+    } else {
+        DetailsPlacement::North
+    }
+}
+
+/// Current visual state of the terminal suggest widget.
+#[derive(Default)]
+pub(crate) enum SuggestWidgetState {
+    #[default]
+    Hidden,
+    Loading,
+    Empty,
+    Open(TerminalCompletionModel),
+}
+
+impl SuggestWidgetState {
+    pub(crate) fn is_visible(&self) -> bool {
+        !matches!(self, Self::Hidden)
+    }
+
+    pub(crate) fn model(&self) -> Option<&TerminalCompletionModel> {
+        match self {
+            Self::Open(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn model_mut(&mut self) -> Option<&mut TerminalCompletionModel> {
+        match self {
+            Self::Open(m) => Some(m),
+            _ => None,
+        }
+    }
+}
+
+impl TerminalView {
+    /// Initial hint overlay anchored at `cursorX + 1` (`terminal.initialHint.contribution.ts:38-402`).
+    pub(super) fn render_initial_hint(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let s = &self.settings;
+        if !s.initial_hint || !s.suggest.enabled || s.send_keybindings_to_shell || !s.shell_integration_enabled {
+            return None;
+        }
+        if self.initial_hint_dismissed || self.suggest.is_visible() {
+            return None;
+        }
+        let screen = &self.instance.screen;
+        if screen.modes().alt_screen {
+            return None;
+        }
+        let cd = screen.command_detection();
+        if !cd.seen_shell_integration
+            || cd.prompt_input.state != edoctsur_terminal::PromptInputState::Input
+            || !cd.commands.is_empty()
+            || !cd.prompt_input.value.is_empty()
+        {
+            return None;
+        }
+        let (cursor_x, cursor_y) = screen.cursor();
+        if cursor_x == 0 {
+            return None;
+        }
+        if !self.focus.is_focused(window) {
+            return None;
+        }
+        let key_label = crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.triggerSuggest")?;
+        let scale = ui_scale(cx);
+        let container_w = f32::from(self.bounds.size.width) / scale.max(0.01);
+        // Very narrow (`max-width: 240px`): hide hint (`terminalInitialHint.css:31-35`).
+        if container_w > 0.0 && container_w <= INITIAL_HINT_HIDDEN_MAX_WIDTH {
+            return None;
+        }
+        let compact = container_w > 0.0 && container_w <= INITIAL_HINT_COMPACT_MAX_WIDTH;
+
+        let (base_font, font_size, _) = self.resolved_font(cx);
+        let hint_fg = color(cx, "terminal.initialHintForeground");
+        let link_fg = color(cx, "textLink.foreground");
+        let x = self.left_pad + (f32::from(cursor_x) + 1.0) * self.cell_w;
+        let y = self.grid_top_offset + f32::from(cursor_y) * self.cell_h;
+        let id = self.instance.id;
+
+        let trigger_el = div()
+            .id("terminal-initial-hint-trigger")
+            .debug_selector(|| "terminal-initial-hint-trigger".into())
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                    cx.stop_propagation();
+                    this.initial_hint_dismissed = true;
+                    this.request_completions(true, cx);
+                }),
+            )
+            .child(div().text_color(hint_fg).child("Show suggestions "))
+            .child(
+                div()
+                    .px(px(3.0 * scale))
+                    .rounded(px(2.0 * scale))
+                    .border_1()
+                    .border_color(hint_fg)
+                    .text_color(hint_fg)
+                    .text_size(px((font_size * 0.85).max(10.0)))
+                    .child(key_label),
+            )
+            .child(div().text_color(hint_fg).child(if compact { "." } else { ". " }));
+
+        let body = if compact {
+            // Compact (`max-width: 500px`, `terminal.initialHint.contribution.ts:345-353`).
+            div()
+                .flex()
+                .flex_col()
+                .child(trigger_el)
+                .child(
+                    div()
+                        .id("terminal-initial-hint-dont-show")
+                        .debug_selector(|| "terminal-initial-hint-dont-show".into())
+                        .cursor_pointer()
+                        .italic()
+                        .text_color(link_fg)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                                cx.stop_propagation();
+                                this.initial_hint_dismissed = true;
+                                cx.emit(TerminalEvent::WriteSetting {
+                                    key: "terminal.integrated.initialHint",
+                                    value: serde_json::Value::Bool(false),
+                                });
+                                cx.notify();
+                            }),
+                        )
+                        .child("Don't show this again"),
+                )
+                .into_any_element()
+        } else {
+            // Normal (`> 500px`, `terminal.initialHint.contribution.ts:301-342`).
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .whitespace_nowrap()
+                .child(trigger_el)
+                .child(
+                    div()
+                        .debug_selector(|| "terminal-initial-hint-prose".into())
+                        .text_color(hint_fg)
+                        .child("Start typing to dismiss or "),
+                )
+                .child(
+                    div()
+                        .id("terminal-initial-hint-dont-show")
+                        .debug_selector(|| "terminal-initial-hint-dont-show".into())
+                        .cursor_pointer()
+                        .italic()
+                        .text_color(link_fg)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                                cx.stop_propagation();
+                                this.initial_hint_dismissed = true;
+                                cx.emit(TerminalEvent::WriteSetting {
+                                    key: "terminal.integrated.initialHint",
+                                    value: serde_json::Value::Bool(false),
+                                });
+                                cx.notify();
+                            }),
+                        )
+                        .child("don't show"),
+                )
+                .child(div().italic().text_color(hint_fg).child(" this again."))
+                .into_any_element()
+        };
+
+        Some(
+            div()
+                .id("terminal-initial-hint")
+                .debug_selector(|| "terminal-initial-hint".into())
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .right_0()
+                .pl(px(4.0 * scale))
+                .min_h(px(self.cell_h))
+                .overflow_hidden()
+                .font(base_font)
+                .text_size(px(font_size))
+                .flex()
+                .items_center()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                        cx.stop_propagation();
+                        this.initial_hint_dismissed = true;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |_this, ev: &MouseDownEvent, _window, cx| {
+                        cx.stop_propagation();
+                        cx.emit(TerminalEvent::ShowInitialHintMenu { id, position: ev.position });
+                    }),
+                )
+                .child(body)
+                .into_any_element(),
+        )
+    }
+
+    /// Suggest widget overlay anchored to the terminal cursor (`simpleSuggestWidget.ts`, `simpleSuggestWidgetDetails.ts`).
+    pub(super) fn render_suggest_widget(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.suggest.is_visible() {
+            return None;
+        }
+        let scale = ui_scale(cx);
+        let (base_font, font_size, _) = self.resolved_font(cx);
+        let item_h = widget_row_height(font_size, self.settings.line_height);
+        let width = WIDGET_WIDTH * scale;
+        let bg = color(cx, "editorSuggestWidget.background");
+        let border = color(cx, "editorSuggestWidget.border");
+        let fg = color(cx, "editorSuggestWidget.foreground");
+        let focus_border = color(cx, "focusBorder");
+
+        let (cursor_col, cursor_row) = self.instance.screen.cursor();
+        let cursor_left = self.left_pad + f32::from(cursor_col) * self.cell_w;
+        let cursor_top = self.grid_top_offset + f32::from(cursor_row) * self.cell_h;
+        let viewport_w = f32::from(self.bounds.size.width).max(width);
+        let viewport_h = f32::from(self.bounds.size.height).max(item_h * 4.0);
+
+        // Message states: Loading / Empty (status bar hidden, `simpleSuggestWidget.ts:553-578`).
+        if matches!(self.suggest, SuggestWidgetState::Loading | SuggestWidgetState::Empty) {
+            let msg = if matches!(self.suggest, SuggestWidgetState::Loading) {
+                "Loading..."
+            } else {
+                "No suggestions."
+            };
+            let h = item_h + 2.0 * WIDGET_BORDER;
+            let (left, top) = widget_position(cursor_left, cursor_top, self.cell_h, width, h, viewport_w, viewport_h);
+            return Some(
+                div()
+                    .id("terminal-suggest-widget")
+                    .debug_selector(|| "terminal-suggest-widget".into())
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(width))
+                    .h(px(h))
+                    .bg(bg)
+                    .text_color(fg)
+                    .border(px(WIDGET_BORDER))
+                    .border_color(border)
+                    .rounded(px(WIDGET_RADIUS * scale))
+                    .shadow_md()
+                    .occlude()
+                    .font(base_font)
+                    .text_size(px(font_size))
+                    .pl(px(22.0 * scale))
+                    .flex()
+                    .items_center()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(div().debug_selector(|| "terminal-suggest-message".into()).child(msg))
+                    .into_any_element(),
+            );
+        }
+
+        let m = self.suggest.model()?;
+        let rows = m.shown.len().min(MAX_VISIBLE_ROWS);
+        let show_status = self.settings.suggest.show_status_bar;
+        let status_h = if show_status { item_h } else { 0.0 };
+        let list_h = rows as f32 * item_h + status_h + 2.0 * WIDGET_BORDER;
+        let (left, top) = widget_position(cursor_left, cursor_top, self.cell_h, width, list_h, viewport_w, viewport_h);
+
+        let sel_bg = color(cx, "editorSuggestWidget.selectedBackground");
+        let sel_fg = color(cx, "editorSuggestWidget.selectedForeground");
+        let sel_icon = color(cx, "editorSuggestWidget.selectedIconForeground");
+        let hi = color(cx, "editorSuggestWidget.highlightForeground");
+        let focus_hi = color(cx, "editorSuggestWidget.focusHighlightForeground");
+        let status_fg = color(cx, "editorSuggestWidgetStatus.foreground");
+
+        let list_rows: Vec<AnyElement> = (m.scroll..m.scroll + rows)
+            .map(|row_idx| {
+                let is_focused = m.focus == Some(row_idx);
+                let is_full_selected = is_focused && !m.partial_selection;
+                let is_partial_selected = is_focused && m.partial_selection;
+                let entry = &m.items[m.shown[row_idx]];
+                let (glyph, primary_key, fallback_key) = kind_icon(entry.completion.kind);
+                let icon_color = if is_full_selected {
+                    sel_icon
+                } else {
+                    color_or(cx, &[primary_key, fallback_key])
+                };
+                let (text_color, hi_color) = if is_full_selected { (sel_fg, focus_hi) } else { (fg, hi) };
+                let runs: Vec<TextRun> = highlight_spans(&entry.completion.label, &entry.matches)
+                    .into_iter()
+                    .map(|(len, hit)| {
+                        let mut f = base_font.clone();
+                        if hit {
+                            f.weight = FontWeight::BOLD;
+                        }
+                        TextRun {
+                            len,
+                            font: f,
+                            color: if hit { hi_color } else { text_color },
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        }
+                    })
+                    .collect();
+                let detail = entry
+                    .completion
+                    .detail
+                    .clone()
+                    .filter(|d| is_focused && !m.details && !d.is_empty());
+                let selector = if is_partial_selected {
+                    format!("terminal-suggest-row:{row_idx}:partial")
+                } else if is_full_selected {
+                    format!("terminal-suggest-row:{row_idx}:selected")
+                } else {
+                    format!("terminal-suggest-row:{row_idx}")
+                };
+
+                div()
+                    .id(("terminal-suggest-row", row_idx))
+                    .debug_selector(move || selector.clone())
+                    .relative()
+                    .w_full()
+                    .h(px(item_h))
+                    .flex()
+                    .items_center()
+                    .pl(px(2.0 * scale))
+                    .pr(px(ROW_PAD_RIGHT * scale))
+                    .cursor_pointer()
+                    .text_color(text_color)
+                    .when(is_full_selected, |d| d.bg(sel_bg))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _ev: &MouseDownEvent, _window, cx| {
+                            cx.stop_propagation();
+                            if let Some(model) = this.suggest.model_mut() {
+                                model.move_focus(row_idx);
+                            }
+                            this.accept_selected_suggestion(false, cx);
+                        }),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .ml(px(2.0 * scale))
+                            .mr(px(ICON_GAP * scale))
+                            .child(icon(glyph, ICON_SIZE * scale, icon_color)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(StyledText::new(entry.completion.label.clone()).with_runs(runs)),
+                    )
+                    .when_some(detail, |d, t| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .max_w_1_2()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .ml(px(font_size * 1.1))
+                                .opacity(0.7)
+                                .text_size(px(font_size * DETAIL_SCALE))
+                                .child(t),
+                        )
+                    })
+                    .when(is_partial_selected, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .border(px(1.0))
+                                .border_color(focus_border),
+                        )
+                    })
+                    .into_any_element()
+            })
+            .collect();
+
+        // Status bar row (`terminal.suggest.contribution.ts:283-438`, `simpleSuggestWidget.ts:282-285`).
+        let status_bar = show_status.then(|| {
+            let qs = self.settings.suggest.quick_suggestions;
+            let on_type = (qs.commands || qs.arguments) && self.settings.suggest.suggest_on_trigger_characters;
+            let show_selection_mode = on_type || self.settings.suggest.suggest_on_trigger_characters;
+            let (sel_label, next_mode) = match self.settings.suggest.selection_mode {
+                TerminalSelectionMode::Never => ("Selection Mode: None", "partial"),
+                TerminalSelectionMode::Partial => ("Selection Mode: Partial (Tab)", "always"),
+                TerminalSelectionMode::Always => ("Selection Mode: Always (Tab or Enter)", "never"),
+            };
+            let eye_icon = if on_type { "eye" } else { "eye-closed" };
+            let eye_tip = if on_type {
+                "Do Not Show Suggest on Type"
+            } else {
+                "Show Suggest on Type"
+            };
+            let next_on_type = !on_type;
+
+            div()
+                .id("terminal-suggest-status")
+                .debug_selector(|| "terminal-suggest-status".into())
+                .w_full()
+                .h(px(item_h))
+                .px(px(4.0 * scale))
+                .border_t(px(WIDGET_BORDER))
+                .border_color(border)
+                .text_color(status_fg)
+                .text_size(px(font_size * STATUS_BAR_SCALE))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(div().flex().items_center().when(show_selection_mode, |d| {
+                    d.child(
+                        div()
+                            .id("terminal-suggest-selection-mode")
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |_this, _ev: &MouseDownEvent, _window, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(TerminalEvent::WriteSetting {
+                                        key: "terminal.integrated.suggest.selectionMode",
+                                        value: serde_json::Value::String(next_mode.to_string()),
+                                    });
+                                }),
+                            )
+                            .child(sel_label),
+                    )
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0 * scale))
+                        .child(
+                            div()
+                                .id("terminal-suggest-toggle-on-type")
+                                .cursor_pointer()
+                                .tooltip(tooltip(eye_tip))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |_this, _ev: &MouseDownEvent, _window, cx| {
+                                        cx.stop_propagation();
+                                        let v = if next_on_type { "on" } else { "off" };
+                                        cx.emit(TerminalEvent::WriteSetting {
+                                            key: "terminal.integrated.suggest.quickSuggestions",
+                                            value: serde_json::json!({
+                                                "commands": v,
+                                                "arguments": v,
+                                                "unknown": "off"
+                                            }),
+                                        });
+                                        cx.emit(TerminalEvent::WriteSetting {
+                                            key: "terminal.integrated.suggest.suggestOnTriggerCharacters",
+                                            value: serde_json::Value::Bool(next_on_type),
+                                        });
+                                    }),
+                                )
+                                .child(icon(eye_icon, 14.0 * scale, status_fg)),
+                        )
+                        .child(
+                            div()
+                                .id("terminal-suggest-learn-more")
+                                .cursor_pointer()
+                                .tooltip(tooltip("Learn More"))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.open_url("https://aka.ms/vscode-terminal-intellisense");
+                                })
+                                .child(icon("question", 14.0 * scale, status_fg)),
+                        )
+                        .child(
+                            div()
+                                .id("terminal-suggest-configure")
+                                .cursor_pointer()
+                                .tooltip(tooltip("Configure"))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|_this, _ev: &MouseDownEvent, _window, cx| {
+                                        cx.stop_propagation();
+                                        cx.emit(TerminalEvent::OpenSettings {
+                                            query: "terminal.integrated.suggest",
+                                        });
+                                    }),
+                                )
+                                .child(icon("gear", 14.0 * scale, status_fg)),
+                        ),
+                )
+        });
+
+        // Details pane (East -> South -> North, 330px width, `simpleSuggestWidgetDetails.ts`).
+        let details_w = DETAILS_WIDTH * scale;
+        let details_el = m.focused().filter(|_| m.details).and_then(|e| {
+            let detail = e.completion.detail.clone().filter(|d| !d.is_empty());
+            let doc = e.completion.documentation.clone().filter(|d| !d.trim().is_empty());
+            if detail.is_none() && doc.is_none() {
+                return None;
+            }
+            let md_font = EditorFont { font: base_font.clone(), size: font_size, line_height: item_h };
+            let details_border = if m.details_focused { focus_border } else { border };
+            let placement = details_placement((left, top), (width, list_h), (details_w, list_h), (viewport_w, viewport_h));
+            let (d_left, d_top) = match placement {
+                DetailsPlacement::East => (left + width, top),
+                DetailsPlacement::South => (left, top + list_h),
+                DetailsPlacement::North => (left, (top - list_h).max(0.0)),
+            };
+            Some(
+                div()
+                    .id("terminal-suggest-details")
+                    .debug_selector(|| "terminal-suggest-details".into())
+                    .absolute()
+                    .left(px(d_left))
+                    .top(px(d_top))
+                    .w(px(details_w))
+                    .max_h(px(list_h.max(item_h * 4.0)))
+                    .overflow_y_scroll()
+                    .bg(bg)
+                    .text_color(fg)
+                    .font_family("Segoe UI")
+                    .text_size(px(DETAILS_FONT_SIZE * scale))
+                    .border(px(WIDGET_BORDER))
+                    .border_color(details_border)
+                    .rounded(px(WIDGET_RADIUS * scale))
+                    .shadow_md()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .flex()
+                            .items_start()
+                            .justify_between()
+                            .when_some(detail, |d, t| {
+                                d.child(
+                                    div()
+                                        .flex_1()
+                                        .font(base_font.clone())
+                                        .opacity(0.7)
+                                        .pl(px(5.0 * scale))
+                                        .py(px(4.0 * scale))
+                                        .pr(px(24.0 * scale))
+                                        .child(t),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("terminal-suggest-details-close")
+                                    .absolute()
+                                    .top(px(4.0 * scale))
+                                    .right(px(4.0 * scale))
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_suggest_details(cx);
+                                        }),
+                                    )
+                                    .child(icon("close", 14.0 * scale, fg)),
+                            ),
+                    )
+                    .when_some(doc, |d, t| {
+                        let body = markdown::render(&t, &md_font, cx);
+                        d.child(div().px(px(5.0 * scale)).py(px(4.0 * scale)).child(body))
+                    })
+                    .into_any_element(),
+            )
+        });
+
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("terminal-suggest-widget")
+                        .debug_selector(|| "terminal-suggest-widget".into())
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .w(px(width))
+                        .h(px(list_h))
+                        .bg(bg)
+                        .border(px(WIDGET_BORDER))
+                        .border_color(border)
+                        .rounded(px(WIDGET_RADIUS * scale))
+                        .shadow_md()
+                        .overflow_hidden()
+                        .occlude()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .font(base_font)
+                        .text_size(px(font_size))
+                        .flex()
+                        .flex_col()
+                        .children(list_rows)
+                        .children(status_bar),
+                )
+                .children(details_el)
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn comp(label: &str, kind: CompletionKind, start: usize, len: usize) -> Completion {
+        Completion {
+            label: label.to_string(),
+            detail: None,
+            documentation: None,
+            kind,
+            replacement_start: start,
+            replacement_len: len,
+        }
+    }
+
+    #[test]
+    fn model_filters_and_ranks_like_code_oss() {
+        // 1. Punctuation penalty: `_private` ranks after `public`.
+        let m = TerminalCompletionModel::new(
+            vec![
+                comp("_private", CompletionKind::File, 0, 0),
+                comp("public", CompletionKind::File, 0, 0),
+            ],
+            "",
+            true,
+            TerminalSelectionMode::Partial,
+            false,
+        );
+        let labels: Vec<&str> = m.shown.iter().map(|&i| m.items[i].completion.label.as_str()).collect();
+        assert_eq!(labels, vec!["public", "_private"]);
+
+        // 2. Windows executable extension priority at command position: ps1 > exe > bat > msi > sh.
+        let m = TerminalCompletionModel::new(
+            vec![
+                comp("foo.sh", CompletionKind::File, 0, 3),
+                comp("foo.msi", CompletionKind::File, 0, 3),
+                comp("foo.bat", CompletionKind::File, 0, 3),
+                comp("foo.exe", CompletionKind::File, 0, 3),
+                comp("foo.ps1", CompletionKind::File, 0, 3),
+            ],
+            "foo",
+            true,
+            TerminalSelectionMode::Partial,
+            false,
+        );
+        let labels: Vec<&str> = m.shown.iter().map(|&i| m.items[i].completion.label.as_str()).collect();
+        assert_eq!(labels, vec!["foo.ps1", "foo.exe", "foo.bat", "foo.msi", "foo.sh"]);
+
+        // 3. Folder depth: shallower folders first.
+        let m = TerminalCompletionModel::new(
+            vec![
+                comp("a/b/c/", CompletionKind::Folder, 3, 0),
+                comp("a/", CompletionKind::Folder, 3, 0),
+                comp("a/b/", CompletionKind::Folder, 3, 0),
+            ],
+            "cd ",
+            true,
+            TerminalSelectionMode::Partial,
+            false,
+        );
+        let labels: Vec<&str> = m.shown.iter().map(|&i| m.items[i].completion.label.as_str()).collect();
+        assert_eq!(labels, vec!["a/", "a/b/", "a/b/c/"]);
+
+        // 4. `git` Argument boost: `main` and `master` before other branches.
+        let m = TerminalCompletionModel::new(
+            vec![
+                comp("alpha", CompletionKind::Argument, 13, 0),
+                comp("master", CompletionKind::Argument, 13, 0),
+                comp("main", CompletionKind::Argument, 13, 0),
+            ],
+            "git checkout ",
+            true,
+            TerminalSelectionMode::Partial,
+            false,
+        );
+        let labels: Vec<&str> = m.shown.iter().map(|&i| m.items[i].completion.label.as_str()).collect();
+        assert_eq!(labels, vec!["main", "master", "alpha"]);
+
+        // 5. Kind precedence: Method/Alias > Argument > Flag > File/Folder.
+        let m = TerminalCompletionModel::new(
+            vec![
+                comp("afile", CompletionKind::File, 2, 0),
+                comp("aflag", CompletionKind::Flag, 2, 0),
+                comp("aarg", CompletionKind::Argument, 2, 0),
+                comp("amethod", CompletionKind::Method, 2, 0),
+            ],
+            "x ",
+            true,
+            TerminalSelectionMode::Partial,
+            false,
+        );
+        let labels: Vec<&str> = m.shown.iter().map(|&i| m.items[i].completion.label.as_str()).collect();
+        assert_eq!(labels, vec!["amethod", "aarg", "aflag", "afile"]);
+    }
+
+    #[test]
+    fn acceptance_bytes_keeps_common_prefix_and_handles_edge_cases() {
+        // Common prefix kept: typing `git ch` -> `checkout` sends only `eckout`.
+        let c = comp("checkout", CompletionKind::Method, 4, 2);
+        assert_eq!(
+            acceptance_bytes(&c, "git ch", 6, false, TerminalRunOnEnter::Never, false),
+            b"eckout"
+        );
+
+        // Mismatched tail deleted with DEL (\x7F), keeping shared prefix `ch`.
+        let c = comp("checkout", CompletionKind::Method, 4, 4);
+        assert_eq!(
+            acceptance_bytes(&c, "git chxx", 8, false, TerminalRunOnEnter::Never, false),
+            b"\x7F\x7Feckout"
+        );
+
+        // Mid-word delete: cursor inside word `git ch|zz rest` deletes `zz` via `\x1b[3~`.
+        let c = comp("checkout", CompletionKind::Method, 4, 2);
+        assert_eq!(
+            acceptance_bytes(&c, "git chzz rest", 6, false, TerminalRunOnEnter::Never, false),
+            b"\x1b[3~\x1b[3~eckout"
+        );
+
+        // Suffix-match fast path: `git ch|eckout` advances with SS3 Right (`\x1bOC`).
+        let c = comp("checkout", CompletionKind::Method, 4, 2);
+        assert_eq!(
+            acceptance_bytes(&c, "git checkout", 6, false, TerminalRunOnEnter::Never, false),
+            b"\x1bOC\x1bOC\x1bOC\x1bOC\x1bOC\x1bOC"
+        );
+
+        // Space escaping for Folder.
+        let c = comp("my folder/", CompletionKind::Folder, 3, 2);
+        assert_eq!(
+            acceptance_bytes(&c, "cd my", 5, false, TerminalRunOnEnter::Never, false),
+            b"\\ folder/"
+        );
+
+        // `runOnEnter` modes: never, exactMatch, exactMatchIgnoreExtension, always.
+        let c_cmd = comp("git.exe", CompletionKind::File, 0, 3);
+        assert_eq!(
+            acceptance_bytes(&c_cmd, "git", 3, true, TerminalRunOnEnter::Never, false),
+            b".exe"
+        );
+        assert_eq!(
+            acceptance_bytes(&c_cmd, "git", 3, true, TerminalRunOnEnter::ExactMatch, false),
+            b".exe"
+        );
+        assert_eq!(
+            acceptance_bytes(&c_cmd, "git.exe", 7, true, TerminalRunOnEnter::ExactMatch, false),
+            b"\r"
+        );
+        assert_eq!(
+            acceptance_bytes(&c_cmd, "git", 3, true, TerminalRunOnEnter::ExactMatchIgnoreExtension, false),
+            b".exe\r"
+        );
+        assert_eq!(
+            acceptance_bytes(&c_cmd, "gi", 2, true, TerminalRunOnEnter::Always, false),
+            b"t.exe\r"
+        );
+
+        // `insertTrailingSpace`: appends space for non-folders, not for folders.
+        let c_file = comp("README.md", CompletionKind::File, 4, 2);
+        assert_eq!(
+            acceptance_bytes(&c_file, "cat RE", 6, false, TerminalRunOnEnter::Never, true),
+            b"ADME.md "
+        );
+        let c_dir = comp("src/", CompletionKind::Folder, 3, 1);
+        assert_eq!(
+            acceptance_bytes(&c_dir, "cd s", 4, false, TerminalRunOnEnter::Never, true),
+            b"rc/"
+        );
+    }
+
+    #[test]
+    fn widget_row_height_and_positioning_flip() {
+        // Default 14px font, 1.0 line height -> 14 * 1.35 = 18.9.
+        assert!((widget_row_height(14.0, 1.0) - 18.9).abs() < 0.01);
+        // Flip above when not enough space below.
+        let (_, top) = widget_position(20.0, 300.0, 18.0, 430.0, 200.0, 800.0, 350.0);
+        assert_eq!(top, 100.0);
+        // Flip left when overflowing right edge.
+        let (left, _) = widget_position(600.0, 50.0, 18.0, 430.0, 100.0, 800.0, 400.0);
+        assert_eq!(left, 170.0);
+        // Details placement: East -> South -> North.
+        assert_eq!(details_placement((20.0, 20.0), (430.0, 100.0), (330.0, 100.0), (900.0, 400.0)), DetailsPlacement::East);
+        assert_eq!(details_placement((200.0, 20.0), (430.0, 100.0), (330.0, 100.0), (700.0, 400.0)), DetailsPlacement::South);
+        assert_eq!(details_placement((200.0, 280.0), (430.0, 100.0), (330.0, 100.0), (700.0, 400.0)), DetailsPlacement::North);
+    }
+}

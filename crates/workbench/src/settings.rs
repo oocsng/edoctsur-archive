@@ -407,6 +407,109 @@ impl DecorationsEnabled {
     }
 }
 
+/// `terminal.integrated.suggest.quickSuggestions` (`terminalSuggestConfiguration.ts:74-81,96-123`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TerminalQuickSuggestions {
+    pub commands: bool,
+    pub arguments: bool,
+    pub unknown: bool,
+}
+
+/// `terminal.integrated.suggest.runOnEnter` (`terminalSuggestConfiguration.ts:130-141`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalRunOnEnter {
+    #[default]
+    Never,
+    ExactMatch,
+    ExactMatchIgnoreExtension,
+    Always,
+}
+
+impl TerminalRunOnEnter {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::ExactMatch => "exactMatch",
+            Self::ExactMatchIgnoreExtension => "exactMatchIgnoreExtension",
+            Self::Always => "always",
+        }
+    }
+}
+
+/// `terminal.integrated.suggest.selectionMode` (`terminalSuggestConfiguration.ts:142-152`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalSelectionMode {
+    #[default]
+    Partial,
+    Always,
+    Never,
+}
+
+impl TerminalSelectionMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Partial => "partial",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+}
+
+/// `terminal.integrated.suggest.cdPath` (`terminalSuggestConfiguration.ts:167-178`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalCdPath {
+    Off,
+    Relative,
+    #[default]
+    Absolute,
+}
+
+/// `terminal.integrated.suggest.inlineSuggestion` (`terminalSuggestConfiguration.ts:179-190`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalInlineSuggestion {
+    Off,
+    AlwaysOnTopExceptExactMatch,
+    #[default]
+    AlwaysOnTop,
+}
+
+/// `terminal.integrated.suggest.*` settings (`terminalSuggestConfiguration.ts:12-265`).
+// shortcut: parse-only (not in SUPPORTED_SETTINGS so schema.json golden stays untouched).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalSuggestSettings {
+    pub enabled: bool,
+    pub quick_suggestions: TerminalQuickSuggestions,
+    pub suggest_on_trigger_characters: bool,
+    pub run_on_enter: TerminalRunOnEnter,
+    pub selection_mode: TerminalSelectionMode,
+    pub show_status_bar: bool,
+    pub cd_path: TerminalCdPath,
+    pub inline_suggestion: TerminalInlineSuggestion,
+    pub up_arrow_navigates_history: bool,
+    pub insert_trailing_space: bool,
+    pub windows_executable_extensions: std::collections::BTreeMap<String, bool>,
+    pub providers: std::collections::BTreeMap<String, bool>,
+}
+
+impl Default for TerminalSuggestSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            quick_suggestions: TerminalQuickSuggestions::default(),
+            suggest_on_trigger_characters: false,
+            run_on_enter: TerminalRunOnEnter::Never,
+            selection_mode: TerminalSelectionMode::Partial,
+            show_status_bar: true,
+            cd_path: TerminalCdPath::Absolute,
+            inline_suggestion: TerminalInlineSuggestion::AlwaysOnTop,
+            up_arrow_navigates_history: true,
+            insert_trailing_space: false,
+            windows_executable_extensions: std::collections::BTreeMap::new(),
+            providers: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
 /// Default `terminal.integrated.wordSeparators` from Code-OSS `terminalConfiguration.js`.
 pub const DEFAULT_TERMINAL_WORD_SEPARATORS: &str = " ()[]{}',\"`─‘’“”|";
 
@@ -431,6 +534,11 @@ pub struct TerminalSettings {
     pub shell_integration_decorations_enabled: DecorationsEnabled,
     pub sticky_scroll_enabled: bool,
     pub sticky_scroll_max_line_count: usize,
+    /// `terminal.integrated.initialHint` (`terminalInitialHintConfiguration.ts:11-22`, default `true`).
+    pub initial_hint: bool,
+    /// `terminal.integrated.sendKeybindingsToShell` (`terminalConfiguration.ts`, default `false`).
+    pub send_keybindings_to_shell: bool,
+    pub suggest: TerminalSuggestSettings,
 }
 
 impl gpui::Global for TerminalSettings {}
@@ -455,6 +563,9 @@ impl Default for TerminalSettings {
             shell_integration_decorations_enabled: DecorationsEnabled::Both,
             sticky_scroll_enabled: true,
             sticky_scroll_max_line_count: 5,
+            initial_hint: true,
+            send_keybindings_to_shell: false,
+            suggest: TerminalSuggestSettings::default(),
         }
     }
 }
@@ -541,6 +652,102 @@ pub fn terminal_settings_from_json(json: &Value) -> TerminalSettings {
     }
     if let Some(n) = json.get("terminal.integrated.stickyScroll.maxLineCount").and_then(Value::as_u64) {
         s.sticky_scroll_max_line_count = (n as usize).clamp(1, 10);
+    }
+    if let Some(b) = json.get("terminal.integrated.initialHint").and_then(Value::as_bool) {
+        s.initial_hint = b;
+    }
+    if let Some(b) = json.get("terminal.integrated.sendKeybindingsToShell").and_then(Value::as_bool) {
+        s.send_keybindings_to_shell = b;
+    }
+    if let Some(b) = json.get("terminal.integrated.suggest.enabled").and_then(Value::as_bool) {
+        s.suggest.enabled = b;
+    }
+    // Code-OSS `normalizeQuickSuggestionsConfig` (`terminalSuggestConfiguration.ts:74-81`).
+    match json.get("terminal.integrated.suggest.quickSuggestions") {
+        Some(Value::Bool(true)) => {
+            s.suggest.quick_suggestions = TerminalQuickSuggestions { commands: true, arguments: true, unknown: false };
+        }
+        Some(Value::Bool(false)) => {
+            s.suggest.quick_suggestions = TerminalQuickSuggestions { commands: false, arguments: false, unknown: false };
+        }
+        Some(Value::Object(o)) => {
+            let on = |v: &Value| match v {
+                Value::String(t) if t == "on" => Some(true),
+                Value::String(t) if t == "off" => Some(false),
+                _ => None,
+            };
+            if let Some(b) = o.get("commands").and_then(on) {
+                s.suggest.quick_suggestions.commands = b;
+            }
+            if let Some(b) = o.get("arguments").and_then(on) {
+                s.suggest.quick_suggestions.arguments = b;
+            }
+            if let Some(b) = o.get("unknown").and_then(on) {
+                s.suggest.quick_suggestions.unknown = b;
+            }
+        }
+        _ => {}
+    }
+    if let Some(b) = json.get("terminal.integrated.suggest.suggestOnTriggerCharacters").and_then(Value::as_bool) {
+        s.suggest.suggest_on_trigger_characters = b;
+    }
+    if let Some(v) = json.get("terminal.integrated.suggest.runOnEnter").and_then(Value::as_str) {
+        match v {
+            "never" => s.suggest.run_on_enter = TerminalRunOnEnter::Never,
+            "exactMatch" => s.suggest.run_on_enter = TerminalRunOnEnter::ExactMatch,
+            "exactMatchIgnoreExtension" => s.suggest.run_on_enter = TerminalRunOnEnter::ExactMatchIgnoreExtension,
+            "always" => s.suggest.run_on_enter = TerminalRunOnEnter::Always,
+            _ => {}
+        }
+    }
+    if let Some(v) = json.get("terminal.integrated.suggest.selectionMode").and_then(Value::as_str) {
+        match v {
+            "partial" => s.suggest.selection_mode = TerminalSelectionMode::Partial,
+            "always" => s.suggest.selection_mode = TerminalSelectionMode::Always,
+            "never" => s.suggest.selection_mode = TerminalSelectionMode::Never,
+            _ => {}
+        }
+    }
+    if let Some(b) = json.get("terminal.integrated.suggest.showStatusBar").and_then(Value::as_bool) {
+        s.suggest.show_status_bar = b;
+    }
+    if let Some(v) = json.get("terminal.integrated.suggest.cdPath").and_then(Value::as_str) {
+        match v {
+            "off" => s.suggest.cd_path = TerminalCdPath::Off,
+            "relative" => s.suggest.cd_path = TerminalCdPath::Relative,
+            "absolute" => s.suggest.cd_path = TerminalCdPath::Absolute,
+            _ => {}
+        }
+    }
+    if let Some(v) = json.get("terminal.integrated.suggest.inlineSuggestion").and_then(Value::as_str) {
+        match v {
+            "off" => s.suggest.inline_suggestion = TerminalInlineSuggestion::Off,
+            "alwaysOnTopExceptExactMatch" => {
+                s.suggest.inline_suggestion = TerminalInlineSuggestion::AlwaysOnTopExceptExactMatch;
+            }
+            "alwaysOnTop" => s.suggest.inline_suggestion = TerminalInlineSuggestion::AlwaysOnTop,
+            _ => {}
+        }
+    }
+    if let Some(b) = json.get("terminal.integrated.suggest.upArrowNavigatesHistory").and_then(Value::as_bool) {
+        s.suggest.up_arrow_navigates_history = b;
+    }
+    if let Some(b) = json.get("terminal.integrated.suggest.insertTrailingSpace").and_then(Value::as_bool) {
+        s.suggest.insert_trailing_space = b;
+    }
+    if let Some(obj) = json.get("terminal.integrated.suggest.windowsExecutableExtensions").and_then(Value::as_object) {
+        for (k, v) in obj {
+            if let Some(b) = v.as_bool() {
+                s.suggest.windows_executable_extensions.insert(k.clone(), b);
+            }
+        }
+    }
+    if let Some(obj) = json.get("terminal.integrated.suggest.providers").and_then(Value::as_object) {
+        for (k, v) in obj {
+            if let Some(b) = v.as_bool() {
+                s.suggest.providers.insert(k.clone(), b);
+            }
+        }
     }
     s
 }
@@ -989,5 +1196,77 @@ mod tests {
 
         let custom = parse_terminal_settings(r#"{"terminal.integrated.fontSize": 16}"#).unwrap();
         assert_eq!(custom.font_size, 16.0);
+    }
+
+    #[test]
+    fn terminal_suggest_and_initial_hint_settings_default_and_parse() {
+        let def = parse_terminal_settings("{}").unwrap();
+        assert!(def.initial_hint);
+        assert!(!def.send_keybindings_to_shell);
+        assert!(def.suggest.enabled);
+        assert_eq!(
+            def.suggest.quick_suggestions,
+            TerminalQuickSuggestions { commands: false, arguments: false, unknown: false }
+        );
+        assert!(!def.suggest.suggest_on_trigger_characters);
+        assert_eq!(def.suggest.run_on_enter, TerminalRunOnEnter::Never);
+        assert_eq!(def.suggest.selection_mode, TerminalSelectionMode::Partial);
+        assert!(def.suggest.show_status_bar);
+        assert_eq!(def.suggest.cd_path, TerminalCdPath::Absolute);
+        assert_eq!(def.suggest.inline_suggestion, TerminalInlineSuggestion::AlwaysOnTop);
+        assert!(def.suggest.up_arrow_navigates_history);
+        assert!(!def.suggest.insert_trailing_space);
+        assert!(def.suggest.windows_executable_extensions.is_empty());
+        assert!(def.suggest.providers.is_empty());
+
+        let custom = parse_terminal_settings(
+            r#"{
+                "terminal.integrated.initialHint": false,
+                "terminal.integrated.sendKeybindingsToShell": true,
+                "terminal.integrated.suggest.enabled": false,
+                "terminal.integrated.suggest.quickSuggestions": { "commands": "on", "arguments": "on", "unknown": "on" },
+                "terminal.integrated.suggest.suggestOnTriggerCharacters": true,
+                "terminal.integrated.suggest.runOnEnter": "exactMatchIgnoreExtension",
+                "terminal.integrated.suggest.selectionMode": "always",
+                "terminal.integrated.suggest.showStatusBar": false,
+                "terminal.integrated.suggest.cdPath": "relative",
+                "terminal.integrated.suggest.inlineSuggestion": "off",
+                "terminal.integrated.suggest.upArrowNavigatesHistory": false,
+                "terminal.integrated.suggest.insertTrailingSpace": true,
+                "terminal.integrated.suggest.windowsExecutableExtensions": { "exe": false, "custom": true },
+                "terminal.integrated.suggest.providers": { "lsp": false, "vscode.terminal-suggest": true }
+            }"#,
+        )
+        .unwrap();
+        assert!(!custom.initial_hint);
+        assert!(custom.send_keybindings_to_shell);
+        assert!(!custom.suggest.enabled);
+        assert_eq!(
+            custom.suggest.quick_suggestions,
+            TerminalQuickSuggestions { commands: true, arguments: true, unknown: true }
+        );
+        assert!(custom.suggest.suggest_on_trigger_characters);
+        assert_eq!(custom.suggest.run_on_enter, TerminalRunOnEnter::ExactMatchIgnoreExtension);
+        assert_eq!(custom.suggest.selection_mode, TerminalSelectionMode::Always);
+        assert!(!custom.suggest.show_status_bar);
+        assert_eq!(custom.suggest.cd_path, TerminalCdPath::Relative);
+        assert_eq!(custom.suggest.inline_suggestion, TerminalInlineSuggestion::Off);
+        assert!(!custom.suggest.up_arrow_navigates_history);
+        assert!(custom.suggest.insert_trailing_space);
+        assert_eq!(custom.suggest.windows_executable_extensions.get("exe"), Some(&false));
+        assert_eq!(custom.suggest.windows_executable_extensions.get("custom"), Some(&true));
+        assert_eq!(custom.suggest.providers.get("lsp"), Some(&false));
+
+        // Legacy boolean normalization (`terminalSuggestConfiguration.ts:74-81`).
+        let legacy_on = parse_terminal_settings(r#"{"terminal.integrated.suggest.quickSuggestions": true}"#).unwrap();
+        assert_eq!(
+            legacy_on.suggest.quick_suggestions,
+            TerminalQuickSuggestions { commands: true, arguments: true, unknown: false }
+        );
+        let legacy_off = parse_terminal_settings(r#"{"terminal.integrated.suggest.quickSuggestions": false}"#).unwrap();
+        assert_eq!(
+            legacy_off.suggest.quick_suggestions,
+            TerminalQuickSuggestions { commands: false, arguments: false, unknown: false }
+        );
     }
 }

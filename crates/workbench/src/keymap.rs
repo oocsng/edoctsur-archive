@@ -178,6 +178,72 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("ctrl-down", "workbench.action.terminal.scrollToNextCommand", "terminalFocus"),
     ("ctrl-g", "workbench.action.terminal.goToRecentDirectory", "terminalFocus"),
     ("ctrl-alt-r", "workbench.action.terminal.runRecentCommand", "terminalFocus"),
+    // Code-OSS `terminal.suggest.contribution.ts:440-616` (ordered lowest precedence first).
+    (
+        "ctrl-space",
+        "workbench.action.terminal.triggerSuggest",
+        "terminalFocus && !terminalSuggestWidgetVisible && config.terminal.integrated.suggest.enabled == true",
+    ),
+    (
+        "ctrl-space",
+        "workbench.action.terminal.suggestToggleDetails",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && simpleSuggestWidgetHasFocusedSuggestion",
+    ),
+    (
+        "ctrl-i",
+        "workbench.action.terminal.suggestToggleDetails",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && simpleSuggestWidgetHasFocusedSuggestion",
+    ),
+    (
+        "ctrl-alt-space",
+        "workbench.action.terminal.suggestToggleDetailsFocus",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible",
+    ),
+    (
+        "tab",
+        "workbench.action.terminal.acceptSelectedSuggestion",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && simpleSuggestWidgetHasFocusedSuggestion",
+    ),
+    (
+        "enter",
+        "workbench.action.terminal.acceptSelectedSuggestion",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && simpleSuggestWidgetHasFocusedSuggestion && (simpleSuggestWidgetExplicitlyInvoked || config.terminal.integrated.suggest.selectionMode != 'partial' || !simpleSuggestWidgetFirstSuggestionFocused || simpleSuggestWidgetHasNavigated)",
+    ),
+    (
+        "enter",
+        "workbench.action.terminal.acceptSelectedSuggestionEnter",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && simpleSuggestWidgetHasFocusedSuggestion && config.terminal.integrated.suggest.runOnEnter != 'never' && (simpleSuggestWidgetExplicitlyInvoked || config.terminal.integrated.suggest.selectionMode != 'partial' || !simpleSuggestWidgetFirstSuggestionFocused || simpleSuggestWidgetHasNavigated)",
+    ),
+    (
+        "down",
+        "workbench.action.terminal.selectNextSuggestion",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible",
+    ),
+    (
+        "up",
+        "workbench.action.terminal.selectPrevSuggestion",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && (simpleSuggestWidgetHasNavigated || config.terminal.integrated.suggest.upArrowNavigatesHistory == false)",
+    ),
+    (
+        "up",
+        "workbench.action.terminal.hideSuggestWidgetAndNavigateHistory",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible && !simpleSuggestWidgetHasNavigated && config.terminal.integrated.suggest.upArrowNavigatesHistory == true",
+    ),
+    (
+        "pageup",
+        "workbench.action.terminal.selectPrevPageSuggestion",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible",
+    ),
+    (
+        "pagedown",
+        "workbench.action.terminal.selectNextPageSuggestion",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible",
+    ),
+    (
+        "escape",
+        "workbench.action.terminal.hideSuggestWidget",
+        "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible",
+    ),
     ("escape", "notifications.hideToasts", "notificationToastsVisible"),
     ("escape", "notifications.hideList", "notificationCenterVisible"),
 ];
@@ -264,6 +330,31 @@ pub(crate) fn modifier_rank(m: &str) -> u8 {
         "win" => 3,
         _ => 4,
     }
+}
+
+/// Returns the formatted display label for the first active keybinding of `command_id`, if any.
+pub fn resolved_keybinding_label(cx: &gpui::App, command_id: &str) -> Option<String> {
+    if let Some(km) = cx.try_global::<Keymap>() {
+        if let Some(b) = km.user.iter().rev().find(|b| !b.remove && b.command == command_id) {
+            return Some(key_label(&b.keys));
+        }
+        for (keys, cmd, _) in default_bindings().rev() {
+            if cmd == command_id {
+                let removed = km
+                    .user
+                    .iter()
+                    .any(|b| b.remove && b.command == command_id && (b.keys.is_empty() || b.keys == keys));
+                if !removed {
+                    return Some(key_label(keys));
+                }
+            }
+        }
+        return None;
+    }
+    default_bindings()
+        .rev()
+        .find(|(_, cmd, _)| *cmd == command_id)
+        .map(|(keys, _, _)| key_label(keys))
 }
 
 pub fn key_label(keys: &str) -> String {

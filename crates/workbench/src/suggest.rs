@@ -173,7 +173,7 @@ fn kind_icon(kind: Option<CompletionItemKind>) -> (&'static str, &'static str) {
 }
 
 /// A label cut into runs of (bytes, matched), from the UTF-16 offsets of the matched characters.
-fn highlight_spans(label: &str, matches: &[u32]) -> Vec<(usize, bool)> {
+pub(crate) fn highlight_spans(label: &str, matches: &[u32]) -> Vec<(usize, bool)> {
     let mut spans: Vec<(usize, bool)> = Vec::new();
     let mut at = 0u32;
     for ch in label.chars() {

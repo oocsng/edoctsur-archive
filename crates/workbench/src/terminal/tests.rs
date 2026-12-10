@@ -87,6 +87,7 @@ fn setup_headless_terminal(
         wb.panel_tab = 3;
         wb.layout.panel_visible = true;
         let view = cx.new(|cx| TerminalView::new_headless(1, &settings, cx));
+        wb.subscribe_terminal_events(&view, window, cx);
         window.focus(&view.focus_handle(cx), cx);
         wb.terminals.push_group(view);
         wb
@@ -1923,4 +1924,231 @@ fn shell_integration_sticky_scroll_preserves_ansi_colors_and_attrs() {
     assert!(row1[2].2.underline);
     assert!(row1[2].2.dim);
     assert_eq!(row1[2].2.bg, theme.color("terminal.ansiBlue"));
+}
+
+#[gpui::test]
+fn initial_hint_gating_dismissal_and_dont_show_setting(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    write_settings(dir.path(), &serde_json::json!({}));
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    let user_dir = dir.path().to_path_buf();
+    wb.update(vcx, |wb, _| wb.user_dir_override = Some(user_dir));
+
+    // Without OSC 633, hint must NOT appear.
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"$ ".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_none());
+
+    // After OSC 633;A + "$ " + 633;B when focused and cursorX > 0, hint appears.
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"\x1b]633;A\x07$ \x1b]633;B\x07".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_some(), "hint should show after 633;B");
+    assert!(vcx.debug_bounds("terminal-initial-hint-prose").is_some(), "normal >500px shows prose");
+
+    // Any keydown dismisses the hint.
+    vcx.simulate_keystrokes("a");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_none(), "keydown dismisses hint");
+
+    // Reset and verify clicking "don't show" writes terminal.integrated.initialHint = false.
+    view.update(vcx, |v, cx| {
+        v.initial_hint_dismissed = false;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let dont_show = vcx
+        .debug_bounds("terminal-initial-hint-dont-show")
+        .expect("don't show link should be visible");
+    vcx.simulate_mouse_down(dont_show.center(), MouseButton::Left, Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_none());
+    let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let parsed = crate::settings::parse_terminal_settings(&saved).unwrap();
+    assert!(!parsed.initial_hint, "clicking don't show should write terminal.integrated.initialHint: false");
+
+    // Does NOT appear after a command has finished (`commands.len() > 0`).
+    let s_on = TerminalSettings { initial_hint: true, ..Default::default() };
+    view.update(vcx, |v, cx| {
+        v.settings = s_on;
+        v.initial_hint_dismissed = false;
+        v.apply_pty_events(
+            vec![b"echo hi\r\n\x1b]633;C\x07hi\r\n\x1b]633;D;0\x07\x1b]633;A\x07$ \x1b]633;B\x07".to_vec()],
+            None,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("terminal-initial-hint").is_none(),
+        "hint must not appear after first command finishes"
+    );
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[gpui::test]
+fn initial_hint_hidden_when_setting_disabled_or_narrow(cx: &mut TestAppContext) {
+    let settings = TerminalSettings { initial_hint: false, ..Default::default() };
+    let (wb, view, vcx) = setup_headless_terminal(cx, settings);
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"\x1b]633;A\x07$ \x1b]633;B\x07".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_none(), "initial_hint == false hides hint");
+
+    // Enable hint and check <=500px compact hides prose, <=240px hides hint entirely.
+    view.update(vcx, |v, cx| {
+        v.settings.initial_hint = true;
+        v.bounds.size.width = px(400.0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_some(), "compact 400px shows hint");
+    assert!(vcx.debug_bounds("terminal-initial-hint-prose").is_none(), "compact <=500px hides prose");
+
+    view.update(vcx, |v, cx| {
+        v.bounds.size.width = px(220.0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-initial-hint").is_none(), "<=240px hides hint");
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[gpui::test]
+fn suggest_widget_explicit_partial_navigation_refilter_details_and_loading(cx: &mut TestAppContext) {
+    use edoctsur_terminal::completions::{Completion, CompletionKind};
+    use std::rc::Rc;
+
+    let mut settings = TerminalSettings::default();
+    settings.suggest.quick_suggestions.commands = true;
+    settings.suggest.quick_suggestions.arguments = true;
+    let (wb, view, vcx) = setup_headless_terminal(cx, settings);
+
+    let provider = Rc::new(|req: &edoctsur_terminal::completions::CompletionRequest| {
+        let start = req
+            .value
+            .chars()
+            .take(req.cursor)
+            .collect::<Vec<_>>()
+            .iter()
+            .rposition(|c| c.is_whitespace())
+            .map_or(0, |i| i + 1);
+        let len = req.cursor.saturating_sub(start);
+        vec![
+            Completion {
+                label: "checkout".into(),
+                detail: Some("Switch branches".into()),
+                documentation: Some("Updates files in the working tree.".into()),
+                kind: CompletionKind::Method,
+                replacement_start: start,
+                replacement_len: len,
+            },
+            Completion {
+                label: "cherry-pick".into(),
+                detail: Some("Apply commits".into()),
+                documentation: None,
+                kind: CompletionKind::Method,
+                replacement_start: start,
+                replacement_len: len,
+            },
+        ]
+    });
+
+    view.update(vcx, |v, cx| {
+        v.test_completion_provider = Some(provider.clone());
+        v.apply_pty_events(vec![b"\x1b]633;A\x07$ \x1b]633;B\x07git ch".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+
+    // Auto-triggered by quickSuggestions: opens with partial selection on row 0.
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_some());
+    assert!(vcx.debug_bounds("terminal-suggest-row:0:partial").is_some(), "auto-trigger uses partial selection");
+
+    // In partial selection before navigating, Enter passes through to the shell (\r), not accepting.
+    take_writes(&view, vcx);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"\r", "Enter in partial selection passes to shell");
+
+    // Tab accepts even in partial selection.
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"eckout", "Tab accepts in partial selection");
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_none());
+
+    // Explicit Ctrl+Space opens with full selection, so Enter accepts.
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-row:0:selected").is_some(), "Ctrl+Space uses full selection");
+    assert_eq!(f32::from(vcx.debug_bounds("terminal-suggest-widget").unwrap().size.width), 430.0);
+
+    // Ctrl+I / Ctrl+Space toggles details pane.
+    vcx.simulate_keystrokes("ctrl-i");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-details").is_some(), "Ctrl+I opens details pane");
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-details").is_none(), "Ctrl+Space closes details pane");
+
+    // Up before navigating hides widget and writes \x1b[A (upArrowNavigatesHistory == true).
+    take_writes(&view, vcx);
+    vcx.simulate_keystrokes("up");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_none());
+    assert_eq!(take_writes(&view, vcx), b"\x1b[A", "Up before navigation sends history up");
+
+    // Re-open with Ctrl+Space, press Down (now navigated), then Enter accepts row 1 (cherry-pick).
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-row:1:selected").is_some());
+    take_writes(&view, vcx);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(take_writes(&view, vcx), b"erry-pick");
+
+    // Esc closes widget.
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_some());
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_none());
+
+    // Typing refilters locally and closes on space or 0 matches.
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b"e".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_some(), "refilter keeps matching items");
+    view.update(vcx, |v, cx| {
+        v.apply_pty_events(vec![b" ".to_vec()], None, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-widget").is_none(), "space closes widget");
+
+    // Empty explicit invoke shows "No suggestions." and slow explicit invoke shows "Loading..." after 250ms.
+    view.update(vcx, |v, _cx| {
+        v.test_completion_provider = Some(Rc::new(|_| Vec::new()));
+        v.test_completion_delay = Some(Duration::from_millis(500));
+    });
+    vcx.simulate_keystrokes("ctrl-space");
+    vcx.run_until_parked();
+    vcx.background_executor.advance_clock(Duration::from_millis(260));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-message").is_some(), "Loading... appears after 250ms");
+    vcx.background_executor.advance_clock(Duration::from_millis(300));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-suggest-message").is_some(), "No suggestions. appears on empty explicit");
+
+    cleanup_terminals(&wb, vcx);
 }

@@ -2,6 +2,7 @@
 mod element;
 pub(crate) mod shell_ui;
 mod skip_shell;
+pub(crate) mod suggest;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -345,6 +346,30 @@ impl Workbench {
             }),
         });
 
+        self.show_context_menu(
+            ContextMenu { at, entries, above: false, open_submenu: None },
+            cx,
+        );
+    }
+
+    /// Context menu on right-clicking the initial hint (`terminal.initialHint.contribution.ts:378-393`).
+    pub(crate) fn show_initial_hint_menu(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        use crate::context_menu::{ContextMenu, MenuEntry};
+        use std::rc::Rc;
+        let entries = vec![MenuEntry::Action {
+            label: "Disable Initial Hint".to_string(),
+            keys: None,
+            enabled: true,
+            run: Rc::new(|wb, window, cx| {
+                wb.write_setting(
+                    None,
+                    "terminal.integrated.initialHint",
+                    Some(&serde_json::Value::Bool(false)),
+                    window,
+                    cx,
+                );
+            }),
+        }];
         self.show_context_menu(
             ContextMenu { at, entries, above: false, open_submenu: None },
             cx,
