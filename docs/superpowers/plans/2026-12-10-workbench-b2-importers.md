@@ -81,7 +81,8 @@ How an import merges into edoctsur's existing files (my call; nothing in the spe
 | Code - OSS | `C:\A\Code - OSS\User` | `C:\U\.vscode-oss\extensions` (same folder as VSCodium) |
 | Zed | `C:\A\Zed` (`settings.json` or `keymap.json`) | none |
 
-    Checked: VS Code (this machine), Code - OSS (`product.json`: `nameLong` "Code - OSS", `dataFolderName` ".vscode-oss") and VSCodium (its migration docs). Not confirmed: Cursor and Windsurf (no official source; Windsurf is now Devin Desktop and its docs name `%USERPROFILE%\.codeium\windsurf`). A wrong path only means "not found", so keep both rows and confirm them on a machine that has them.
+    Checked: VS Code (this machine), Code - OSS (`product.json`: `nameLong` "Code - OSS", `dataFolderName` ".vscode-oss"), VSCodium (its migration docs). Cursor: `%APPDATA%\Cursor\User` is confirmed by Cursor forum posts, and staff there say to back up `%APPDATA%\Cursor` and `%USERPROFILE%\.cursor`; `.cursor\extensions` is named by several community guides. Windsurf: both rows come from one third-party guide (`%APPDATA%\Windsurf\User`, `%USERPROFILE%\.windsurf\extensions`); Windsurf's own docs don't say. Neither is installed here, so nothing was checked on disk.
+    - `missing_extension_list_reported`: a found source whose User folder exists but whose extensions folder has no `extensions.json` gets one `Skipped` line: "No extension list found at {path}." A wrong guessed path then shows up in the report instead of failing silently.
     - VSCodium and Code - OSS share the extensions folder, so the same extension list can show under both.
   - `reads_settings_keybindings_snippets_extensions`: a User folder with JSONC `settings.json` (a comment and a trailing comma), `keybindings.json` (two entries), `snippets/rust.json` and `snippets/all.code-snippets`, and an extensions folder whose `extensions.json` lists `a.b`, `c.d` and `e.f`, with `.obsolete` = `{"c.d-1.0.0": true}` → settings and keybindings parsed, both snippet paths, extensions `["a.b", "e.f"]` (ids lowercased; `.obsolete` keys are folder names, `<id>-<version>`).
   - `broken_file_is_reported`: a `settings.json` that doesn't parse → no settings, one `Failed` line for "settings.json", and keybindings still read.
@@ -121,9 +122,9 @@ Settings table (Zed → VS Code):
 | `buffer_line_height`: `"comfortable"` / `"standard"` / `{"custom": n}` | `editor.lineHeight`: 1.618 / 1.3 / n |
 | `tab_size` | `editor.tabSize` |
 | `hard_tabs` | `editor.insertSpaces` = not `hard_tabs` |
-| `soft_wrap`: `none` or `prefer_line` (deprecated) / `editor_width` / `preferred_line_length` / `bounded` | `editor.wordWrap`: `off` / `on` / `wordWrapColumn` / `bounded` |
+| `soft_wrap`: `none` or `prefer_line` (deprecated) / `editor_width` / `bounded`, and `preferred_line_length` from older Zed configs | `editor.wordWrap`: `off` / `on` / `bounded` / `wordWrapColumn` |
 | `preferred_line_length` | `editor.wordWrapColumn` |
-| `show_whitespaces`: `selection` / `none` / `all` / `boundary` / `trailing` | `editor.renderWhitespace`, same values |
+| `show_whitespaces`: `selection` / `none` / `all` / `boundary` / `trailing` (checked in Zed's `default.json`) | `editor.renderWhitespace`, same values |
 | `format_on_save`: `"on"` / `"off"` / `"modifications"` / `"modifications_if_available"` | `editor.formatOnSave`: true / false / true plus `editor.formatOnSaveMode` `"modifications"` / true plus `"modificationsIfAvailable"` |
 | `autosave`: `"off"` / `"on_focus_change"` / `"on_window_change"` / `{"after_delay": {"milliseconds": n}}` | `files.autoSave`: `off` / `onFocusChange` / `onWindowChange` / `afterDelay` plus `files.autoSaveDelay` = n |
 | `remove_trailing_whitespace_on_save` | `files.trimTrailingWhitespace` |
@@ -180,7 +181,7 @@ Actions table (Zed → VS Code command):
 | `editor::AddSelectionAbove` / `editor::AddSelectionBelow` | `editor.action.insertCursorAbove` / `editor.action.insertCursorBelow` |
 | `editor::ToggleFold` | `editor.toggleFold` |
 
-Checked against Zed's `assets/keymaps/default-windows.json` (main) and the all-settings docs: every action exists except `terminal_panel::ToggleFocus`, now `terminal_panel::Toggle`. Zed keys use `ctrl-`, `shift-`, `alt-`, `super-`, and chords are space-separated. Zed keeps `settings.json` and `keymap.json` in `%APPDATA%\Zed` on Windows (seen on this machine). Names only: no Zed code is copied.
+Checked against Zed's `assets/keymaps/default-windows.json`, `assets/settings/default.json` (main) and the all-settings docs: every action exists except `terminal_panel::ToggleFocus`, now `terminal_panel::Toggle`. Zed keys use `ctrl-`, `shift-`, `alt-`, `super-`, and chords are space-separated. Zed keeps `settings.json` and `keymap.json` in `%APPDATA%\Zed` on Windows (seen on this machine). Names only: no Zed code is copied.
 
 - [ ] **Step 2: Run them to make sure they fail.**
 - [ ] **Step 3: Implement.** Both tables are `const` slices in `zed.rs`. VS Code commands edoctsur doesn't have yet are still written: `keybindings.json` ignores unknown commands, and they start working when the command lands.
