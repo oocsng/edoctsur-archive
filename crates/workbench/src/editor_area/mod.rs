@@ -199,14 +199,19 @@ impl Workbench {
             self.area.record_history(path);
         }
         if focus {
-            match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
-                Some(TabContent::Text(v)) => window.focus(&v.focus_handle(cx), cx),
-                Some(TabContent::Settings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
-                Some(TabContent::Keybindings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
-                _ => window.focus(&self.focus, cx),
-            }
+            self.focus_active_editor(window, cx);
         }
         cx.notify();
+    }
+
+    /// Gives the keyboard to the active tab, or to the workbench when no tab takes it.
+    pub(crate) fn focus_active_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.area.model.active().and_then(|id| self.area.content.get(&id)) {
+            Some(TabContent::Text(v)) => window.focus(&v.focus_handle(cx), cx),
+            Some(TabContent::Settings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
+            Some(TabContent::Keybindings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
+            _ => window.focus(&self.focus, cx),
+        }
     }
 
     /// Copies each text tab's unsaved state into the model (a dirty preview tab becomes pinned).

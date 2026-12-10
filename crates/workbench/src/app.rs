@@ -216,15 +216,24 @@ impl Workbench {
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
 
         let view = cx.new(|cx| crate::terminal::TerminalView::spawn(id, profile, cwd, &settings, window, cx));
-        cx.subscribe(&view, |wb, _, ev: &crate::terminal::TerminalEvent, cx| match ev {
+        cx.subscribe_in(&view, window, |wb, view, ev: &crate::terminal::TerminalEvent, window, cx| match ev {
             crate::terminal::TerminalEvent::Closed(closed_id) => {
                 if let Some(idx) = wb.terminals.list.iter().position(|v| v.read(cx).instance.id == *closed_id) {
+                    let had_focus = view.focus_handle(cx).is_focused(window);
                     wb.kill_terminal(idx, cx);
+                    if had_focus {
+                        match wb.terminals.list.get(wb.terminals.active) {
+                            Some(next) => window.focus(&next.focus_handle(cx), cx),
+                            None => wb.focus_active_editor(window, cx),
+                        }
+                    }
                 }
             }
         })
         .detach();
+        window.focus(&view.focus_handle(cx), cx);
         self.terminals.list.push(view);
+        self.terminals.created = true;
         self.terminals.active = self.terminals.list.len() - 1;
         cx.notify();
     }
@@ -788,7 +797,29 @@ impl Workbench {
         let any_input = editor_text_focus || find_input_focus || quick_input_focus || search_focus || rename_input_visible;
         ctx.set_bool("textInputFocus", any_input);
         ctx.set_bool("inputFocus", any_input);
+
+        ctx.set_bool("terminalProcessSupported", cfg!(windows));
+        ctx.set_bool("terminalHasBeenCreated", self.terminals.created);
+        let active_terminal = self.terminals.list.get(self.terminals.active);
+        let terminal_focus = self.focused_terminal(window, cx).is_some();
+        let terminal_text_selected = active_terminal.is_some_and(|v| v.read(cx).has_selection());
+        let terminal_alt_buffer = active_terminal.is_some_and(|v| v.read(cx).instance.screen.modes().alt_screen);
+        ctx.set_bool("terminalFocus", terminal_focus);
+        ctx.set_bool("terminalTextSelected", terminal_text_selected);
+        ctx.set_bool("terminalAltBufferActive", terminal_alt_buffer);
         ctx
+    }
+
+    fn terminal_shown(&self) -> bool {
+        self.layout.panel_visible && self.panel_tab == 3
+    }
+
+    /// The terminal that has the keyboard, if one does.
+    fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
+        self.terminals
+            .list
+            .get(self.terminals.active)
+            .filter(|v| self.terminal_shown() && v.focus_handle(cx).is_focused(window))
     }
 
     fn dispatch_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -869,6 +900,19 @@ impl Workbench {
                 .ok();
             }));
             cx.notify();
+        } else if let Some(terminal) = self.focused_terminal(window, cx).cloned() {
+            // The shell gets every key except those bound to a command in the skip set.
+            // AltGr and dead keys type a character, whatever is bound to them.
+            if ev.prefer_character_input && ev.keystroke.key_char.is_some() {
+                return;
+            }
+            let ctx = self.context_keys(window, cx);
+            if let Some(id) = command_for(cx, &key, &ctx).map(str::to_string)
+                && terminal.read(cx).skips_shell(&id)
+            {
+                self.dispatch_command(&id, window, cx);
+                cx.stop_propagation();
+            }
         } else if let Some(km) = cx.try_global::<Keymap>() {
             let ctx = self.context_keys(window, cx);
             if let Some(id) = km.user_command_for(&key, &ctx).map(str::to_string) {
@@ -957,6 +1001,10 @@ impl Render for Workbench {
             cx.set_global(crate::context_menu::MenuOpen(self.context_menu.is_some()));
         }
         self.sync_dirty(cx);
+        // A hidden terminal gives the keyboard back, or no key binding would reach the workbench.
+        if !self.terminal_shown() && self.terminals.list.iter().any(|v| v.focus_handle(cx).is_focused(window)) {
+            self.focus_active_editor(window, cx);
+        }
         let title = self.title();
         if title != self.last_title {
             window.set_window_title(&title);

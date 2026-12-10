@@ -38,6 +38,7 @@ Values and strings below were read from Code-OSS 1.143.1 and are used as data, n
 - Settings editor layout metrics and strings ("Search settings", "{0} Settings Found", "1 Setting Found", "No Settings Found", "Edit in settings.json", "User", "Commonly Used") in `crates/workbench/src/settings_editor/` (from `settingsEditor2.css`, `settingsEditor2.js`).
 - Keyboard Shortcuts editor layout metrics, context menu labels, and strings ("Type to search in keybindings", "Recording Keys. Press Escape to exit", "Recording Keys", "Record Keys", "Sort by Precedence (Highest first)", "No when context") in `crates/workbench/src/keybindings_editor/` and `crates/workbench/src/app.rs` (from `keybindingsEditor.css`, `keybindings.css`, `keybindingsEditor.js`).
 - File/Preferences menu and Manage gear menu entries ("Preferences", "Command Palette...", "Settings", "Keyboard Shortcuts") and Settings/Keyboard Shortcuts tab codicon names in `crates/workbench/src/{title_bar,activity_bar,editor_area/tabs}.rs`.
+- The terminal's default commands to skip the shell (`DEFAULT_COMMANDS_TO_SKIP_SHELL`) in `crates/workbench/src/terminal/skip_shell.rs` (from `terminal/common/terminal.js`).
 
 ## xterm.js (MIT)
 

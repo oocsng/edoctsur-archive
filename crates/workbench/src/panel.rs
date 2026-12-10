@@ -4,7 +4,7 @@ use crate::editor_view::EditorFont;
 use crate::layout::*;
 use crate::lsp::LanguageServersGlobal;
 use crate::scale::ui_scale;
-use gpui::{AnyElement, Context, InteractiveElement, IntoElement, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, div, prelude::*, px, uniform_list};
+use gpui::{AnyElement, Context, Focusable, InteractiveElement, IntoElement, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled, div, prelude::*, px, uniform_list};
 use std::ops::Range;
 
 const TABS: &[&str] = &["Problems", "Output", "Debug Console", "Terminal", "Ports"];
@@ -62,8 +62,11 @@ impl Workbench {
                 }))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.panel_tab = i;
-                    if i == 3 && this.terminals.list.is_empty() {
-                        this.new_terminal(window, cx);
+                    if i == 3 {
+                        match this.terminals.list.get(this.terminals.active) {
+                            Some(v) => window.focus(&v.focus_handle(cx), cx),
+                            None => this.new_terminal(window, cx),
+                        }
                     }
                     cx.notify();
                 }))

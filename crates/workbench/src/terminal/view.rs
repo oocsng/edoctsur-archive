@@ -1,0 +1,783 @@
+//! Terminal view: PTY lifecycle, keyboard/IME input, mouse selection and scrollback.
+use super::element::{LEFT_PADDING, resolve_color};
+use super::should_skip_shell;
+use crate::app::ChordPending;
+use crate::colors::{ThemeGlobal, hsla};
+use crate::scale::ui_scale;
+use crate::settings::{RightClick, TerminalSettings};
+use edoctsur_terminal::{Color, KeyMods, Profile, Pty, PtyEvent, Screen, encode_key, encode_paste};
+use gpui::{
+    App, AsyncApp, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, ScrollEvent,
+    Styled, UTF16Selection, WeakEntity, Window, canvas, div, point, prelude::*, px, size,
+};
+use std::ops::Range;
+use std::path::PathBuf;
+
+/// Events emitted by a `TerminalView` to its owning `Workbench`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerminalEvent {
+    Closed(u64),
+}
+
+/// One terminal instance: its screen buffer, optional live ConPTY process, and exit/error message.
+pub struct TerminalInstance {
+    pub id: u64,
+    pub title: String,
+    pub screen: Screen,
+    pub pty: Option<Pty>,
+    pub exit: Option<String>,
+}
+
+/// All open terminal instances in the workbench panel.
+#[derive(Default)]
+pub struct Terminals {
+    pub list: Vec<Entity<TerminalView>>,
+    pub active: usize,
+    /// Stays true after the last terminal closes, like VS Code's `terminalHasBeenCreated`.
+    pub created: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DragState {
+    anchor: (usize, u16),
+    down_pos: Point<Pixels>,
+    moved: bool,
+}
+
+/// View owning a `TerminalInstance`, pumping PTY output, painting the grid and handling input.
+pub struct TerminalView {
+    pub instance: TerminalInstance,
+    pub(super) focus: FocusHandle,
+    pub(super) settings: TerminalSettings,
+    command_line: String,
+    _reader: Option<gpui::Task<()>>,
+    /// Normalized selection `(start, end)` in buffer line indices and columns, end-exclusive.
+    pub(super) selection: Option<((usize, u16), (usize, u16))>,
+    drag: Option<DragState>,
+    /// Lines scrolled up from the bottom of the normal screen (0 = live bottom).
+    pub(super) scroll_offset: usize,
+    /// Wheel movement not yet worth a whole line (precision touchpads send fractions).
+    scroll_accum: f32,
+    /// Active IME composition text (drawn at cursor, not yet committed to shell).
+    pub(super) marked_text: String,
+    marked_selected: Range<usize>,
+    /// Last painted canvas bounds and cell metrics for hit-testing and IME candidate bounds.
+    pub(super) bounds: Bounds<Pixels>,
+    pub(super) left_pad: f32,
+    pub(super) cell_w: f32,
+    pub(super) cell_h: f32,
+    #[cfg(test)]
+    pub(crate) test_writes: Option<Vec<Vec<u8>>>,
+}
+
+impl EventEmitter<TerminalEvent> for TerminalView {}
+
+impl Focusable for TerminalView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl TerminalView {
+    fn from_parts(
+        instance: TerminalInstance,
+        focus: FocusHandle,
+        settings: TerminalSettings,
+        command_line: String,
+        reader: Option<gpui::Task<()>>,
+    ) -> Self {
+        Self {
+            instance,
+            focus,
+            settings,
+            command_line,
+            _reader: reader,
+            selection: None,
+            drag: None,
+            scroll_offset: 0,
+            scroll_accum: 0.0,
+            marked_text: String::new(),
+            marked_selected: 0..0,
+            bounds: Bounds::default(),
+            left_pad: LEFT_PADDING,
+            cell_w: 8.4,
+            cell_h: 14.0,
+            #[cfg(test)]
+            test_writes: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_headless(id: u64, settings: &TerminalSettings, cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<TerminalSettings>(|this, cx| {
+            this.settings = cx.global::<TerminalSettings>().clone();
+            cx.notify();
+        })
+        .detach();
+        let mut view = Self::from_parts(
+            TerminalInstance {
+                id,
+                title: "Test".to_string(),
+                screen: Screen::new(80, 24, settings.scrollback),
+                pty: None,
+                exit: None,
+            },
+            cx.focus_handle(),
+            settings.clone(),
+            String::new(),
+            None,
+        );
+        view.test_writes = Some(Vec::new());
+        view
+    }
+
+    pub(crate) fn spawn(
+        id: u64,
+        profile: Option<Profile>,
+        cwd: PathBuf,
+        settings: &TerminalSettings,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_global::<TerminalSettings>(|this, cx| {
+            this.settings = cx.global::<TerminalSettings>().clone();
+            cx.notify();
+        })
+        .detach();
+
+        let focus = cx.focus_handle();
+        let screen = Screen::new(80, 24, settings.scrollback);
+
+        let Some(profile) = profile else {
+            return Self::from_parts(
+                TerminalInstance {
+                    id,
+                    title: "Terminal".to_string(),
+                    screen,
+                    pty: None,
+                    exit: Some(
+                        "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: 2)."
+                            .to_string(),
+                    ),
+                },
+                focus,
+                settings.clone(),
+                String::new(),
+                None,
+            );
+        };
+
+        let title = profile.name.clone();
+        let command_line = format_command_line(&profile);
+
+        if !cwd.is_dir() {
+            let msg = format!(
+                "The terminal process failed to launch: Invalid starting directory \"{}\", review your terminal.integrated.cwd setting.",
+                cwd.display()
+            );
+            return Self::from_parts(
+                TerminalInstance { id, title, screen, pty: None, exit: Some(msg) },
+                focus,
+                settings.clone(),
+                command_line,
+                None,
+            );
+        }
+
+        match Pty::spawn(&profile, &cwd, screen.cols(), screen.rows()) {
+            Ok((pty, rx)) => {
+                let reader = cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+                    while let Ok(first) = rx.recv().await {
+                        let mut chunks = Vec::new();
+                        let mut exited: Option<Option<u32>> = None;
+                        match first {
+                            PtyEvent::Output(bytes) => chunks.push(bytes),
+                            PtyEvent::Exited(code) => exited = Some(code),
+                        }
+                        while let Ok(ev) = rx.try_recv() {
+                            match ev {
+                                PtyEvent::Output(bytes) => chunks.push(bytes),
+                                PtyEvent::Exited(code) => exited = Some(code),
+                            }
+                        }
+                        let updated = this.update(cx, |view, cx| {
+                            view.apply_pty_events(chunks, exited, cx);
+                        });
+                        if updated.is_err() || exited.is_some() {
+                            break;
+                        }
+                    }
+                });
+                Self::from_parts(
+                    TerminalInstance { id, title, screen, pty: Some(pty), exit: None },
+                    focus,
+                    settings.clone(),
+                    command_line,
+                    Some(reader),
+                )
+            }
+            Err(err) => {
+                let code = err.raw_os_error().unwrap_or(2);
+                let msg = format!(
+                    "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: {code})."
+                );
+                Self::from_parts(
+                    TerminalInstance { id, title, screen, pty: None, exit: Some(msg) },
+                    focus,
+                    settings.clone(),
+                    command_line,
+                    None,
+                )
+            }
+        }
+    }
+
+    fn apply_pty_events(&mut self, chunks: Vec<Vec<u8>>, exited: Option<Option<u32>>, cx: &mut Context<Self>) {
+        let old_scrollback = self.instance.screen.scrollback_len();
+        let was_alt = self.instance.screen.modes().alt_screen;
+        let mut changed = false;
+        for bytes in chunks {
+            if !bytes.is_empty() {
+                self.instance.screen.advance(&bytes);
+                changed = true;
+            }
+        }
+        // A selection's line numbers mean nothing in the other buffer.
+        if self.instance.screen.modes().alt_screen != was_alt {
+            self.selection = None;
+            self.drag = None;
+        }
+        if self.scroll_offset > 0 {
+            let new_scrollback = self.instance.screen.scrollback_len();
+            if self.instance.screen.modes().alt_screen {
+                self.scroll_offset = 0;
+            } else {
+                let delta = new_scrollback.saturating_sub(old_scrollback);
+                self.scroll_offset = (self.scroll_offset + delta).min(new_scrollback);
+            }
+        }
+        let responses = self.instance.screen.take_responses();
+        if !responses.is_empty()
+            && let Some(pty) = &self.instance.pty
+        {
+            let _ = pty.write(&responses);
+        }
+        if let Some(code_opt) = exited {
+            self.instance.pty = None;
+            if code_opt == Some(0) {
+                cx.emit(TerminalEvent::Closed(self.instance.id));
+            } else {
+                let code = code_opt.unwrap_or(1);
+                self.instance.exit = Some(format!(
+                    "The terminal process \"{}\" terminated with exit code: {code}.",
+                    self.command_line
+                ));
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn kill(&mut self) {
+        self._reader = None;
+        if let Some(pty) = self.instance.pty.take() {
+            pty.kill();
+        }
+    }
+
+    pub(crate) fn has_selection(&self) -> bool {
+        self.selection.is_some_and(|(s, e)| s < e)
+    }
+
+    pub(crate) fn selected_text(&self) -> String {
+        match self.selection {
+            Some((start, end)) if start < end => self.instance.screen.text_range(start, end),
+            _ => String::new(),
+        }
+    }
+
+    pub(crate) fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.selection.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// True when the workbench runs `command_id` instead of the shell getting its key.
+    pub(crate) fn skips_shell(&self, command_id: &str) -> bool {
+        should_skip_shell(command_id, &self.settings.commands_to_skip_shell)
+    }
+
+    fn scroll_lines(&mut self, delta_lines: i32, cx: &mut Context<Self>) {
+        if delta_lines == 0 {
+            return;
+        }
+        let max_scroll = self.instance.screen.scrollback_len();
+        let next = if delta_lines > 0 {
+            self.scroll_offset.saturating_add(delta_lines as usize).min(max_scroll)
+        } else {
+            self.scroll_offset.saturating_sub(delta_lines.unsigned_abs() as usize)
+        };
+        if next != self.scroll_offset {
+            self.scroll_offset = next;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn write_bytes(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        if bytes.is_empty() {
+            return;
+        }
+        // Like xterm.js, input jumps to the bottom and drops the selection.
+        self.scroll_offset = 0;
+        self.selection = None;
+        if let Some(pty) = &self.instance.pty {
+            let _ = pty.write(bytes);
+        } else {
+            #[cfg(test)]
+            if let Some(log) = &mut self.test_writes {
+                log.push(bytes.to_vec());
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let bytes = encode_paste(text, self.instance.screen.modes().bracketed_paste);
+        self.write_bytes(&bytes, cx);
+    }
+
+    fn copy_selection(&self, cx: &mut Context<Self>) -> bool {
+        if !self.has_selection() {
+            return false;
+        }
+        let text = self.selected_text();
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        true
+    }
+
+    /// Keys the workbench did not take (see `Workbench::on_key_capture`). Plain text is left to
+    /// propagate so it arrives through the input handler.
+    fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let key = &ev.keystroke.key;
+        let m = ev.keystroke.modifiers;
+        // AltGr and dead keys type a character, and during a composition the keys are the IME's.
+        if m.platform || !self.marked_text.is_empty() || (ev.prefer_character_input && ev.keystroke.key_char.is_some()) {
+            return;
+        }
+
+        // Built-in Ctrl+C (copy-and-clear when selected, else 0x03) and Ctrl+V (paste).
+        if m.control && !m.alt && !m.shift && !m.platform {
+            if key == "c" && self.has_selection() {
+                self.copy_selection(cx);
+                self.clear_selection(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if key == "v" {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.paste_text(&text, cx);
+                }
+                cx.stop_propagation();
+                return;
+            }
+        }
+
+        // Like xterm.js, Ctrl+Shift+letter sends nothing, so a workbench binding on it still runs.
+        if m.control && m.shift && !m.alt && key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() {
+            return;
+        }
+
+        let mods = KeyMods { ctrl: m.control, alt: m.alt, shift: m.shift };
+        if let Some(bytes) = encode_key(key, mods, self.instance.screen.modes().app_cursor) {
+            self.write_bytes(&bytes, cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn cell_at(&self, p: Point<Pixels>) -> (usize, u16) {
+        let screen = &self.instance.screen;
+        let rows = screen.rows().max(1);
+        let cols = screen.cols().max(1);
+        let scrollback_len = screen.scrollback_len();
+        let top_line = scrollback_len.saturating_sub(self.scroll_offset.min(scrollback_len));
+
+        let rel_x = f32::from(p.x - self.bounds.origin.x) - self.left_pad;
+        let rel_y = f32::from(p.y - self.bounds.origin.y);
+
+        let row = if rel_y <= 0.0 {
+            0
+        } else {
+            ((rel_y / self.cell_h.max(1.0)).floor() as usize).min(rows as usize - 1)
+        };
+        let col = if rel_x <= 0.0 {
+            0
+        } else {
+            ((rel_x / self.cell_w.max(1.0)).floor() as u16).min(cols - 1)
+        };
+        (top_line + row, col)
+    }
+
+    fn word_range_at(&self, line_idx: usize, col: u16) -> ((usize, u16), (usize, u16)) {
+        let line = self.instance.screen.line(line_idx);
+        if line.is_empty() {
+            return ((line_idx, 0), (line_idx, 0));
+        }
+        let mut idx = usize::from(col).min(line.len() - 1);
+        if line[idx].width == 0 && idx > 0 {
+            idx -= 1;
+        }
+        let is_sep = |ch: char| self.settings.word_separators.contains(ch);
+        if is_sep(line[idx].ch) {
+            let mut end = idx + 1;
+            while end < line.len() && line[end].width == 0 {
+                end += 1;
+            }
+            return ((line_idx, idx as u16), (line_idx, end as u16));
+        }
+        let mut start = idx;
+        while start > 0 {
+            let mut prev = start - 1;
+            if line[prev].width == 0 && prev > 0 {
+                prev -= 1;
+            }
+            if is_sep(line[prev].ch) {
+                break;
+            }
+            start = prev;
+        }
+        let mut end = idx + 1;
+        while end < line.len() {
+            if line[end].width == 0 {
+                end += 1;
+                continue;
+            }
+            if is_sep(line[end].ch) {
+                break;
+            }
+            end += 1;
+        }
+        ((line_idx, start as u16), (line_idx, end as u16))
+    }
+
+    fn logical_line_range(&self, line_idx: usize) -> ((usize, u16), (usize, u16)) {
+        let screen = &self.instance.screen;
+        let total = screen.scrollback_len() + screen.rows() as usize;
+        let mut start = line_idx.min(total.saturating_sub(1));
+        while start > 0 && screen.is_wrapped(start) {
+            start -= 1;
+        }
+        let mut end = start;
+        while end + 1 < total && screen.is_wrapped(end + 1) {
+            end += 1;
+        }
+        ((start, 0), (end, screen.cols()))
+    }
+
+    fn on_left_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        let cell = self.cell_at(ev.position);
+        match ev.click_count {
+            2 => {
+                self.drag = None;
+                self.selection = Some(self.word_range_at(cell.0, cell.1));
+                if self.settings.copy_on_selection {
+                    self.copy_selection(cx);
+                }
+            }
+            n if n >= 3 => {
+                self.drag = None;
+                self.selection = Some(self.logical_line_range(cell.0));
+                if self.settings.copy_on_selection {
+                    self.copy_selection(cx);
+                }
+            }
+            _ => {
+                self.selection = None;
+                self.drag = Some(DragState { anchor: cell, down_pos: ev.position, moved: false });
+            }
+        }
+        cx.notify();
+        cx.stop_propagation();
+    }
+
+    fn on_right_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        match self.settings.right_click {
+            RightClick::CopyPaste => {
+                if self.has_selection() {
+                    self.copy_selection(cx);
+                    self.clear_selection(cx);
+                } else if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.paste_text(&text, cx);
+                }
+            }
+            RightClick::Paste => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.paste_text(&text, cx);
+                }
+            }
+            RightClick::SelectWord => {
+                let cell = self.cell_at(ev.position);
+                self.selection = Some(self.word_range_at(cell.0, cell.1));
+                cx.notify();
+            }
+            RightClick::Default | RightClick::Nothing => {}
+        }
+        cx.stop_propagation();
+    }
+
+    fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut drag) = self.drag else { return };
+        if ev.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
+            return;
+        }
+        let head = self.cell_at(ev.position);
+        let moved_enough = drag.moved
+            || head != drag.anchor
+            || (f32::from(ev.position.x - drag.down_pos.x)).abs() > 2.0
+            || (f32::from(ev.position.y - drag.down_pos.y)).abs() > 2.0;
+        if !moved_enough {
+            return;
+        }
+        drag.moved = true;
+        self.drag = Some(drag);
+        let cols = self.instance.screen.cols();
+        let (start, end_inclusive) = if head >= drag.anchor { (drag.anchor, head) } else { (head, drag.anchor) };
+        let end = (end_inclusive.0, (end_inclusive.1 + 1).min(cols));
+        self.selection = Some((start, end));
+        cx.notify();
+    }
+
+    fn on_left_mouse_up(&mut self, _ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(drag) = self.drag.take()
+            && drag.moved
+            && self.settings.copy_on_selection
+        {
+            self.copy_selection(cx);
+        }
+    }
+
+    fn on_scroll_wheel(&mut self, ev: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.scroll_accum += match ev.delta {
+            ScrollDelta::Lines(d) => d.y,
+            ScrollDelta::Pixels(d) => f32::from(d.y) / self.cell_h.max(1.0),
+        };
+        let lines = self.scroll_accum.trunc() as i32;
+        self.scroll_accum -= lines as f32;
+        if lines == 0 {
+            return;
+        }
+        let modes = self.instance.screen.modes();
+        if modes.alt_screen {
+            let key = if lines > 0 { "up" } else { "down" };
+            if let Some(seq) = encode_key(key, KeyMods::default(), modes.app_cursor) {
+                let count = lines.unsigned_abs() as usize;
+                let mut out = Vec::with_capacity(seq.len() * count);
+                for _ in 0..count {
+                    out.extend_from_slice(&seq);
+                }
+                self.write_bytes(&out, cx);
+            }
+        } else {
+            self.scroll_lines(lines, cx);
+        }
+    }
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+fn slice_utf16(s: &str, range: Range<usize>) -> &str {
+    let mut start_byte = s.len();
+    let mut end_byte = s.len();
+    let mut u16_pos = 0;
+    for (byte_idx, ch) in s.char_indices() {
+        if u16_pos == range.start {
+            start_byte = byte_idx;
+        }
+        if u16_pos == range.end {
+            end_byte = byte_idx;
+            break;
+        }
+        u16_pos += ch.len_utf16();
+    }
+    if u16_pos == range.start {
+        start_byte = s.len();
+    }
+    if u16_pos == range.end {
+        end_byte = s.len();
+    }
+    &s[start_byte.min(end_byte)..end_byte]
+}
+
+impl EntityInputHandler for TerminalView {
+    fn accepts_text_input(&self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+        !cx.try_global::<ChordPending>().is_some_and(|c| c.0)
+    }
+
+    fn text_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        adjusted_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let len = utf16_len(&self.marked_text);
+        let start = range_utf16.start.min(len);
+        let end = range_utf16.end.min(len).max(start);
+        *adjusted_range = Some(start..end);
+        Some(slice_utf16(&self.marked_text, start..end).to_string())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection { range: self.marked_selected.clone(), reversed: false })
+    }
+
+    fn marked_text_range(&self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
+        if self.marked_text.is_empty() {
+            None
+        } else {
+            Some(0..utf16_len(&self.marked_text))
+        }
+    }
+
+    fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.marked_text.is_empty() {
+            self.marked_text.clear();
+            self.marked_selected = 0..0;
+            cx.notify();
+        }
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _range_utf16: Option<Range<usize>>,
+        text: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked_text.clear();
+        self.marked_selected = 0..0;
+        if !text.is_empty() {
+            self.write_bytes(text.as_bytes(), cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range_utf16: Option<Range<usize>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked_text = new_text.to_string();
+        let len = utf16_len(&self.marked_text);
+        self.marked_selected = new_selected_range_utf16
+            .map(|r| {
+                let s = r.start.min(len);
+                let e = r.end.min(len).max(s);
+                s..e
+            })
+            .unwrap_or(len..len);
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let (col, row) = self.instance.screen.cursor();
+        let x = element_bounds.origin.x + px(self.left_pad + col as f32 * self.cell_w);
+        let y = element_bounds.origin.y + px(row as f32 * self.cell_h);
+        Some(Bounds::new(point(x, y), size(px(self.cell_w.max(1.0)), px(self.cell_h.max(1.0)))))
+    }
+
+    fn character_index_for_point(&mut self, _point: Point<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+        Some(0)
+    }
+}
+
+impl Render for TerminalView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
+        let bg: Hsla = hsla(resolve_color(Color::Default, false, false, &cx.global::<ThemeGlobal>().0));
+        let fg: Hsla = hsla(resolve_color(Color::Default, true, false, &cx.global::<ThemeGlobal>().0));
+        let exit_msg = self.instance.exit.clone();
+        let me = cx.entity();
+        div()
+            .id(("terminal-view", self.instance.id))
+            .debug_selector(|| "terminal-view".into())
+            .track_focus(&self.focus)
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(bg)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_left_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_left_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_left_mouse_up))
+            .on_scroll(cx.listener(Self::on_scroll_wheel))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, cx| {
+                        me.update(cx, |view, cx| view.paint(bounds, window, cx));
+                    },
+                )
+                .flex_1()
+                .min_h_0()
+                .size_full(),
+            )
+            .when_some(exit_msg, |d, msg| {
+                d.child(
+                    div()
+                        .debug_selector(|| "terminal-exit-message".into())
+                        .px(px(LEFT_PADDING * s))
+                        .py(px(6.0 * s))
+                        .text_size(px(13.0 * s))
+                        .text_color(fg)
+                        .child(msg),
+                )
+            })
+    }
+}
+
+fn format_command_line(profile: &Profile) -> String {
+    let path = profile.path.display().to_string();
+    if profile.args.is_empty() {
+        path
+    } else {
+        let args = profile
+            .args
+            .iter()
+            .map(|a| format!("'{a}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("{path} {args}")
+    }
+}
