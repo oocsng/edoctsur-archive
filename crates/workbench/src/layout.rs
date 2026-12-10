@@ -36,15 +36,43 @@ pub struct Rect {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutState {
     pub sidebar_visible: bool,
-    pub sidebar_width: f32,
+    /// Stored or user-resized side bar width in logical px; `None` derives from the window size.
+    pub sidebar_width: Option<f32>,
     pub panel_visible: bool,
-    pub panel_height: f32,
+    /// Stored or user-resized panel height in logical px; `None` derives from the window size.
+    pub panel_height: Option<f32>,
 }
 
 impl Default for LayoutState {
     fn default() -> Self {
-        Self { sidebar_visible: true, sidebar_width: SIDEBAR_DEFAULT, panel_visible: false, panel_height: PANEL_DEFAULT }
+        Self { sidebar_visible: true, sidebar_width: None, panel_visible: false, panel_height: None }
     }
+}
+
+impl LayoutState {
+    /// Resolves unset default sizes once from the window's client area in device px,
+    /// matching Code-OSS's `LayoutStateModel.load` (`src/vs/workbench/browser/layout.ts:3026, 3066`).
+    /// Stored or already-resolved sizes stay untouched; a zero-sized viewport is ignored.
+    pub fn init_defaults(&mut self, window_w: f32, window_h: f32, scale: f32) {
+        if window_w > 0.0 && self.sidebar_width.is_none() {
+            self.sidebar_width = Some(default_sidebar_width(window_w / scale));
+        }
+        if window_h > 0.0 && self.panel_height.is_none() {
+            self.panel_height = Some(default_panel_height(window_h / scale));
+        }
+    }
+}
+
+/// Default side bar width in logical px (`Math.min(300, mainContainerWidth / 4)` in
+/// `src/vs/workbench/browser/layout.ts`, clamped to `SIDEBAR_MIN`).
+pub fn default_sidebar_width(logical_w: f32) -> f32 {
+    (logical_w / 4.0).clamp(SIDEBAR_MIN, SIDEBAR_DEFAULT)
+}
+
+/// Default bottom panel height in logical px (`mainContainerHeight / 3` in
+/// `src/vs/workbench/browser/layout.ts`, clamped to `PANEL_MIN`).
+pub fn default_panel_height(logical_h: f32) -> f32 {
+    (logical_h / 3.0).max(PANEL_MIN)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,10 +102,20 @@ pub fn compute(window_w: f32, window_h: f32, s: &LayoutState, scale: f32) -> Par
     let activity_x = gap.min(w);
     let activity_w = (ACTIVITY_BAR_WIDTH * scale).min((w - activity_x).max(0.0));
     let side_x = activity_x + activity_w;
-    let side_w = if s.sidebar_visible { (s.sidebar_width * scale).min((w - side_x).max(0.0)) } else { 0.0 };
+    let side_w = if s.sidebar_visible {
+        let logical_w = s.sidebar_width.unwrap_or_else(|| default_sidebar_width(w / scale));
+        (logical_w * scale).min((w - side_x).max(0.0))
+    } else {
+        0.0
+    };
     let editor_x = (side_x + side_w + gap).min(w);
     let editor_w = (w - editor_x - gap).max(0.0);
-    let panel_h = if s.panel_visible { (s.panel_height * scale).min(card_h) } else { 0.0 };
+    let panel_h = if s.panel_visible {
+        let logical_h = s.panel_height.unwrap_or_else(|| default_panel_height(h / scale));
+        (logical_h * scale).min(card_h)
+    } else {
+        0.0
+    };
     let editor_h = if s.panel_visible { (card_h - panel_h - gap).max(0.0) } else { card_h };
     Parts {
         title_bar: rect(0.0, 0.0, w, title_h),
@@ -93,14 +131,14 @@ pub fn compute(window_w: f32, window_h: f32, s: &LayoutState, scale: f32) -> Par
 /// for both minimums keeps SIDEBAR_MIN.
 pub fn resize_sidebar(window_w: f32, s: &mut LayoutState, new_width: f32, scale: f32) {
     let max = (window_w / scale - 3.0 * CARD_GAP - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH).max(SIDEBAR_MIN);
-    s.sidebar_width = (new_width / scale).clamp(SIDEBAR_MIN, max);
+    s.sidebar_width = Some((new_width / scale).clamp(SIDEBAR_MIN, max));
 }
 
 /// Clamped to [PANEL_MIN, editor card height - CARD_GAP - TAB_HEIGHT].
 pub fn resize_panel(window_h: f32, s: &mut LayoutState, new_height: f32, scale: f32) {
     let area = window_h / scale - TITLE_BAR_HEIGHT - STATUS_BAR_HEIGHT - CARD_GAP;
     let max = (area - CARD_GAP - TAB_HEIGHT).max(PANEL_MIN);
-    s.panel_height = (new_height / scale).clamp(PANEL_MIN, max);
+    s.panel_height = Some((new_height / scale).clamp(PANEL_MIN, max));
 }
 
 #[cfg(test)]
@@ -128,12 +166,13 @@ mod tests {
             assert_eq!(p.activity_bar.w, 44.0 * s);
             assert_eq!(p.activity_bar.y, TITLE_BAR_HEIGHT * s);
             assert_eq!(p.activity_bar.y + p.activity_bar.h, bottom);
+            let sb_w = default_sidebar_width(win_w / s);
             let sb = p.side_bar.unwrap();
             assert_eq!(sb.x, 48.0 * s);
-            assert_eq!(sb.w, 300.0 * s);
+            assert_eq!(sb.w, sb_w * s);
             assert_eq!(sb.y, TITLE_BAR_HEIGHT * s);
             assert_eq!(sb.y + sb.h, bottom);
-            assert_eq!(p.editor.x, 352.0 * s);
+            assert_eq!(p.editor.x, (48.0 + sb_w + 4.0) * s);
             assert_eq!(p.editor.x + p.editor.w, win_w - 4.0 * s);
             assert_eq!(p.editor.y, TITLE_BAR_HEIGHT * s);
             assert_eq!(p.editor.y + p.editor.h, bottom);
@@ -161,20 +200,20 @@ mod tests {
     fn sidebar_resize_clamps() {
         let mut s = LayoutState::default();
         resize_sidebar(1440.0, &mut s, 50.0, 1.0);
-        assert_eq!(s.sidebar_width, SIDEBAR_MIN);
+        assert_eq!(s.sidebar_width, Some(SIDEBAR_MIN));
         resize_sidebar(1440.0, &mut s, 5000.0, 1.0);
-        assert_eq!(s.sidebar_width, 1440.0 - 4.0 - 44.0 - 4.0 - EDITOR_MIN_WIDTH - 4.0);
+        assert_eq!(s.sidebar_width, Some(1440.0 - 4.0 - 44.0 - 4.0 - EDITOR_MIN_WIDTH - 4.0));
         resize_sidebar(300.0, &mut s, 5000.0, 1.0);
-        assert_eq!(s.sidebar_width, SIDEBAR_MIN);
+        assert_eq!(s.sidebar_width, Some(SIDEBAR_MIN));
     }
 
     #[test]
     fn panel_resize_clamps() {
         let mut s = LayoutState::default();
         resize_panel(900.0, &mut s, 10.0, 1.0);
-        assert_eq!(s.panel_height, PANEL_MIN);
+        assert_eq!(s.panel_height, Some(PANEL_MIN));
         resize_panel(900.0, &mut s, 5000.0, 1.0);
-        assert_eq!(s.panel_height, 900.0 - 35.0 - STATUS_BAR_HEIGHT - 2.0 * 4.0 - TAB_HEIGHT);
+        assert_eq!(s.panel_height, Some(900.0 - 35.0 - STATUS_BAR_HEIGHT - 2.0 * 4.0 - TAB_HEIGHT));
     }
 
     #[test]
@@ -200,9 +239,11 @@ mod tests {
         assert_eq!(p.activity_bar.x, 4.0 * s);
         assert_eq!(p.activity_bar.w, 44.0 * s);
         assert_eq!(p.side_bar.unwrap().x, 48.0 * s);
-        assert_eq!(p.side_bar.unwrap().w, SIDEBAR_DEFAULT * s);
-        assert_eq!(p.panel.unwrap().h, PANEL_DEFAULT * s);
-        assert_eq!(p.editor.x, (48.0 + SIDEBAR_DEFAULT + 4.0) * s);
+        let sb_w = default_sidebar_width(1440.0 / s);
+        let pn_h = default_panel_height(900.0 / s);
+        assert_eq!(p.side_bar.unwrap().w, sb_w * s);
+        assert_eq!(p.panel.unwrap().h, pn_h * s);
+        assert_eq!(p.editor.x, (48.0 + sb_w + 4.0) * s);
         assert_eq!(p.editor.y, TITLE_BAR_HEIGHT * s);
     }
 
@@ -231,7 +272,54 @@ mod tests {
             assert_eq!(panel.x + panel.w, win_w - gap);
             assert_eq!(panel.y - (p.editor.y + p.editor.h), gap);
             assert_eq!(p.status_bar.y - (panel.y + panel.h), gap);
-            assert_eq!(panel.h, PANEL_DEFAULT * s);
+            assert_eq!(panel.h, default_panel_height(win_h / s) * s);
         }
+    }
+
+    #[test]
+    fn default_sizes_at_1184x792_scale_1_25() {
+        let state = LayoutState { panel_visible: true, ..Default::default() };
+        let p = compute(1184.0, 792.0, &state, 1.25);
+        let sb = p.side_bar.unwrap();
+        let panel = p.panel.unwrap();
+        assert!((sb.w - 236.8 * 1.25).abs() < 0.01, "side bar width {}, expected 296.0", sb.w);
+        assert!((sb.x + sb.w - 356.0).abs() < 0.01, "side bar right edge {}, expected 356.0", sb.x + sb.w);
+        assert!((panel.h - 211.2 * 1.25).abs() < 0.01, "panel height {}, expected 264.0", panel.h);
+    }
+
+    #[test]
+    fn default_sizes_at_1440x900_scale_1_stay_300() {
+        let state = LayoutState { panel_visible: true, ..Default::default() };
+        let p = compute(1440.0, 900.0, &state, 1.0);
+        assert_eq!(p.side_bar.unwrap().w, 300.0);
+        assert_eq!(p.panel.unwrap().h, 300.0);
+    }
+
+    #[test]
+    fn default_sizes_respect_minimums_on_narrow_window() {
+        let state = LayoutState { panel_visible: true, ..Default::default() };
+        let p = compute(600.0, 200.0, &state, 1.0);
+        assert_eq!(p.side_bar.unwrap().w, SIDEBAR_MIN);
+        assert_eq!(p.panel.unwrap().h, PANEL_MIN);
+    }
+
+    #[test]
+    fn stored_or_resized_size_wins_over_window_default() {
+        let stored = LayoutState {
+            sidebar_visible: true,
+            sidebar_width: Some(260.0),
+            panel_visible: true,
+            panel_height: Some(180.0),
+        };
+        let p = compute(1184.0, 792.0, &stored, 1.25);
+        assert_eq!(p.side_bar.unwrap().w, 260.0 * 1.25);
+        assert_eq!(p.panel.unwrap().h, 180.0 * 1.25);
+
+        let mut resized = LayoutState { panel_visible: true, ..Default::default() };
+        resize_sidebar(1440.0, &mut resized, 280.0, 1.0);
+        resize_panel(900.0, &mut resized, 250.0, 1.0);
+        let p = compute(1184.0, 792.0, &resized, 1.25);
+        assert_eq!(p.side_bar.unwrap().w, 280.0 * 1.25);
+        assert_eq!(p.panel.unwrap().h, 250.0 * 1.25);
     }
 }

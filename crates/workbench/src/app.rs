@@ -963,6 +963,7 @@ impl Workbench {
         let view = window.viewport_size();
         let (w, h) = (f32::from(view.width), f32::from(view.height));
         let s = ui_scale(cx);
+        self.layout.init_defaults(w, h, s);
         let parts = compute(w, h, &self.layout, s);
         match sash {
             Sash::Side => {
@@ -1023,7 +1024,9 @@ impl Render for Workbench {
         self.status = self.area.active_view().map(|e| e.read(cx).status());
         let s = ui_scale(cx);
         let view = window.viewport_size();
-        let parts = compute(f32::from(view.width), f32::from(view.height), &self.layout, s);
+        let (w, h) = (f32::from(view.width), f32::from(view.height));
+        self.layout.init_defaults(w, h, s);
+        let parts = compute(w, h, &self.layout, s);
         let half = 2.0 * s;
         let sash_w = 4.0 * s;
         let side_sash = parts.side_bar.map(|r| self.sash("side-sash", Rect { x: r.x + r.w - half, y: r.y, w: sash_w, h: r.h }, Sash::Side, cx));
@@ -1484,5 +1487,23 @@ mod tests {
         ] {
             assert!(theme.color(key).is_some(), "missing theme color key {key}");
         }
+    }
+
+    #[gpui::test]
+    fn default_layout_sizes_stay_fixed_after_window_resize(cx: &mut TestAppContext) {
+        let theme = Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap();
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(theme));
+            cx.set_global(UiScale(1.25));
+        });
+        let win = cx.open_window(size(px(1184.0), px(792.0)), |window, cx| Workbench::new(None, window, cx));
+        cx.run_until_parked();
+        let state = win.read_with(cx, |wb, _| LayoutState { panel_visible: true, ..wb.layout }).unwrap();
+        let before = compute(1184.0, 792.0, &state, 1.25);
+        let after = compute(1600.0, 1000.0, &state, 1.25);
+        assert!((before.side_bar.unwrap().w - 236.8 * 1.25).abs() < 0.01);
+        assert!((before.panel.unwrap().h - 211.2 * 1.25).abs() < 0.01);
+        assert_eq!(after.side_bar.unwrap().w, before.side_bar.unwrap().w);
+        assert_eq!(after.panel.unwrap().h, before.panel.unwrap().h);
     }
 }
