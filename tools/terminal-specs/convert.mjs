@@ -148,6 +148,19 @@ function toStringArray(v) {
     .filter((x) => typeof x === 'string' && x.length > 0);
 }
 
+function convertIconToKind(icon) {
+  switch (icon) {
+    case 'vscode://icon?type=10': return 'commit';
+    case 'vscode://icon?type=11': return 'branch';
+    case 'vscode://icon?type=12': return 'tag';
+    case 'vscode://icon?type=13': return 'stash';
+    case 'vscode://icon?type=14': return 'remote';
+    case 'vscode://icon?type=15': return 'pullRequest';
+    case 'vscode://icon?type=16': return 'pullRequestDone';
+    default: return null;
+  }
+}
+
 function convertSuggestion(s) {
   if (typeof s === 'string') {
     return { name: [s] };
@@ -158,6 +171,10 @@ function convertSuggestion(s) {
   const out = { name: names };
   if (typeof s.description === 'string' && s.description.length > 0) {
     out.description = s.description;
+  }
+  const kind = convertIconToKind(s.icon);
+  if (kind) {
+    out.kind = kind;
   }
   if (s.hidden === true) {
     out.hidden = true;
@@ -181,6 +198,16 @@ function dedupeStrings(arr) {
 function generatorLabel(gen) {
   if (typeof gen.__genName === 'string' && gen.__genName.length > 0) {
     return gen.__genName;
+  }
+  if (
+    Array.isArray(gen.script) &&
+    gen.script.length === 4 &&
+    gen.script[0] === 'git' &&
+    gen.script[1] === 'config' &&
+    gen.script[2] === '--get-regexp' &&
+    gen.script[3] === '.*'
+  ) {
+    return 'gitGenerators.configKeys';
   }
   if (Array.isArray(gen.script) && typeof gen.script[0] === 'string') {
     return `script:${gen.script[0]}`;
@@ -339,6 +366,20 @@ let converted = 0;
 
 for (const { stem, file } of entries) {
   const mod = await import(pathToFileURL(file).href);
+  // Tag exported generator maps (e.g. `export const gitGenerators = { commits: ..., ... }`).
+  for (const [exportKey, exportVal] of Object.entries(mod)) {
+    if (exportKey === 'default' || !exportVal || typeof exportVal !== 'object') continue;
+    for (const [propKey, propVal] of Object.entries(exportVal)) {
+      if (
+        propVal &&
+        typeof propVal === 'object' &&
+        !propVal.__genName &&
+        (propVal.script || propVal.custom || propVal.postProcess)
+      ) {
+        propVal.__genName = `${exportKey}.${propKey}`;
+      }
+    }
+  }
   let spec = mod.default;
   if (typeof spec === 'function') {
     spec = spec();

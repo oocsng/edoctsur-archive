@@ -41,6 +41,8 @@ pub(super) struct SpecNode {
     pub additional_suggestions: Vec<SuggestionItem>,
     #[serde(default)]
     pub load_spec: Option<String>,
+    #[serde(default)]
+    pub has_generate_spec: bool,
 }
 
 /// A Fig option or flag specification.
@@ -93,6 +95,8 @@ pub(super) struct SuggestionItem {
     pub name: Vec<String>,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub kind: Option<String>,
     #[serde(default)]
     pub hidden: bool,
 }
@@ -290,6 +294,7 @@ fn eval_node(
             );
             run_arg_generators(
                 &arg_spec.generators,
+                &arg_spec.suggestions,
                 CompletionKind::OptionValue,
                 parsed,
                 cwd,
@@ -318,6 +323,12 @@ fn eval_node(
 
     // 3. Normal argument position: subcommands, positional arg suggestions/generators, options.
     push_subcommands(&node.subcommands, parsed, &mut items);
+    if node.has_generate_spec
+        && node.name.iter().any(|n| n == "git")
+        && let Some(cwd) = cwd
+    {
+        super::git_generators::generate_git_subcommands(cwd, parsed, &node.subcommands, &mut items);
+    }
     push_suggestions(
         &node.additional_suggestions,
         CompletionKind::Argument,
@@ -336,6 +347,7 @@ fn eval_node(
         );
         run_arg_generators(
             &arg_spec.generators,
+            &arg_spec.suggestions,
             CompletionKind::Argument,
             parsed,
             cwd,
@@ -429,6 +441,19 @@ fn push_subcommands(
     }
 }
 
+fn parse_suggestion_kind(raw: Option<&str>) -> Option<CompletionKind> {
+    match raw? {
+        "commit" => Some(CompletionKind::Commit),
+        "branch" => Some(CompletionKind::Branch),
+        "tag" => Some(CompletionKind::Tag),
+        "stash" => Some(CompletionKind::Stash),
+        "remote" => Some(CompletionKind::Remote),
+        "pullRequest" => Some(CompletionKind::PullRequest),
+        "pullRequestDone" => Some(CompletionKind::PullRequestDone),
+        _ => None,
+    }
+}
+
 fn push_suggestions(
     suggestions: &[SuggestionItem],
     kind: CompletionKind,
@@ -440,12 +465,13 @@ fn push_suggestions(
             continue;
         }
         let doc = (!item.description.is_empty()).then(|| item.description.clone());
+        let item_kind = parse_suggestion_kind(item.kind.as_deref()).unwrap_or(kind);
         for name in &item.name {
             out.push(Completion {
                 label: name.clone(),
                 detail: doc.clone(),
                 documentation: doc.clone(),
-                kind,
+                kind: item_kind,
                 replacement_start: parsed.replacement_start,
                 replacement_len: parsed.replacement_len,
             });
@@ -515,6 +541,7 @@ fn format_option_args(args: &[ArgSpec]) -> Option<String> {
 
 fn run_arg_generators(
     generators: &[String],
+    existing_suggestions: &[SuggestionItem],
     kind: CompletionKind,
     parsed: &ParsedLine<'_>,
     cwd: Option<&Path>,
@@ -524,6 +551,16 @@ fn run_arg_generators(
         return;
     };
     for gen_name in generators {
+        if super::git_generators::run_git_generator(
+            gen_name,
+            kind,
+            parsed,
+            cwd,
+            existing_suggestions,
+            out,
+        ) {
+            continue;
+        }
         match gen_name.as_str() {
             "npmScriptsGenerator" => {
                 for (name, desc) in read_npm_scripts(cwd) {

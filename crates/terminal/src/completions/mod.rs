@@ -3,11 +3,14 @@
 
 pub mod builtins;
 pub mod fs;
+mod git_generators;
 pub mod path_exec;
 mod spec_engine;
 pub mod specs;
 pub mod tokens;
 
+#[cfg(test)]
+mod git_tests;
 #[cfg(test)]
 mod tests;
 
