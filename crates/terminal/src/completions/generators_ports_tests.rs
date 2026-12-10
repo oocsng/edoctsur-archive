@@ -504,6 +504,19 @@ fn script_alias_expands_once_into_the_command_it_runs() {
     assert!(result.items.iter().any(|c| c.label == "up"));
 }
 
+/// Each npx suggestion's `loadSpec` is its own name (`npx.ts:18-27`), which `isCommand` on the
+/// arg already loads.
+#[test]
+fn npx_command_loads_the_spec_of_the_chosen_binary() {
+    let parsed = super::tokens::parse_line_for_shell(
+        "npx docker ",
+        11,
+        super::shell_globals::SuggestShell::GitBash,
+    );
+    let result = super::specs::complete_spec_with_env(&parsed, None, None).unwrap();
+    assert!(result.items.iter().any(|c| c.label == "compose"));
+}
+
 #[test]
 fn trigger_functions_for_apt_and_npm() {
     let rule = GeneratorTrigger::Rule(TriggerRule::Fn);
