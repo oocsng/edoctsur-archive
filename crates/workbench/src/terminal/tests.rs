@@ -2274,3 +2274,153 @@ fn suggest_status_bar_shows_selection_mode_and_eye_with_defaults(cx: &mut TestAp
 
     cleanup_terminals(&wb, vcx);
 }
+
+#[gpui::test]
+fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestAppContext) {
+    use crate::context_menu::MenuEntry;
+
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+
+    // Wide width: all 5 view tabs fit, no view-tab overflow button shows.
+    vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("panel-tabs-overflow").is_none(),
+        "wide panel must not show view-tab overflow button"
+    );
+    for sel in [
+        "panel-tab:Problems",
+        "panel-tab:Output",
+        "panel-tab:Debug Console",
+        "panel-tab:Terminal",
+        "panel-tab:Ports",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "wide panel must show {sel}");
+    }
+
+    // Switch to Terminal tab so all terminal title actions are active.
+    let terminal_tab = vcx.debug_bounds("panel-tab:Terminal").expect("Terminal tab");
+    vcx.simulate_click(terminal_tab.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("panel-tabs-overflow").is_none(),
+        "wide Terminal panel must not show view-tab overflow button"
+    );
+
+    // Narrow window so the panel is ~204px wide (sidebar 300px + activity bar 44px + gaps).
+    vcx.simulate_resize(gpui::size(gpui::px(560.0), gpui::px(600.0)));
+    vcx.run_until_parked();
+
+    let panel = vcx.debug_bounds("panel").expect("panel");
+    let panel_right = f32::from(panel.right());
+
+    // Active view tab ("Terminal") stays visible and overflow button appears.
+    assert!(
+        vcx.debug_bounds("panel-tab:Terminal").is_some(),
+        "active Terminal tab must stay visible when narrow"
+    );
+    let tabs_overflow = vcx
+        .debug_bounds("panel-tabs-overflow")
+        .expect("narrow panel must show view-tab overflow button");
+
+    // Nothing in the panel header may paint past the panel's right edge.
+    let selectors = [
+        "panel-tab:Problems",
+        "panel-tab:Output",
+        "panel-tab:Debug Console",
+        "panel-tab:Terminal",
+        "panel-tab:Ports",
+        "panel-tabs-overflow",
+        "panel-action:terminal-label",
+        "panel-action:New Terminal",
+        "panel-action:Launch Profile...",
+        "panel-action:Split Terminal",
+        "panel-action:Kill Terminal",
+        "panel-action:More Actions...",
+        "panel-action:Maximize Panel",
+        "panel-action:Restore Panel",
+        "panel-action:Hide Panel",
+    ];
+    for sel in selectors {
+        if let Some(bounds) = vcx.debug_bounds(sel) {
+            assert!(
+                f32::from(bounds.right()) <= panel_right + 0.5,
+                "{sel} right edge ({:?}) must not exceed panel right ({panel_right})",
+                bounds.right()
+            );
+        }
+    }
+
+    // Clicking the view-tab overflow button opens a menu listing the hidden view tabs in order.
+    vcx.simulate_click(tabs_overflow.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let tab_menu_labels: Vec<String> = wb.read_with(vcx, |wb, _| {
+        wb.context_menu
+            .as_ref()
+            .expect("clicking view-tab overflow must open context menu")
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                MenuEntry::Action { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    });
+    assert!(
+        tab_menu_labels.contains(&"Problems".to_string()) && tab_menu_labels.contains(&"Ports".to_string()),
+        "overflow menu must list hidden view tabs, got {tab_menu_labels:?}"
+    );
+    assert!(
+        !tab_menu_labels.contains(&"Terminal".to_string()),
+        "visible active tab must not be listed in overflow menu, got {tab_menu_labels:?}"
+    );
+
+    // Dismiss the view-tab overflow menu, then check "More Actions...".
+    wb.update(vcx, |wb, cx| {
+        wb.context_menu = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    // At narrow width, right-side terminal actions that didn't fit move into "More Actions...".
+    let more_btn = vcx.debug_bounds("panel-action:More Actions...").expect("More Actions button");
+    vcx.simulate_click(more_btn.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let more_labels: Vec<String> = wb.read_with(vcx, |wb, _| {
+        wb.context_menu
+            .as_ref()
+            .expect("clicking More Actions must open context menu")
+            .entries
+            .iter()
+            .map(|e| match e {
+                MenuEntry::Action { label, .. } => label.clone(),
+                MenuEntry::Separator => "---".to_string(),
+                MenuEntry::Submenu { label, .. } => label.clone(),
+            })
+            .collect()
+    });
+    assert!(
+        more_labels.contains(&"Kill Terminal".to_string()) && more_labels.contains(&"Split Terminal".to_string()),
+        "More Actions menu must include overflowed title actions, got {more_labels:?}"
+    );
+    assert!(
+        more_labels.contains(&"Clear Terminal".to_string()),
+        "More Actions menu must keep secondary terminal actions, got {more_labels:?}"
+    );
+
+    // Dismiss More Actions, then click a hidden view tab from the overflow menu to activate it.
+    wb.update(vcx, |wb, cx| {
+        wb.context_menu = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.simulate_click(tabs_overflow.center(), Modifiers::none());
+    vcx.run_until_parked();
+    let first_item = vcx.debug_bounds("context-menu-item-0").expect("first overflow menu item");
+    vcx.simulate_click(first_item.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.panel_tab), 0, "clicking Problems in overflow menu activates it");
+    assert!(vcx.debug_bounds("panel-tab:Problems").is_some(), "newly active tab must stay visible");
+
+    cleanup_terminals(&wb, vcx);
+}
