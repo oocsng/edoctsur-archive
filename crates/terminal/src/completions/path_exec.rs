@@ -120,6 +120,53 @@ fn cached_dir_entries(dir: &Path) -> Vec<CachedEntry> {
     entries
 }
 
+/// Strips a recognized Windows executable extension (e.g. `docker.exe` -> `docker`,
+/// `npm.cmd` -> `npm`), preserving dotfiles (`lastDotIndex > 0`).
+/// Matches `removeAnyFileExtension` (`extensions/terminal-suggest/src/helpers/file.ts:6-8`)
+/// and `extensions/terminal-suggest/src/terminalSuggestMain.ts:488-495`.
+pub(crate) fn strip_windows_exe_ext<'a>(
+    name: &'a str,
+    overrides: Option<&HashMap<String, bool>>,
+) -> &'a str {
+    if is_windows_executable(name, overrides)
+        && let Some((stem, _)) = name.rsplit_once('.')
+        && !stem.is_empty()
+    {
+        return stem;
+    }
+    name
+}
+
+/// Returns true if `cmd_lower` (extension stripped, lowercase) matches any executable in `path_env`.
+/// Matches `specLabelToAvailableCommandMap` in
+/// `extensions/terminal-suggest/src/fig/figInterface.ts:51-60`.
+pub fn has_path_command(
+    path_env: &str,
+    cmd_lower: &str,
+    overrides: Option<&HashMap<String, bool>>,
+) -> bool {
+    let mut visited_dirs = HashSet::new();
+    for raw_dir in path_env.split(';') {
+        let trimmed = raw_dir.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            continue;
+        }
+        let dir = PathBuf::from(trimmed);
+        if !visited_dirs.insert(dir.clone()) {
+            continue;
+        }
+        for entry in cached_dir_entries(&dir) {
+            if !is_windows_executable(&entry.name, overrides) {
+                continue;
+            }
+            if strip_windows_exe_ext(&entry.name, overrides).eq_ignore_ascii_case(cmd_lower) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Scans `path_env` (`;`-delimited on Windows) for executable files, using the per-directory cache.
 pub fn path_completions(
     path_env: &str,

@@ -314,20 +314,12 @@ const GIT_BRANCH_FLAGS: &[FlagSpec] = &[
     },
 ];
 
-/// Strips a Windows executable extension (e.g. `git.exe` -> `git`) for spec matching.
-/// Matches `removeAnyFileExtension` in `extensions/terminal-suggest/src/fig/figInterface.ts:53-72`.
+/// Strips a Windows executable extension (e.g. `git.exe` -> `git`, `npm.cmd` -> `npm`) for spec matching.
+/// Matches `removeAnyFileExtension` (`extensions/terminal-suggest/src/helpers/file.ts:6-8`)
+/// and `extensions/terminal-suggest/src/terminalSuggestMain.ts:488-495`.
 pub(super) fn strip_exe_ext(cmd: &str) -> &str {
     let base = cmd.rsplit(['/', '\\']).next().unwrap_or(cmd);
-    if let Some((stem, ext)) = base.rsplit_once('.')
-        && !stem.is_empty()
-        && matches!(
-            ext.to_ascii_lowercase().as_str(),
-            "exe" | "bat" | "cmd" | "com" | "sh"
-        )
-    {
-        return stem;
-    }
-    base
+    super::path_exec::strip_windows_exe_ext(base, None)
 }
 
 fn push_flags(

@@ -66,6 +66,11 @@ pub const BASH_BUILTINS: &[(&str, &str)] = &[
     ("wait", "Wait for job completion and return exit status"),
 ];
 
+/// Returns true if `cmd` is a Bash builtin (matching `extensions/terminal-suggest/src/shell/bash.ts:14-68`).
+pub fn is_builtin(cmd: &str) -> bool {
+    BASH_BUILTINS.iter().any(|&(name, _)| name == cmd)
+}
+
 /// Returns completions for all Bash builtins.
 pub fn builtin_completions(replacement_start: usize, replacement_len: usize) -> Vec<Completion> {
     BASH_BUILTINS
