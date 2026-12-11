@@ -293,16 +293,21 @@ pub(crate) fn build_terminal_dropdown_entries(
 }
 
 /// Builds the `...` overflow menu entries for the terminal header.
-/// Source: Code-OSS `terminalActions.ts:871-925`, `terminalMenus.ts:536-575`,
-/// `terminal.history.contribution.ts:116-182` (`navigation` orders 4-8 then `shellIntegration` 0, 1).
-/// Skips "Start Dictation" (no speech provider in edoctsur).
-pub(crate) fn build_terminal_overflow_entries(cx: &App) -> Vec<MenuEntry> {
+/// Source: Code-OSS `terminalActions.ts:871-925`, `terminalMenus.ts:536-588`,
+/// `terminal.history.contribution.ts:116-182` (`navigation` orders 4-9 then `shellIntegration` 0, 1).
+pub(crate) fn build_terminal_overflow_entries(cx: &App, dictation_in_progress: bool) -> Vec<MenuEntry> {
+    let dictation = if dictation_in_progress {
+        command_entry("Stop Dictation", "workbench.action.terminal.stopVoice", cx)
+    } else {
+        command_entry("Start Dictation", "workbench.action.terminal.startVoice", cx)
+    };
     vec![
         command_entry("Scroll to Previous Command", "workbench.action.terminal.scrollToPreviousCommand", cx),
         command_entry("Scroll to Next Command", "workbench.action.terminal.scrollToNextCommand", cx),
         command_entry("Clear Terminal", "workbench.action.terminal.clear", cx),
         command_entry("Run Active File", "workbench.action.terminal.runActiveFile", cx),
         command_entry("Run Selected Text", "workbench.action.terminal.runSelectedText", cx),
+        dictation,
         MenuEntry::Separator,
         command_entry("Go to Recent Directory...", "workbench.action.terminal.goToRecentDirectory", cx),
         command_entry("Run Recent Command...", "workbench.action.terminal.runRecentCommand", cx),
@@ -740,7 +745,7 @@ impl Workbench {
                                 if !entries.is_empty() {
                                     entries.push(MenuEntry::Separator);
                                 }
-                                entries.extend(build_terminal_overflow_entries(cx));
+                                entries.extend(build_terminal_overflow_entries(cx, this.terminal_dictation_in_progress()));
                             }
                             this.show_context_menu(
                                 ContextMenu {

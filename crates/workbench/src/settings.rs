@@ -764,6 +764,41 @@ pub fn parse_terminal_settings(text: &str) -> Result<TerminalSettings, String> {
     Ok(terminal_settings_from_json(&json))
 }
 
+/// Accessibility voice settings (`accessibilityConfiguration.ts:1018-1086`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VoiceSettings {
+    /// `accessibility.voice.speechLanguage`: `"auto"` or a BCP-47 tag from `SPEECH_LANGUAGES`.
+    pub speech_language: String,
+    /// `accessibility.voice.speechTimeout`: silence timeout in ms (`0` = disabled).
+    pub speech_timeout_ms: u64,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            speech_language: "auto".to_string(),
+            speech_timeout_ms: 0,
+        }
+    }
+}
+
+pub fn voice_settings_from_json(json: &Value) -> VoiceSettings {
+    let mut s = VoiceSettings::default();
+    if let Some(lang) = json.get("accessibility.voice.speechLanguage").and_then(Value::as_str) {
+        s.speech_language = lang.to_string();
+    }
+    if let Some(ms) = json.get("accessibility.voice.speechTimeout").and_then(Value::as_u64) {
+        s.speech_timeout_ms = ms;
+    }
+    s
+}
+
+/// Reads voice keys from JSONC settings text. A key with the wrong type keeps its default.
+pub fn parse_voice_settings(text: &str) -> Result<VoiceSettings, String> {
+    let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;
+    Ok(voice_settings_from_json(&json))
+}
+
 /// Reads formatting/save keys from JSONC settings text. A key with the wrong type keeps its default.
 pub fn parse_format_settings(text: &str) -> Result<FormatSettings, String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| e.to_string())?;

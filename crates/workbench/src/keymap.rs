@@ -255,6 +255,11 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
         "workbench.action.terminal.hideSuggestWidget",
         "terminalFocus && terminalIsOpen && terminalSuggestWidgetVisible",
     ),
+    // Code-OSS `terminalVoice.ts:413,431`, `terminal.ts:558`, `editorDictation.ts:68-74`.
+    ("escape", "workbench.action.terminal.stopVoice", "terminalFocus && terminalDictationInProgress"),
+    ("ctrl-alt-v", "workbench.action.editorDictation.start", "editorTextFocus && !editorReadonly"),
+    ("alt-`", "workbench.action.editorDictation.start", "editorTextFocus && !editorReadonly"),
+    ("escape", "workbench.action.editorDictation.stop", "editorTextFocus && editorDictation.inProgress"),
     ("escape", "notifications.hideToasts", "notificationToastsVisible"),
     ("escape", "notifications.hideList", "notificationCenterVisible"),
 ];

@@ -123,6 +123,7 @@ pub enum TerminalEvent {
         id: u64,
         position: Point<Pixels>,
     },
+    StopVoice,
 }
 
 /// Code-OSS `terminalGroup.ts:24-25`: minimum split pane width and resize step in cells.
@@ -384,6 +385,7 @@ pub struct TerminalView {
     pub(super) find: Option<TerminalFindWidget>,
     pub(super) last_find_query: edoctsur_search::TextQuery,
     pub(super) find_history: FindHistory,
+    pub(crate) voice: Option<super::voice::TerminalVoiceOverlay>,
     #[cfg(test)]
     pub(crate) test_writes: Option<Vec<Vec<u8>>>,
     #[cfg(test)]
@@ -454,6 +456,7 @@ impl TerminalView {
             find: None,
             last_find_query: edoctsur_search::TextQuery::default(),
             find_history: FindHistory::default(),
+            voice: None,
             #[cfg(test)]
             test_writes: None,
             #[cfg(test)]
@@ -1617,6 +1620,85 @@ impl TerminalView {
         }
     }
 
+    pub(crate) fn dismiss_initial_hint(&mut self, cx: &mut Context<Self>) {
+        if !self.initial_hint_dismissed {
+            self.initial_hint_dismissed = true;
+            cx.notify();
+        }
+    }
+
+    /// Renders the active dictation microphone decoration and live ghost text
+    /// (`terminalVoice.ts:377-494`, `terminalVoice.css:6-51`).
+    fn render_voice_decorations(&self, cx: &mut Context<Self>) -> (Option<AnyElement>, Option<AnyElement>) {
+        let Some(voice) = &self.voice else {
+            return (None, None);
+        };
+        if !voice.recording {
+            return (None, None);
+        }
+        let scale = ui_scale(cx);
+        let (col, row) = self.instance.screen.cursor();
+        let on_first_line = row == 0;
+        let cell_w = self.cell_w.max(1.0);
+        let cell_h = self.cell_h.max(1.0);
+
+        let x_col = usize::from(col) + voice.staged_input_len;
+        let mic_row = if on_first_line { 0 } else { row - 1 };
+        let (tx, ty) = if on_first_line { (10.0, -2.0) } else { (-6.0, -5.0) };
+        let mic_x = (self.left_pad + x_col as f32 * cell_w + tx * scale).max(0.0);
+        let mic_y = (self.grid_top_offset + mic_row as f32 * cell_h + ty * scale).max(0.0);
+        let mic_bg = color_or(cx, &["terminal.background", "panel.background"]);
+        let mic_fg = color(cx, "activityBarBadge.background");
+        let tip = match crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.stopVoice") {
+            Some(kb) => format!("Stop Dictation ({kb})"),
+            None => "Stop Dictation".to_string(),
+        };
+        let mic = div()
+            .id("terminal-voice-mic")
+            .debug_selector(|| "terminal-voice-mic".into())
+            .absolute()
+            .left(px(mic_x))
+            .top(px(mic_y))
+            .p(px(2.0 * scale))
+            .rounded(px(8.0 * scale))
+            .bg(mic_bg)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .tooltip(tooltip_text(tip))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_this, _ev: &MouseDownEvent, _window, cx| {
+                    cx.stop_propagation();
+                    cx.emit(TerminalEvent::StopVoice);
+                }),
+            )
+            .child(icon("mic-filled", 16.0 * scale, mic_fg))
+            .into_any_element();
+
+        let ghost = voice.ghost_text.as_ref().filter(|t| !t.is_empty()).map(|text| {
+            let ghost_col = usize::from(col) + if on_first_line { 4 } else { 1 };
+            let ghost_x = self.left_pad + ghost_col as f32 * cell_w;
+            let ghost_y = self.grid_top_offset + row as f32 * cell_h;
+            let fg = color(cx, "input.placeholderForeground");
+            div()
+                .id("terminal-voice-ghost-text")
+                .debug_selector(|| "terminal-voice-ghost-text".into())
+                .absolute()
+                .left(px(ghost_x))
+                .top(px(ghost_y))
+                .text_size(px(self.settings.font_size * scale))
+                .line_height(px(cell_h))
+                .text_color(fg)
+                .whitespace_nowrap()
+                .child(text.clone())
+                .into_any_element()
+        });
+
+        (Some(mic), ghost)
+    }
+
     fn on_scroll_wheel(&mut self, ev: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let modes = self.instance.screen.modes();
@@ -1963,6 +2045,7 @@ impl Render for TerminalView {
         });
 
         let initial_hint = self.render_initial_hint(window, cx);
+        let (voice_mic, voice_ghost) = self.render_voice_decorations(cx);
         let suggest_widget = self.render_suggest_widget(f32::from(window.viewport_size().height), cx);
         let find_widget = self.render_find_widget(cx);
 
@@ -2001,6 +2084,8 @@ impl Render for TerminalView {
             .children(gutter_overlays)
             .children(sticky_overlay)
             .children(initial_hint)
+            .children(voice_ghost)
+            .children(voice_mic)
             .children(find_widget)
             // Deferred so a widget flipped above a short panel paints over the editor instead of being clipped.
             .children(suggest_widget.map(|w| deferred(w).with_priority(1)))

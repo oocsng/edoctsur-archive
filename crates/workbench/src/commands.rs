@@ -109,6 +109,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.action.terminal.hideSuggestWidget", title: "Hide Suggest Widget", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.suggestToggleDetails", title: "Toggle Suggestion Details", category: Some("Terminal") },
     CommandInfo { id: "workbench.action.terminal.suggestToggleDetailsFocus", title: "Toggle Suggestion Details Focus", category: Some("Terminal") },
+    // Code-OSS `terminalVoiceActions.ts:26-28,84-86`, `editorDictation.ts:56-58,130-132`.
+    CommandInfo { id: "workbench.action.terminal.startVoice", title: "Start Dictation in Terminal", category: Some("Voice") },
+    CommandInfo { id: "workbench.action.terminal.stopVoice", title: "Stop Dictation in Terminal", category: Some("Voice") },
+    CommandInfo { id: "workbench.action.editorDictation.start", title: "Start Dictation in Editor", category: Some("Voice") },
+    CommandInfo { id: "workbench.action.editorDictation.stop", title: "Stop Dictation in Editor", category: Some("Voice") },
     CommandInfo { id: "notifications.hideList", title: "Hide Notifications", category: Some("Notifications") },
     CommandInfo { id: "notifications.hideToasts", title: "Hide Notification Toasts", category: Some("Notifications") },
     CommandInfo { id: "notifications.toggleList", title: "Toggle Notifications", category: Some("Notifications") },

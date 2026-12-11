@@ -8,6 +8,7 @@ pub(crate) mod suggest;
 #[cfg(test)]
 mod tests;
 mod view;
+pub mod voice;
 
 pub use element::resolve_color;
 pub use find::{TerminalFindState, TerminalMatch};
@@ -168,6 +169,8 @@ impl Workbench {
                     });
                 }
             }
+            "startVoice" => self.start_terminal_voice(cx),
+            "stopVoice" => self.stop_terminal_voice(true, cx),
             _ => {
                 return match self.terminals.active_view() {
                     Some(v) => v.clone().update(cx, |v, cx| v.run_command(name, cx)),

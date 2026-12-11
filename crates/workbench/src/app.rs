@@ -85,6 +85,9 @@ pub struct Workbench {
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
     pub notifications: crate::notifications::Notifications,
     pub terminals: crate::terminal::Terminals,
+    pub(crate) speech: crate::speech::SpeechService,
+    pub(crate) terminal_voice: Option<crate::terminal::voice::TerminalVoiceSession>,
+    pub(crate) editor_voice: Option<crate::terminal::voice::EditorVoiceSession>,
     #[cfg(test)]
     pub(crate) user_dir_override: Option<PathBuf>,
 }
@@ -198,6 +201,9 @@ impl Workbench {
             context_menu: None,
             notifications: crate::notifications::Notifications::default(),
             terminals: crate::terminal::Terminals::default(),
+            speech: crate::speech::SpeechService::with_default_provider(),
+            terminal_voice: None,
+            editor_voice: None,
             #[cfg(test)]
             user_dir_override: None,
         }
@@ -293,6 +299,7 @@ impl Workbench {
                 if let Some((gi, pi)) = wb.terminals.find_by_id(*focused_id, cx) {
                     wb.terminals.active_group = gi;
                     wb.terminals.groups[gi].active_pane = pi;
+                    wb.on_terminal_active_changed(Some(*focused_id), cx);
                     cx.notify();
                 }
             }
@@ -316,6 +323,9 @@ impl Workbench {
             }
             crate::terminal::TerminalEvent::ShowInitialHintMenu { id: _, position } => {
                 wb.show_initial_hint_menu(*position, cx);
+            }
+            crate::terminal::TerminalEvent::StopVoice => {
+                wb.stop_terminal_voice(true, cx);
             }
         })
         .detach();
@@ -404,6 +414,8 @@ impl Workbench {
         let Some(view) = self.terminals.groups[group_idx].remove_pane(pane_idx) else {
             return;
         };
+        let disposed_id = view.read(cx).instance.id;
+        self.on_terminal_disposed(disposed_id, cx);
         view.update(cx, |v, _| v.kill());
         if self.terminals.groups[group_idx].panes.is_empty() {
             self.terminals.groups.remove(group_idx);
@@ -528,6 +540,12 @@ impl Workbench {
             "workbench.action.terminal.launchHelp" => {
                 // terminalActions.ts:124-135
                 cx.open_url("https://aka.ms/vscode-troubleshoot-terminal-launch");
+            }
+            "workbench.action.editorDictation.start" => {
+                self.start_editor_dictation(window, cx);
+            }
+            "workbench.action.editorDictation.stop" => {
+                self.stop_editor_dictation(cx);
             }
             _ if self.run_terminal_command(id, window, cx) => {}
             _ if self.run_area_command(id, window, cx) => {}
@@ -1044,6 +1062,13 @@ impl Workbench {
         // Terminal suggest & SimpleSuggestContext keys (`terminalContextKey.ts`, `simpleSuggestWidget.ts:61-66`).
         let suggest_visible = active_terminal.is_some_and(|v| v.read(cx).suggest_is_visible());
         ctx.set_bool("terminalSuggestWidgetVisible", suggest_visible);
+        // Speech / dictation context keys (`speechService.ts:17-18`, `terminalContextKey.ts:145`, `editorDictation.ts:39`).
+        let terminal_dictation = self.terminal_dictation_in_progress();
+        let editor_dictation = self.editor_dictation_in_progress();
+        ctx.set_bool("hasSpeechProvider", self.speech.has_speech_provider());
+        ctx.set_bool("speechToTextInProgress", terminal_dictation || editor_dictation);
+        ctx.set_bool("terminalDictationInProgress", terminal_dictation);
+        ctx.set_bool("editorDictation.inProgress", editor_dictation);
         ctx.set_bool(
             "simpleSuggestWidgetHasFocusedSuggestion",
             active_terminal.is_some_and(|v| v.read(cx).suggest_has_focused()),
