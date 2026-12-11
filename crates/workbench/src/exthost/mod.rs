@@ -82,7 +82,7 @@ pub fn code_extensions(cx: &App) -> Vec<ExtDesc> {
         return Vec::new();
     };
     g.0.iter()
-        .filter(|ext| is_code_extension(&ext.manifest, &ext.id))
+        .filter(|ext| is_code_extension(&ext.manifest, &ext.id) && activation::main_file_exists(&ext.manifest, &ext.dir))
         .map(|ext| ExtDesc {
             id: ext.id.clone(),
             dir: ext.dir.clone(),
@@ -676,10 +676,21 @@ mod tests {
         .unwrap()
     }
 
+    /// A temp folder holding the manifest's `main` file, so the extension counts as runnable.
+    fn fixture_dir(id: &str, manifest: &Value) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("edoctsur-wb-ext-{}", std::process::id())).join(id);
+        if let Some(main) = manifest.get("main").and_then(Value::as_str) {
+            let file = dir.join(main);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+        }
+        dir
+    }
+
     fn ext(id: &str, manifest: Value) -> Extension {
         Extension {
             id: id.to_owned(),
-            dir: PathBuf::from(format!("C:/fixture/ext/{id}")),
+            dir: fixture_dir(id, &manifest),
             builtin: false,
             manifest,
         }
@@ -751,14 +762,24 @@ mod tests {
             Ok((h, rx))
         });
 
-        let declarative = vec![ext(
-            "acme.theme",
-            json!({
-                "name": "theme",
-                "publisher": "acme",
-                "contributes": { "themes": [{ "label": "Warm", "path": "./t.json" }] }
-            }),
-        )];
+        // A built-in copied for its grammar keeps `main` and `*` but ships no JS (Code-OSS git-base).
+        let no_js = Extension {
+            id: "acme.grammar-only".into(),
+            dir: std::env::temp_dir().join("edoctsur-wb-ext-missing-main"),
+            builtin: true,
+            manifest: json!({ "name": "grammar-only", "publisher": "acme", "main": "./out/extension.js", "activationEvents": ["*"] }),
+        };
+        let declarative = vec![
+            ext(
+                "acme.theme",
+                json!({
+                    "name": "theme",
+                    "publisher": "acme",
+                    "contributes": { "themes": [{ "label": "Warm", "path": "./t.json" }] }
+                }),
+            ),
+            no_js,
+        ];
 
         let (eh, _, _, vcx) = setup(cx, declarative, None, svc);
         eh.update(vcx, |s, cx| {

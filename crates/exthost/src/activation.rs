@@ -24,6 +24,22 @@ pub fn is_code_extension(manifest: &Value, id: &str) -> bool {
         .any(|(covered, _)| covered.eq_ignore_ascii_case(id))
 }
 
+/// True when the manifest's `main` resolves to a file under `dir`, the way Node resolves it
+/// (as given, then `.js`, `.cjs`, then `index.js` in a folder). Built-in extensions copied
+/// for their grammars keep `main` but ship without their JS; those must never start Node.
+pub fn main_file_exists(manifest: &Value, dir: &Path) -> bool {
+    let Some(main) = manifest.get("main").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let p = dir.join(main);
+    let with_ext = |ext: &str| {
+        let mut s = p.clone().into_os_string();
+        s.push(ext);
+        PathBuf::from(s)
+    };
+    p.is_file() || with_ext(".js").is_file() || with_ext(".cjs").is_file() || p.join("index.js").is_file()
+}
+
 /// Returns declared `activationEvents` plus implicit events derived from
 /// `contributes`, deduplicated in first-seen order.
 pub fn activation_events(manifest: &Value) -> Vec<String> {
@@ -202,6 +218,20 @@ mod tests {
             manifest,
             builtin: false,
         }
+    }
+
+    #[test]
+    fn main_file_must_exist() {
+        let dir = std::env::temp_dir().join(format!("edoctsur-act-main-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        let m = json!({ "main": "./out/extension" });
+        assert!(!main_file_exists(&m, &dir));
+        std::fs::write(dir.join("out/extension.js"), "").unwrap();
+        assert!(main_file_exists(&m, &dir));
+        assert!(main_file_exists(&json!({ "main": "./out/extension.js" }), &dir));
+        assert!(!main_file_exists(&json!({}), &dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
