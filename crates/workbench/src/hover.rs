@@ -250,6 +250,14 @@ impl HoverState {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
+    pub(crate) fn hover_contents(&self) -> Vec<HoverContent> {
+        self.active
+            .as_ref()
+            .map(|a| a.contents.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn render(
         &self,
         editor_bounds: Bounds<Pixels>,

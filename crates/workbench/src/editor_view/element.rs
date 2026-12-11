@@ -5,7 +5,7 @@ use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, Reveal, scrollbar_slider_radius, scrollbar_width};
 use crate::code_actions::BulbKind;
 use crate::colors::{ThemeGlobal, color, color_or, hsla, rgba_or};
-use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
+use crate::hover::{HoverAnchor, HoverContent, HoverDiagnostic, extract_hover_contents, hover_supported};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::references::{GotoKind, Request, found};
 use crate::scale::ui_scale;
@@ -777,10 +777,61 @@ impl EditorView {
                 Ok(Some(r)) => r,
                 _ => return,
             };
-            let reply = req.pending.await;
-            let _ = this.update(cx, |v, cx| {
-                v.finish_hover_reply(generation, &anchor, req.doc, req.lsp_version, req.buf_version, reply, cx);
-            });
+            let InFlightHover {
+                mut lsp,
+                mut ext,
+                buf_version,
+            } = req;
+            let mut lsp_contents: Vec<HoverContent> = Vec::new();
+            let mut ext_contents: Vec<HoverContent> = Vec::new();
+            while lsp.is_some() || ext.is_some() {
+                enum Next {
+                    Lsp(
+                        DocId,
+                        i32,
+                        Result<Option<lsp_types::Hover>, edoctsur_lsp::client::RpcError>,
+                    ),
+                    Ext(Vec<lsp_types::Hover>),
+                }
+                let next = std::future::poll_fn(|wcx| {
+                    if let Some((doc, ver, pending)) = lsp.as_mut()
+                        && let std::task::Poll::Ready(res) = std::pin::Pin::new(pending).poll(wcx)
+                    {
+                        let (doc, ver) = (*doc, *ver);
+                        lsp = None;
+                        return std::task::Poll::Ready(Next::Lsp(doc, ver, res));
+                    }
+                    if let Some(ext_task) = ext.as_mut()
+                        && let std::task::Poll::Ready(hovers) = std::pin::Pin::new(ext_task).poll(wcx)
+                    {
+                        ext = None;
+                        return std::task::Poll::Ready(Next::Ext(hovers));
+                    }
+                    std::task::Poll::Pending
+                })
+                .await;
+                let lsp_check = match next {
+                    Next::Lsp(doc, ver, reply) => {
+                        if let Ok(Some(hover)) = reply {
+                            lsp_contents = extract_hover_contents(&hover);
+                        }
+                        Some((doc, ver))
+                    }
+                    Next::Ext(hovers) => {
+                        ext_contents = hovers
+                            .iter()
+                            .flat_map(extract_hover_contents)
+                            .collect();
+                        None
+                    }
+                };
+                let mut merged = Vec::with_capacity(lsp_contents.len() + ext_contents.len());
+                merged.extend(lsp_contents.iter().cloned());
+                merged.extend(ext_contents.iter().cloned());
+                let _ = this.update(cx, |v, cx| {
+                    v.finish_hover_contents(generation, &anchor, lsp_check, buf_version, merged, cx);
+                });
+            }
         });
         self.hover.set_task(task);
     }
@@ -814,61 +865,87 @@ impl EditorView {
         if !diagnostics.is_empty() {
             self.hover.show(anchor.clone(), diagnostics, Vec::new(), cx);
         }
-        let (doc, path, lsp) = (
-            self.lsp_doc?,
-            self.path.as_deref()?,
-            cx.try_global::<LanguageServersGlobal>()?.0.clone(),
-        );
-        lsp.update(cx, |s, _| s.flush(doc));
-        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
-        if !hover_supported(&caps) {
+
+        let lsp = self
+            .lsp_doc
+            .zip(self.path.as_deref())
+            .and_then(|(doc, path)| {
+                let lsp = cx.try_global::<LanguageServersGlobal>()?.0.clone();
+                lsp.update(cx, |s, _| s.flush(doc));
+                let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+                if !hover_supported(&caps) {
+                    return None;
+                }
+                let params = lsp_types::HoverParams {
+                    text_document_position_params: lsp_types::TextDocumentPositionParams {
+                        text_document: lsp_types::TextDocumentIdentifier {
+                            uri: edoctsur_lsp::uri::path_to_uri(path),
+                        },
+                        position: lsp_types::Position {
+                            line: anchor.position.line,
+                            character: anchor.position.column,
+                        },
+                    },
+                    work_done_progress_params: Default::default(),
+                };
+                let pending = client.request::<lsp_types::request::HoverRequest>(params);
+                Some((doc, lsp_version, pending))
+            });
+
+        let has_ext_hover = cx
+            .try_global::<crate::exthost::ExtHostGlobal>()
+            .is_some_and(|g| {
+                let svc = g.0.read(cx);
+                let scheme = self
+                    .ext_doc
+                    .uri
+                    .get("scheme")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("file");
+                svc.is_running()
+                    && !svc
+                        .providers()
+                        .matching(
+                            crate::exthost::languages::ProviderKind::Hover,
+                            scheme,
+                            self.path.as_deref(),
+                            &self.ext_doc.lang,
+                        )
+                        .is_empty()
+            });
+        let ext = has_ext_hover
+            .then(|| crate::exthost::languages::hover(&self.ext_doc, anchor.position, cx));
+
+        if lsp.is_none() && ext.is_none() {
             return None;
         }
-        let params = lsp_types::HoverParams {
-            text_document_position_params: lsp_types::TextDocumentPositionParams {
-                text_document: lsp_types::TextDocumentIdentifier {
-                    uri: edoctsur_lsp::uri::path_to_uri(path),
-                },
-                position: lsp_types::Position {
-                    line: anchor.position.line,
-                    character: anchor.position.column,
-                },
-            },
-            work_done_progress_params: Default::default(),
-        };
-        let pending = client.request::<lsp_types::request::HoverRequest>(params);
         Some(InFlightHover {
-            doc,
-            lsp_version,
+            lsp,
+            ext,
             buf_version: self.state.buffer.version(),
-            pending,
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn finish_hover_reply(
+    fn finish_hover_contents(
         &mut self,
         generation: u64,
         anchor: &HoverAnchor,
-        doc: DocId,
-        lsp_version: i32,
+        lsp_check: Option<(DocId, i32)>,
         buf_version: u64,
-        reply: Result<Option<lsp_types::Hover>, edoctsur_lsp::client::RpcError>,
+        contents: Vec<HoverContent>,
         cx: &mut Context<Self>,
     ) {
         if self.hover.generation() != generation || self.state.buffer.version() != buf_version {
             return;
         }
-        let current_lsp_version = cx
-            .try_global::<LanguageServersGlobal>()
-            .and_then(|g| g.0.read(cx).server_for(doc).map(|(_, _, v)| v));
-        if current_lsp_version != Some(lsp_version) {
-            return;
+        if let Some((doc, lsp_version)) = lsp_check {
+            let current_lsp_version = cx
+                .try_global::<LanguageServersGlobal>()
+                .and_then(|g| g.0.read(cx).server_for(doc).map(|(_, _, v)| v));
+            if current_lsp_version != Some(lsp_version) {
+                return;
+            }
         }
-        let Ok(Some(hover)) = reply else {
-            return;
-        };
-        let contents = extract_hover_contents(&hover);
         if contents.is_empty() {
             return;
         }
@@ -916,10 +993,9 @@ impl EditorView {
 }
 
 struct InFlightHover {
-    doc: DocId,
-    lsp_version: i32,
+    lsp: Option<(DocId, i32, edoctsur_lsp::client::Pending<Option<lsp_types::Hover>>)>,
+    ext: Option<gpui::Task<Vec<lsp_types::Hover>>>,
     buf_version: u64,
-    pending: edoctsur_lsp::client::Pending<Option<lsp_types::Hover>>,
 }
 
 pub(crate) fn clamp_diagnostic_range_on_line(

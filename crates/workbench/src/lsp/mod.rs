@@ -475,6 +475,22 @@ impl LanguageServers {
         &self.diagnostics
     }
 
+    pub fn set_owner_diagnostics(
+        &mut self,
+        owner: &str,
+        uri: lsp_types::Uri,
+        items: Vec<lsp_types::Diagnostic>,
+        cx: &mut Context<Self>,
+    ) {
+        self.diagnostics.set_owner(owner, uri, items);
+        cx.notify();
+    }
+
+    pub fn clear_owner_diagnostics(&mut self, owner: &str, cx: &mut Context<Self>) {
+        self.diagnostics.clear_owner(owner);
+        cx.notify();
+    }
+
     pub(crate) fn log_output(
         &mut self,
         server_id: &str,
@@ -786,7 +802,9 @@ impl LanguageServers {
                     if let Ok(p) =
                         serde_json::from_value::<lsp_types::PublishDiagnosticsParams>(params)
                     {
-                        self.diagnostics.set(p.uri, p.version, p.diagnostics);
+                        let uri = p.uri.clone();
+                        self.diagnostics.set_owner(spec_id, p.uri, p.diagnostics);
+                        crate::exthost::diagnostics::notify_diagnostics_changed(&uri, cx);
                         cx.notify();
                     }
                 } else if (method == "window/logMessage" || method == "window/showMessage")

@@ -17,6 +17,7 @@ edoctsur-import = { version = "0.0.0", path = "../import" }
 edoctsur-lsp = { version = "0.0.0", path = "../lsp" }
 edoctsur-search = { version = "0.0.0", path = "../search" }
 async-channel = "2"
+globset = "0.4.22"
 lsp-types = "0.97"
 edoctsur-syntax = { version = "0.0.0", path = "../syntax" }
 edoctsur-terminal = { version = "0.0.0", path = "../terminal" }
