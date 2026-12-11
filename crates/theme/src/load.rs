@@ -199,6 +199,112 @@ impl Theme {
     }
 }
 
+const TOKEN_GROUP_SCOPES: &[(&str, &[&str])] = &[
+    ("comments", &["comment", "punctuation.definition.comment"]),
+    ("strings", &["string", "meta.embedded.assembly"]),
+    ("keywords", &["keyword.control", "storage", "storage.type"]),
+    ("numbers", &["constant.numeric"]),
+    ("types", &["entity.name.type", "entity.name.class", "support.type", "support.class"]),
+    ("functions", &["entity.name.function", "support.function"]),
+    ("variables", &["variable", "entity.name.variable"]),
+];
+
+fn parse_token_color_rule(obj: &serde_json::Map<String, serde_json::Value>) -> Option<TokenColorRule> {
+    let settings = obj.get("settings")?.as_object()?;
+    let scopes = parse_scopes(obj.get("scope"));
+    if scopes.is_empty() {
+        return None;
+    }
+    let foreground = settings.get("foreground").and_then(|v| v.as_str()).and_then(Rgba::parse);
+    let background = settings.get("background").and_then(|v| v.as_str()).and_then(Rgba::parse);
+    let font_style = settings.get("fontStyle").and_then(|v| v.as_str()).map(str::to_owned);
+    if foreground.is_none() && background.is_none() && font_style.is_none() {
+        return None;
+    }
+    Some(TokenColorRule { scopes, foreground, background, font_style })
+}
+
+fn add_token_color_customizations(obj: &serde_json::Map<String, serde_json::Value>, out: &mut Vec<TokenColorRule>) {
+    for &(group, scopes) in TOKEN_GROUP_SCOPES {
+        let Some(val) = obj.get(group) else { continue };
+        let (foreground, font_style) = match val {
+            serde_json::Value::String(s) => (Rgba::parse(s), None),
+            serde_json::Value::Object(m) => (
+                m.get("foreground").and_then(|v| v.as_str()).and_then(Rgba::parse),
+                m.get("fontStyle").and_then(|v| v.as_str()).map(str::to_owned),
+            ),
+            _ => continue,
+        };
+        if foreground.is_some() || font_style.is_some() {
+            out.push(TokenColorRule {
+                scopes: scopes.iter().map(|&s| s.to_owned()).collect(),
+                foreground,
+                background: None,
+                font_style,
+            });
+        }
+    }
+    if let Some(rules) = obj.get("textMateRules").and_then(|v| v.as_array()) {
+        for rule in rules.iter().filter_map(|v| v.as_object()) {
+            if let Some(parsed) = parse_token_color_rule(rule) {
+                out.push(parsed);
+            }
+        }
+    }
+}
+
+fn theme_scope_matches(pattern: &str, theme_name: &str) -> bool {
+    let starts = pattern.starts_with('*');
+    let ends = pattern.ends_with('*');
+    if pattern == theme_name {
+        true
+    } else if starts && ends && pattern.len() >= 2 {
+        theme_name.contains(&pattern[1..pattern.len() - 1])
+    } else if ends {
+        theme_name.starts_with(&pattern[..pattern.len() - 1])
+    } else if starts {
+        theme_name.ends_with(&pattern[1..])
+    } else {
+        false
+    }
+}
+
+fn key_matches_theme(key: &str, theme_name: &str) -> bool {
+    if !key.starts_with('[') || !key.ends_with(']') {
+        return false;
+    }
+    let mut rest = key;
+    while let Some(after) = rest.strip_prefix('[') {
+        let Some(close) = after.find(']') else {
+            return false;
+        };
+        let pat = &after[..close];
+        if theme_scope_matches(pat, theme_name) {
+            return true;
+        }
+        rest = &after[close + 1..];
+    }
+    false
+}
+
+/// Parses an `editor.tokenColorCustomizations` JSON object into TextMate rules,
+/// applying general rules first and matching `[ThemeName]` blocks after so theme-specific rules win.
+pub fn parse_token_color_customizations(val: &serde_json::Value, theme_name: &str) -> Vec<TokenColorRule> {
+    let Some(obj) = val.as_object() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    add_token_color_customizations(obj, &mut out);
+    for (k, v) in obj {
+        if key_matches_theme(k, theme_name)
+            && let Some(scoped) = v.as_object()
+        {
+            add_token_color_customizations(scoped, &mut out);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

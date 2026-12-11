@@ -202,6 +202,7 @@ impl EditorView {
             if let Some(s) = cx.try_global::<SyntaxGlobal>() {
                 v.lang.set_syntax(s.0.clone(), &mut v.state.buffer);
             }
+            v.semantic_restyle(cx);
             cx.notify();
         })
         .detach();
@@ -226,6 +227,13 @@ impl EditorView {
                 }
                 v.semantic_maybe_schedule(cx);
                 cx.notify();
+            })
+            .detach();
+        }
+        if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+            let eh = eh.0.clone();
+            cx.observe(&eh, |v, _, cx| {
+                v.semantic_maybe_schedule(cx);
             })
             .detach();
         }
@@ -638,11 +646,13 @@ impl EditorView {
     }
 
     pub(crate) fn set_language_id(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.semantic_reset();
         self.lang = ViewLanguage::with_id(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, id);
         if self.ext_doc.lang != self.lang.id {
             self.ext_doc.lang = self.lang.id.clone();
             crate::exthost::documents::notify_language_changed(&self.ext_doc.uri, &self.ext_doc.lang, cx);
         }
+        self.semantic_maybe_schedule(cx);
         cx.notify();
     }
 

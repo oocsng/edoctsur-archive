@@ -71,6 +71,11 @@ pub struct TokenTheme {
 impl TokenTheme {
     /// Compiles the token colour rules from `theme`, using `editor.foreground` as the default foreground.
     pub fn new(theme: &Theme) -> Self {
+        Self::with_extra_rules(theme, &[])
+    }
+
+    /// Compiles `theme.token_colors()` followed by `extra` customization rules (later rules win on ties).
+    pub fn with_extra_rules(theme: &Theme, extra: &[edoctsur_theme::TokenColorRule]) -> Self {
         let mut default_foreground = theme
             .color("editor.foreground")
             .unwrap_or(Rgba { r: 0, g: 0, b: 0, a: 255 });
@@ -78,7 +83,7 @@ impl TokenTheme {
         let mut root = TrieNode::default();
         let mut next_order = 0usize;
 
-        for rule in theme.token_colors() {
+        for rule in theme.token_colors().iter().chain(extra.iter()) {
             let foreground = rule.foreground;
             let font_style = rule.font_style.as_deref().map(parse_font_style);
             if foreground.is_none() && font_style.is_none() {

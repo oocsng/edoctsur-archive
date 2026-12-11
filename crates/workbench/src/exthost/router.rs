@@ -84,7 +84,13 @@ pub fn route(
         ("MainThreadDiagnostics", "$changeMany" | "$clear") => diagnostics::handle(&req, wb, cx),
         (
             "MainThreadLanguageFeatures",
-            "$registerHoverProvider" | "$registerCodeActionSupport" | "$unregister",
+            "$registerHoverProvider"
+            | "$registerCodeActionSupport"
+            | "$registerDocumentSemanticTokensProvider"
+            | "$registerDocumentRangeSemanticTokensProvider"
+            | "$emitDocumentSemanticTokensEvent"
+            | "$emitDocumentRangeSemanticTokensEvent"
+            | "$unregister",
         ) => languages::handle_language_features(&req, cx),
         (
             "MainThreadLanguages",

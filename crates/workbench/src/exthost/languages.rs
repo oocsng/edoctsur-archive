@@ -13,7 +13,8 @@ use edoctsur_text::{Position, Range, StandardTokenType};
 use globset::GlobBuilder;
 use gpui::{App, Context, Task};
 use lsp_types::{
-    CodeActionContext, CodeActionOrCommand, CodeActionTriggerKind, Command, Hover, WorkspaceEdit,
+    CodeActionContext, CodeActionOrCommand, CodeActionTriggerKind, Command, Hover,
+    SemanticTokensLegend, WorkspaceEdit,
 };
 use serde_json::{Map, Value, json};
 
@@ -27,6 +28,8 @@ use crate::exthost::{ExtHostGlobal, convert};
 pub enum ProviderKind {
     Hover,
     CodeAction,
+    DocumentSemanticTokens,
+    DocumentRangeSemanticTokens,
 }
 
 /// Extra registration metadata (display name, resolve support, provided kinds, legends, triggers).
@@ -35,6 +38,7 @@ pub struct ProviderExtra {
     pub display_name: Option<String>,
     pub supports_resolve: bool,
     pub provided_kinds: Vec<String>,
+    pub semantic_legend: Option<SemanticTokensLegend>,
     pub metadata: Value,
 }
 
@@ -52,6 +56,7 @@ pub struct ProviderEntry {
 #[derive(Default)]
 pub struct Providers {
     by_handle: HashMap<u32, ProviderEntry>,
+    semantic_rev: u64,
 }
 
 impl Providers {
@@ -60,15 +65,39 @@ impl Providers {
     }
 
     pub fn register(&mut self, entry: ProviderEntry) {
+        if matches!(
+            entry.kind,
+            ProviderKind::DocumentSemanticTokens | ProviderKind::DocumentRangeSemanticTokens
+        ) {
+            self.semantic_rev = self.semantic_rev.wrapping_add(1);
+        }
         self.by_handle.insert(entry.handle, entry);
     }
 
     pub fn unregister(&mut self, handle: u32) {
-        self.by_handle.remove(&handle);
+        if let Some(removed) = self.by_handle.remove(&handle)
+            && matches!(
+                removed.kind,
+                ProviderKind::DocumentSemanticTokens | ProviderKind::DocumentRangeSemanticTokens
+            )
+        {
+            self.semantic_rev = self.semantic_rev.wrapping_add(1);
+        }
     }
 
     pub fn clear(&mut self) {
+        if !self.by_handle.is_empty() {
+            self.semantic_rev = self.semantic_rev.wrapping_add(1);
+        }
         self.by_handle.clear();
+    }
+
+    pub fn semantic_rev(&self) -> u64 {
+        self.semantic_rev
+    }
+
+    pub fn bump_semantic_rev(&mut self) {
+        self.semantic_rev = self.semantic_rev.wrapping_add(1);
     }
 
     pub fn matching(
@@ -441,6 +470,207 @@ pub fn release_code_actions(handle: u32, cache_id: u32, cx: &App) {
     }
 }
 
+/// Decoded Code-OSS `ISemanticTokensDto` (`editor/common/services/semanticTokensDto.ts`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SemanticTokensDto {
+    pub id: u32,
+    pub kind: SemanticTokensDtoKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SemanticTokensDtoKind {
+    Full(Vec<u32>),
+    Delta(Vec<SemanticTokensDelta>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SemanticTokensDelta {
+    pub start: u32,
+    pub delete_count: u32,
+    pub data: Vec<u32>,
+}
+
+/// Decodes a little-endian `semanticTokensDto` binary buffer.
+pub fn decode_semantic_tokens_dto(bytes: &[u8]) -> Option<SemanticTokensDto> {
+    if !bytes.len().is_multiple_of(4) || bytes.len() < 12 {
+        return None;
+    }
+    let words: Vec<u32> = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| u32::from_le_bytes(c))
+        .collect();
+    let id = words[0];
+    let ty = words[1];
+    let mut off = 2usize;
+    match ty {
+        1 => {
+            let len = *words.get(off)? as usize;
+            off += 1;
+            let end = off.checked_add(len)?;
+            if end > words.len() {
+                return None;
+            }
+            Some(SemanticTokensDto {
+                id,
+                kind: SemanticTokensDtoKind::Full(words[off..end].to_vec()),
+            })
+        }
+        2 => {
+            let delta_count = *words.get(off)? as usize;
+            off += 1;
+            let mut deltas = Vec::with_capacity(delta_count.min(1024));
+            for _ in 0..delta_count {
+                let start = *words.get(off)?;
+                let delete_count = *words.get(off + 1)?;
+                let len = *words.get(off + 2)? as usize;
+                off += 3;
+                let end = off.checked_add(len)?;
+                if end > words.len() {
+                    return None;
+                }
+                deltas.push(SemanticTokensDelta {
+                    start,
+                    delete_count,
+                    data: words[off..end].to_vec(),
+                });
+                off = end;
+            }
+            Some(SemanticTokensDto {
+                id,
+                kind: SemanticTokensDtoKind::Delta(deltas),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn parse_semantic_legend(val: &Value) -> Option<SemanticTokensLegend> {
+    serde_json::from_value(val.clone()).ok()
+}
+
+/// Reports whether a running extension host has a matching full or range semantic-tokens provider for `doc`.
+pub fn has_semantic_tokens_provider(doc: &DocMirror, cx: &App) -> (bool, bool) {
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return (false, false);
+    };
+    let svc = eh.0.read(cx);
+    if !svc.is_running() {
+        return (false, false);
+    }
+    let (scheme, path) = doc_scheme_and_path(doc);
+    let full = !svc
+        .providers()
+        .matching(ProviderKind::DocumentSemanticTokens, scheme, path.as_deref(), &doc.lang)
+        .is_empty();
+    let range = !svc
+        .providers()
+        .matching(ProviderKind::DocumentRangeSemanticTokens, scheme, path.as_deref(), &doc.lang)
+        .is_empty();
+    (full, range)
+}
+
+/// Queries matching extension semantic-tokens providers for `doc` (range provider when `range` is `Some`,
+/// full document provider when `range` is `None`). Dropping the `Task` cancels in-flight calls.
+pub fn semantic_tokens(
+    doc: &DocMirror,
+    range: Option<Range>,
+    cx: &App,
+) -> Task<Option<(SemanticTokensLegend, Vec<u32>)>> {
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    if !svc.is_running() {
+        return Task::ready(None);
+    }
+    let (scheme, path) = doc_scheme_and_path(doc);
+    let kind = if range.is_some() {
+        ProviderKind::DocumentRangeSemanticTokens
+    } else {
+        ProviderKind::DocumentSemanticTokens
+    };
+    let providers = svc
+        .providers()
+        .matching(kind, scheme, path.as_deref(), &doc.lang);
+    if providers.is_empty() {
+        return Task::ready(None);
+    }
+
+    let mut legends: Vec<SemanticTokensLegend> = Vec::new();
+    let mut calls: Vec<Call> = Vec::new();
+    for p in providers {
+        let Some(legend) = p.extra.semantic_legend.clone() else {
+            continue;
+        };
+        let call = match range {
+            Some(r) => svc.call_cancellable(
+                "ExtHostLanguageFeatures",
+                "$provideDocumentRangeSemanticTokens",
+                vec![json!(p.handle), doc.uri.clone(), convert::to_irange(r)],
+            ),
+            None => svc.call_cancellable(
+                "ExtHostLanguageFeatures",
+                "$provideDocumentSemanticTokens",
+                vec![json!(p.handle), doc.uri.clone(), json!(0)],
+            ),
+        };
+        if let Some(call) = call {
+            legends.push(legend);
+            calls.push(call);
+        }
+    }
+    if calls.is_empty() {
+        return Task::ready(None);
+    }
+
+    cx.background_executor().spawn(async move {
+        let replies = join_calls(calls).await;
+        for (legend, reply) in legends.into_iter().zip(replies) {
+            let Ok(Reply::Buffer(bytes)) = reply else {
+                continue;
+            };
+            if let Some(SemanticTokensDto {
+                kind: SemanticTokensDtoKind::Full(data),
+                ..
+            }) = decode_semantic_tokens_dto(&bytes)
+            {
+                return Some((legend, data));
+            }
+        }
+        None
+    })
+}
+
+fn register_semantic_tokens_provider(
+    req: &Request,
+    kind: ProviderKind,
+    cx: &mut Context<Workbench>,
+) -> Routed {
+    let Some(handle) = req.args.first().and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()) else {
+        return Routed::Now(Err(format!("{}.{}: missing handle", req.actor, req.method)));
+    };
+    let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+    let legend = req.args.get(2).and_then(parse_semantic_legend);
+    if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+        eh.update(cx, |svc, cx| {
+            svc.providers_mut().register(ProviderEntry {
+                handle,
+                kind,
+                selector,
+                extension_id: None,
+                extra: ProviderExtra {
+                    semantic_legend: legend,
+                    ..ProviderExtra::default()
+                },
+            });
+            cx.notify();
+        });
+    }
+    Routed::Now(Ok(Reply::Empty))
+}
+
 /// Handles `MainThreadLanguageFeatures` requests wired in Task 9.
 pub fn handle_language_features(req: &Request, cx: &mut Context<Workbench>) -> Routed {
     match req.method.as_str() {
@@ -492,8 +722,24 @@ pub fn handle_language_features(req: &Request, cx: &mut Context<Workbench>) -> R
                             supports_resolve,
                             provided_kinds,
                             metadata,
+                            ..ProviderExtra::default()
                         },
                     });
+                });
+            }
+            Routed::Now(Ok(Reply::Empty))
+        }
+        "$registerDocumentSemanticTokensProvider" => {
+            register_semantic_tokens_provider(req, ProviderKind::DocumentSemanticTokens, cx)
+        }
+        "$registerDocumentRangeSemanticTokensProvider" => {
+            register_semantic_tokens_provider(req, ProviderKind::DocumentRangeSemanticTokens, cx)
+        }
+        "$emitDocumentSemanticTokensEvent" | "$emitDocumentRangeSemanticTokensEvent" => {
+            if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+                eh.update(cx, |svc, cx| {
+                    svc.providers_mut().bump_semantic_rev();
+                    cx.notify();
                 });
             }
             Routed::Now(Ok(Reply::Empty))
@@ -503,8 +749,9 @@ pub fn handle_language_features(req: &Request, cx: &mut Context<Workbench>) -> R
                 return Routed::Now(Err("MainThreadLanguageFeatures.$unregister: missing handle".into()));
             };
             if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
-                eh.update(cx, |svc, _| {
+                eh.update(cx, |svc, cx| {
                     svc.providers_mut().unregister(handle);
+                    cx.notify();
                 });
             }
             Routed::Now(Ok(Reply::Empty))
@@ -1033,5 +1280,99 @@ mod tests {
                 "not implemented: MainThreadLanguageFeatures.$registerCodeLensSupport".to_owned()
             ))
         );
+    }
+
+    #[gpui::test]
+    fn range_semantic_tokens_decode(cx: &mut TestAppContext) {
+        use crate::colors::{ThemeGlobal, hsla};
+        use crate::editor_view::SyntaxGlobal;
+
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, _wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+
+        // Register a document range semantic tokens provider matching all languages.
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 30,
+            actor: "MainThreadLanguageFeatures",
+            method: "$registerDocumentRangeSemanticTokensProvider".into(),
+            args: vec![
+                json!(11),
+                json!([{"$serialized": true, "language": "*"}]),
+                json!({
+                    "tokenTypes": ["macro", "string"],
+                    "tokenModifiers": []
+                }),
+                Value::Null,
+            ],
+            buffers: Vec::new(),
+        }));
+        vcx.run_until_parked();
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("data.csv");
+        std::fs::write(&file, "alpha,beta\n").unwrap();
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, view_vcx) =
+            cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+
+        view_vcx.background_executor.advance_clock(Duration::from_millis(300));
+        view_vcx.run_until_parked();
+
+        // Hand-encoded semanticTokensDto (little-endian u32 words):
+        // id = 1, type = 1 (Full), length = 10,
+        // token 0: line 0, col 0, len 5 ("alpha"), type 0 (macro), mods 0
+        // token 1: delta_line 0, delta_col 6 (col 6), len 4 ("beta"), type 1 (string), mods 0
+        let words: [u32; 13] = [1, 1, 10, 0, 0, 5, 0, 0, 0, 6, 4, 1, 0];
+        let mut dto_bytes = Vec::with_capacity(words.len() * 4);
+        for w in words {
+            dto_bytes.extend_from_slice(&w.to_le_bytes());
+        }
+
+        let mut provided = false;
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Call {
+                actor,
+                method,
+                reply,
+                ..
+            } = cmd
+                && actor == "ExtHostLanguageFeatures"
+                && method == "$provideDocumentRangeSemanticTokens"
+            {
+                reply.send(Ok(Reply::Buffer(dto_bytes.clone())));
+                provided = true;
+            }
+        }
+        assert!(provided, "expected $provideDocumentRangeSemanticTokens call");
+        view_vcx.run_until_parked();
+
+        let color_at = |vcx: &mut VisualTestContext, byte_off: usize| -> gpui::Hsla {
+            view.read_with(vcx, |v, cx| {
+                let runs = v.line_text_runs(0, cx);
+                let mut pos = 0;
+                for r in runs {
+                    if byte_off >= pos && byte_off < pos + r.len {
+                        return r.color;
+                    }
+                    pos += r.len;
+                }
+                panic!("no run at byte {byte_off}");
+            })
+        };
+
+        let expected_macro = view.read_with(view_vcx, |_, cx| {
+            let theme = &cx.global::<ThemeGlobal>().0;
+            let syntax = &cx.global::<SyntaxGlobal>().0;
+            hsla(edoctsur_syntax::semantic::style(theme, syntax.token_theme(), "macro", &[], "plaintext").unwrap().foreground)
+        });
+        let expected_string = view.read_with(view_vcx, |_, cx| {
+            let theme = &cx.global::<ThemeGlobal>().0;
+            let syntax = &cx.global::<SyntaxGlobal>().0;
+            hsla(edoctsur_syntax::semantic::style(theme, syntax.token_theme(), "string", &[], "plaintext").unwrap().foreground)
+        });
+        assert_ne!(expected_macro, expected_string);
+        assert_eq!(color_at(view_vcx, 0), expected_macro);
+        assert_eq!(color_at(view_vcx, 6), expected_string);
     }
 }

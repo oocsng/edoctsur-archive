@@ -2132,9 +2132,12 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(ContributionsGlobal(contribs.clone()));
         let wb_settings = crate::settings::load_workbench_settings();
         cx.set_global(CommandPaletteHistoryLimit(wb_settings.command_palette_history));
+        let lsp_settings = crate::settings::load_user_settings_json();
         let theme = load_theme(&contribs.themes, &wb_settings.color_theme);
         install_icons(cx, &contribs, wb_settings.icon_theme.as_deref(), theme.kind);
-        cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(crate::editor_view::Syntax::new(&contribs, &theme))));
+        cx.set_global(crate::editor_view::SyntaxGlobal(std::sync::Arc::new(
+            crate::editor_view::Syntax::new_with_settings(&contribs, &theme, &lsp_settings),
+        )));
         cx.set_global(ThemeGlobal(theme));
         let scale = system_scale();
         cx.set_global(UiScale(scale));
@@ -2145,7 +2148,6 @@ pub fn run(folder: Option<PathBuf>) {
         let keymap = crate::keybindings::load_user_keymap_with_extensions(ext_bindings, &extra_cmds);
         cx.set_global(keymap.clone());
         crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings }, keymap);
-        let lsp_settings = crate::settings::load_user_settings_json();
         cx.set_global(UserSettingsJson(lsp_settings.as_object().cloned().unwrap_or_default()));
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));
