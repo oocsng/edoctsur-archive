@@ -1,0 +1,5 @@
+{
+  "type": "ReplyOkJson",
+  "req": 3,
+  "json": "{\"text\":\"tiếng việt 🦀\",\"uri\":\"file:///c%3A/fixture/a%20b.rs\"}"
+}

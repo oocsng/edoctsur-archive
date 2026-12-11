@@ -1,0 +1,5 @@
+{
+  "type": "ReplyErrError",
+  "req": 5,
+  "json": "{\"$isError\":true,\"name\":\"Error\",\"message\":\"boom: tiếng việt 🦀\",\"stack\":\"\",\"noTelemetry\":false}"
+}

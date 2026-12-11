@@ -1248,9 +1248,11 @@ dependencies = [
 name = "edoctsur-exthost"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "edoctsur-extensions",
  "globset",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

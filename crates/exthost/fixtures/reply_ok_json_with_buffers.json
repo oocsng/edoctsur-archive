@@ -1,0 +1,11 @@
+{
+  "type": "ReplyOkJsonWithBuffers",
+  "req": 4,
+  "json": "{\"label\":\"tiếng việt 🦀\",\"data\":{\"$$ref$$\":0}}",
+  "buffers": [
+    [
+      202,
+      254
+    ]
+  ]
+}
