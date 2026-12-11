@@ -1,13 +1,13 @@
 //! LSP code actions: debounced gutter light bulb and grouped action menu (ctrl-.).
 use crate::colors::{color, color_or, hsla, rgba_or};
 use crate::editor_view::{EditorFont, EditorView, scrollbar_width};
+use crate::exthost::{ExtHostGlobal, convert as ext_convert, languages as ext_languages};
 use crate::icons::icon;
-use crate::lsp::LanguageServersGlobal;
+use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::lsp::apply::apply_workspace_edit;
-use crate::references::Stamp;
 use crate::scale::ui_scale;
 use edoctsur_editor::Selection;
-use edoctsur_lsp::client::{Pending, RpcError};
+use edoctsur_lsp::client::Pending;
 use edoctsur_lsp::uri::path_to_uri;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton,
@@ -127,7 +127,20 @@ fn code_action_resolve_supported(caps: &ServerCapabilities) -> bool {
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActionSource {
+    Lsp,
+    ExtHost,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CodeActionStamp {
+    buf_version: u64,
+    lsp: Option<(DocId, i32)>,
+}
+
 struct MenuItem {
+    source: ActionSource,
     action: CodeActionOrCommand,
     title: String,
     group: ActionGroup,
@@ -138,13 +151,15 @@ struct MenuModel {
     items: Vec<MenuItem>,
     groups: Vec<(ActionGroup, Range<usize>)>,
     focus: usize,
-    stamp: Stamp,
+    stamp: CodeActionStamp,
 }
 
 impl MenuModel {
-    fn group_actions(actions: Vec<CodeActionOrCommand>) -> (Vec<MenuItem>, Vec<(ActionGroup, Range<usize>)>) {
+    fn group_actions(
+        actions: Vec<(ActionSource, CodeActionOrCommand)>,
+    ) -> (Vec<MenuItem>, Vec<(ActionGroup, Range<usize>)>) {
         let mut buckets: [Vec<MenuItem>; 4] = Default::default();
-        for action in actions {
+        for (source, action) in actions {
             if is_disabled(&action) {
                 continue;
             }
@@ -152,7 +167,7 @@ impl MenuModel {
             let preferred = is_preferred(&action);
             let title = title_of(&action);
             let idx = ActionGroup::ALL.iter().position(|g| *g == group).unwrap();
-            buckets[idx].push(MenuItem { action, title, group, preferred });
+            buckets[idx].push(MenuItem { source, action, title, group, preferred });
         }
         // Preferred quick fixes come first, keeping server order otherwise.
         buckets[0].sort_by_key(|item| !item.preferred);
@@ -170,7 +185,7 @@ impl MenuModel {
         (items, groups)
     }
 
-    fn new(actions: Vec<CodeActionOrCommand>, stamp: Stamp) -> Option<Self> {
+    fn new(actions: Vec<(ActionSource, CodeActionOrCommand)>, stamp: CodeActionStamp) -> Option<Self> {
         let (items, groups) = Self::group_actions(actions);
         if items.is_empty() {
             return None;
@@ -180,9 +195,10 @@ impl MenuModel {
 }
 
 struct CachedActions {
-    stamp: Stamp,
+    stamp: CodeActionStamp,
     selection: Selection,
-    actions: Vec<CodeActionOrCommand>,
+    actions: Vec<(ActionSource, CodeActionOrCommand)>,
+    ext_leases: Vec<(u32, u32)>,
 }
 
 #[derive(Default)]
@@ -324,25 +340,88 @@ impl CodeActionsState {
 }
 
 struct Begun {
-    stamp: Stamp,
+    stamp: CodeActionStamp,
     selection: Selection,
-    reply: Pending<Option<CodeActionResponse>>,
+    lsp: Option<Pending<Option<CodeActionResponse>>>,
+    ext: Option<Task<Vec<CodeActionOrCommand>>>,
+}
+
+async fn await_begun(
+    lsp: Option<Pending<Option<CodeActionResponse>>>,
+    ext: Option<Task<Vec<CodeActionOrCommand>>>,
+) -> Vec<(ActionSource, CodeActionOrCommand)> {
+    let lsp_actions: Vec<(ActionSource, CodeActionOrCommand)> = match lsp {
+        Some(p) => match p.await {
+            Ok(Some(list)) => list
+                .into_iter()
+                .filter(|a| !is_disabled(a))
+                .map(|a| (ActionSource::Lsp, a))
+                .collect(),
+            Ok(None) | Err(_) => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let ext_actions: Vec<(ActionSource, CodeActionOrCommand)> = match ext {
+        Some(t) => t
+            .await
+            .into_iter()
+            .filter(|a| !is_disabled(a))
+            .map(|a| (ActionSource::ExtHost, a))
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut all = lsp_actions;
+    all.extend(ext_actions);
+    all
+}
+
+fn collect_ext_leases(actions: &[(ActionSource, CodeActionOrCommand)]) -> Vec<(u32, u32)> {
+    let mut leases = Vec::new();
+    for (src, item) in actions {
+        if *src != ActionSource::ExtHost {
+            continue;
+        }
+        if let CodeActionOrCommand::CodeAction(a) = item
+            && let Some((handle, Some([session_id, _]), _)) = ext_convert::ext_code_action_meta(a)
+        {
+            let pair = (handle, session_id);
+            if !leases.contains(&pair) {
+                leases.push(pair);
+            }
+        }
+    }
+    leases
 }
 
 impl EditorView {
+    fn is_code_action_stamp_current(&self, stamp: CodeActionStamp, cx: &App) -> bool {
+        if self.state.buffer.version() != stamp.buf_version {
+            return false;
+        }
+        if let Some((doc, lsp_version)) = stamp.lsp {
+            let current = cx
+                .try_global::<LanguageServersGlobal>()
+                .and_then(|g| g.0.read(cx).server_for(doc).map(|(_, _, v)| v));
+            if current != Some(lsp_version) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Schedules a debounced (250 ms) codeAction request for the gutter light bulb.
     pub(crate) fn code_actions_schedule(&mut self, cx: &mut Context<Self>) {
         self.code_actions.request = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(DEBOUNCE_MS))
                 .await;
-            let Ok(Some(Begun { stamp, selection, reply })) =
+            let Ok(Some(Begun { stamp, selection, lsp, ext })) =
                 this.update(cx, |v, cx| v.begin_code_actions(CodeActionTriggerKind::AUTOMATIC, cx))
             else {
                 return;
             };
-            let reply = reply.await;
-            let _ = this.update(cx, |v, cx| v.finish_code_actions(stamp, selection, false, reply, cx));
+            let actions = await_begun(lsp, ext).await;
+            let _ = this.update(cx, |v, cx| v.finish_code_actions(stamp, selection, false, actions, cx));
         }));
     }
 
@@ -372,7 +451,7 @@ impl EditorView {
 
         let selection = self.state.primary();
         if let Some(cached) = &self.code_actions.cached
-            && self.is_current(cached.stamp, cx)
+            && self.is_code_action_stamp_current(cached.stamp, cx)
             && cached.selection == selection
             && !cached.actions.is_empty()
         {
@@ -382,14 +461,14 @@ impl EditorView {
         }
 
         self.code_actions.request = None;
-        let Some(Begun { stamp, selection, reply }) =
+        let Some(Begun { stamp, selection, lsp, ext }) =
             self.begin_code_actions(CodeActionTriggerKind::INVOKED, cx)
         else {
             return;
         };
         self.code_actions.request = Some(cx.spawn(async move |this, cx| {
-            let reply = reply.await;
-            let _ = this.update(cx, |v, cx| v.finish_code_actions(stamp, selection, true, reply, cx));
+            let actions = await_begun(lsp, ext).await;
+            let _ = this.update(cx, |v, cx| v.finish_code_actions(stamp, selection, true, actions, cx));
         }));
     }
 
@@ -463,57 +542,103 @@ impl EditorView {
         trigger_kind: CodeActionTriggerKind,
         cx: &mut Context<Self>,
     ) -> Option<Begun> {
-        let (doc, path, lsp) = (
-            self.lsp_doc()?,
-            self.path.as_deref()?,
-            cx.try_global::<LanguageServersGlobal>()?.0.clone(),
-        );
-        lsp.update(cx, |s, _| s.flush(doc));
-        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
-        if !code_action_supported(&caps) {
-            return None;
-        }
         let selection = self.state.primary();
         let diagnostics = self.diagnostics_for_selection(selection, cx);
         let start = selection.start();
         let end = selection.end();
-        let reply = client.request::<CodeActionRequest>(CodeActionParams {
-            text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
-            range: lsp_types::Range {
-                start: lsp_types::Position { line: start.line, character: start.column },
-                end: lsp_types::Position { line: end.line, character: end.column },
-            },
-            context: CodeActionContext {
-                diagnostics,
-                only: None,
-                trigger_kind: Some(trigger_kind),
-            },
-            work_done_progress_params: Default::default(),
-            partial_result_params: Default::default(),
+        let ctx = CodeActionContext {
+            diagnostics,
+            only: None,
+            trigger_kind: Some(trigger_kind),
+        };
+
+        let mut lsp_stamp: Option<(DocId, i32)> = None;
+        let lsp = self
+            .lsp_doc()
+            .zip(self.path.as_deref())
+            .and_then(|(doc, path)| {
+                let lsp = cx.try_global::<LanguageServersGlobal>()?.0.clone();
+                lsp.update(cx, |s, _| s.flush(doc));
+                let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+                if !code_action_supported(&caps) {
+                    return None;
+                }
+                lsp_stamp = Some((doc, lsp_version));
+                Some(client.request::<CodeActionRequest>(CodeActionParams {
+                    text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
+                    range: lsp_types::Range {
+                        start: lsp_types::Position { line: start.line, character: start.column },
+                        end: lsp_types::Position { line: end.line, character: end.column },
+                    },
+                    context: ctx.clone(),
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                }))
+            });
+
+        let has_ext = cx.try_global::<ExtHostGlobal>().is_some_and(|g| {
+            let svc = g.0.read(cx);
+            let scheme = self
+                .ext_doc()
+                .uri
+                .get("scheme")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("file");
+            svc.is_running()
+                && !svc
+                    .providers()
+                    .matching(
+                        ext_languages::ProviderKind::CodeAction,
+                        scheme,
+                        self.path.as_deref(),
+                        &self.ext_doc().lang,
+                    )
+                    .is_empty()
         });
+        let ext = has_ext.then(|| {
+            ext_languages::code_actions(
+                self.ext_doc(),
+                edoctsur_text::Range { start, end },
+                &ctx,
+                cx,
+            )
+        });
+
+        if lsp.is_none() && ext.is_none() {
+            return None;
+        }
         Some(Begun {
-            stamp: Stamp { doc, lsp_version, buf_version: self.state.buffer.version() },
+            stamp: CodeActionStamp {
+                buf_version: self.state.buffer.version(),
+                lsp: lsp_stamp,
+            },
             selection,
-            reply,
+            lsp,
+            ext,
         })
     }
 
     fn finish_code_actions(
         &mut self,
-        stamp: Stamp,
+        stamp: CodeActionStamp,
         selection: Selection,
         open_menu: bool,
-        reply: Result<Option<CodeActionResponse>, RpcError>,
+        actions: Vec<(ActionSource, CodeActionOrCommand)>,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_current(stamp, cx) || self.state.primary() != selection {
+        if !self.is_code_action_stamp_current(stamp, cx) || self.state.primary() != selection {
+            for (handle, cache_id) in collect_ext_leases(&actions) {
+                ext_languages::release_code_actions(handle, cache_id, cx);
+            }
             return;
         }
-        let actions: Vec<CodeActionOrCommand> = match reply {
-            Ok(Some(list)) => list.into_iter().filter(|a| !is_disabled(a)).collect(),
-            Ok(None) | Err(_) => Vec::new(),
-        };
-        self.code_actions.bulb = bulb_kind(&actions).map(|kind| Bulb {
+        if let Some(prev) = self.code_actions.cached.take() {
+            for (handle, cache_id) in prev.ext_leases {
+                ext_languages::release_code_actions(handle, cache_id, cx);
+            }
+        }
+        let raw: Vec<CodeActionOrCommand> = actions.iter().map(|(_, a)| a.clone()).collect();
+        self.code_actions.bulb = bulb_kind(&raw).map(|kind| Bulb {
             line: selection.head.line,
             kind,
         });
@@ -523,7 +648,8 @@ impl EditorView {
         if open_menu {
             self.code_actions.menu = MenuModel::new(actions.clone(), stamp);
         }
-        self.code_actions.cached = Some(CachedActions { stamp, selection, actions });
+        let ext_leases = collect_ext_leases(&actions);
+        self.code_actions.cached = Some(CachedActions { stamp, selection, actions, ext_leases });
         cx.notify();
     }
 
@@ -533,78 +659,133 @@ impl EditorView {
         cx.notify();
         let Some(item) = menu.items.into_iter().nth(idx) else { return };
         let stamp = menu.stamp;
-        if !self.is_current(stamp, cx) {
+        if !self.is_code_action_stamp_current(stamp, cx) {
             return;
         }
-        let Some(lsp) = cx.try_global::<LanguageServersGlobal>().map(|g| g.0.clone()) else { return };
-        let (server, server_id) = {
-            let s = lsp.read(cx);
-            (s.server_for(stamp.doc), s.server_id_for(stamp.doc))
-        };
-        let Some((client, caps, _)) = server else { return };
-        let resolve_supported = code_action_resolve_supported(&caps);
         let chosen = item.action;
 
-        cx.spawn(async move |this, cx| {
-            let (edit, command) = match chosen {
-                CodeActionOrCommand::Command(cmd) => (None, Some(cmd)),
-                CodeActionOrCommand::CodeAction(action) => {
-                    let orig_command = action.command.clone();
-                    let action = if action.edit.is_none() && resolve_supported {
-                        match client.request::<CodeActionResolveRequest>(action).await {
-                            Ok(resolved) => resolved,
-                            Err(err) => {
-                                if let Some(id) = server_id {
-                                    lsp.update(cx, |s, cx| {
-                                        s.log_output(id, format!("codeAction/resolve failed: {err}"), cx);
-                                    });
+        match item.source {
+            ActionSource::Lsp => {
+                let Some((doc, _)) = stamp.lsp else { return };
+                let Some(lsp) = cx.try_global::<LanguageServersGlobal>().map(|g| g.0.clone()) else { return };
+                let (server, server_id) = {
+                    let s = lsp.read(cx);
+                    (s.server_for(doc), s.server_id_for(doc))
+                };
+                let Some((client, caps, _)) = server else { return };
+                let resolve_supported = code_action_resolve_supported(&caps);
+
+                cx.spawn(async move |this, cx| {
+                    let (edit, command) = match chosen {
+                        CodeActionOrCommand::Command(cmd) => (None, Some(cmd)),
+                        CodeActionOrCommand::CodeAction(action) => {
+                            let orig_command = action.command.clone();
+                            let action = if action.edit.is_none() && resolve_supported {
+                                match client.request::<CodeActionResolveRequest>(action).await {
+                                    Ok(resolved) => resolved,
+                                    Err(err) => {
+                                        if let Some(id) = server_id {
+                                            lsp.update(cx, |s, cx| {
+                                                s.log_output(id, format!("codeAction/resolve failed: {err}"), cx);
+                                            });
+                                        }
+                                        return;
+                                    }
                                 }
-                                return;
-                            }
+                            } else {
+                                action
+                            };
+                            (action.edit, action.command.or(orig_command))
                         }
-                    } else {
-                        action
                     };
-                    (action.edit, action.command.or(orig_command))
-                }
-            };
 
-            let Ok(true) = this.update(cx, |v, cx| v.is_current(stamp, cx)) else {
-                return;
-            };
+                    let Ok(true) = this.update(cx, |v, cx| v.is_code_action_stamp_current(stamp, cx)) else {
+                        return;
+                    };
 
-            if let Some(edit) = edit {
-                // Apply outside any update of this view because apply_workspace_edit updates open views.
-                let outcome = cx.update(|cx| apply_workspace_edit(edit, cx));
-                if let Err(reason) = outcome {
-                    if let Some(id) = server_id {
-                        lsp.update(cx, |s, cx| {
-                            s.log_output(id, format!("code action edit rejected: {reason}"), cx);
+                    if let Some(edit) = edit {
+                        // Apply outside any update of this view because apply_workspace_edit updates open views.
+                        let outcome = cx.update(|cx| apply_workspace_edit(edit, cx));
+                        if let Err(reason) = outcome {
+                            if let Some(id) = server_id {
+                                lsp.update(cx, |s, cx| {
+                                    s.log_output(id, format!("code action edit rejected: {reason}"), cx);
+                                });
+                            }
+                            return;
+                        }
+                        lsp.update(cx, |s, _| s.flush(doc));
+                    }
+
+                    if let Some(cmd) = command {
+                        let reply = client
+                            .request::<ExecuteCommand>(ExecuteCommandParams {
+                                command: cmd.command,
+                                arguments: cmd.arguments.unwrap_or_default(),
+                                work_done_progress_params: Default::default(),
+                            })
+                            .await;
+                        if let Err(err) = reply
+                            && let Some(id) = server_id
+                        {
+                            lsp.update(cx, |s, cx| {
+                                s.log_output(id, format!("workspace/executeCommand failed: {err}"), cx);
+                            });
+                        }
+                    }
+                })
+                .detach();
+            }
+            ActionSource::ExtHost => {
+                let resolve_task = match &chosen {
+                    CodeActionOrCommand::CodeAction(action) if action.edit.is_none() => {
+                        ext_convert::ext_code_action_meta(action).and_then(|(handle, cache_id, supports)| {
+                            (supports)
+                                .then(|| cache_id.map(|cid| ext_languages::resolve_code_action(handle, cid, cx)))
+                                .flatten()
+                        })
+                    }
+                    _ => None,
+                };
+                cx.spawn(async move |this, cx| {
+                    let (edit, command) = match chosen {
+                        CodeActionOrCommand::Command(cmd) => (None, Some(cmd)),
+                        CodeActionOrCommand::CodeAction(action) => {
+                            let (mut edit, mut command) = (action.edit, action.command);
+                            if let Some(task) = resolve_task
+                                && let Some((res_edit, res_cmd)) = task.await
+                            {
+                                if res_edit.is_some() {
+                                    edit = res_edit;
+                                }
+                                if res_cmd.is_some() {
+                                    command = res_cmd;
+                                }
+                            }
+                            (edit, command)
+                        }
+                    };
+
+                    let Ok(true) = this.update(cx, |v, cx| v.is_code_action_stamp_current(stamp, cx)) else {
+                        return;
+                    };
+
+                    if let Some(edit) = edit {
+                        let _ = cx.update(|cx| apply_workspace_edit(edit, cx));
+                    }
+
+                    if let Some(cmd) = command {
+                        cx.update(|cx| {
+                            if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+                                let args = cmd.arguments.unwrap_or_default();
+                                crate::exthost::ExtHostService::execute_command(&eh, cmd.command, args, cx);
+                            }
                         });
                     }
-                    return;
-                }
-                lsp.update(cx, |s, _| s.flush(stamp.doc));
+                })
+                .detach();
             }
-
-            if let Some(cmd) = command {
-                let reply = client
-                    .request::<ExecuteCommand>(ExecuteCommandParams {
-                        command: cmd.command,
-                        arguments: cmd.arguments.unwrap_or_default(),
-                        work_done_progress_params: Default::default(),
-                    })
-                    .await;
-                if let Err(err) = reply
-                    && let Some(id) = server_id
-                {
-                    lsp.update(cx, |s, cx| {
-                        s.log_output(id, format!("workspace/executeCommand failed: {err}"), cx);
-                    });
-                }
-            }
-        })
-        .detach();
+        }
     }
 
     #[cfg(test)]
@@ -733,7 +914,8 @@ mod tests {
             action("Preferred fix", CodeActionKind::QUICKFIX, true),
         ];
         assert_eq!(bulb_kind(&list), Some(BulbKind::AutoFix));
-        let (items, groups) = MenuModel::group_actions(list);
+        let tagged: Vec<_> = list.into_iter().map(|a| (ActionSource::Lsp, a)).collect();
+        let (items, groups) = MenuModel::group_actions(tagged);
         let labels: Vec<&str> = groups.iter().map(|(g, _)| g.label()).collect();
         assert_eq!(labels, vec!["Quick Fix", "Refactor", "Source"]);
         let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();

@@ -403,6 +403,41 @@ impl EditorView {
         self.lang.kinds().kind_at(p)
     }
 
+    /// The token kind and UTF-16 column range at `p`, used by `MainThreadLanguages.$tokensAtPosition`.
+    pub(crate) fn token_at_position(&mut self, p: Position) -> Option<(StandardTokenType, Range)> {
+        if p.line >= self.state.buffer.line_count() {
+            return None;
+        }
+        self.lang.sync_edits(&mut self.state.buffer);
+        self.lang.tokenize(&self.state.buffer, p.line);
+        let line_len = self.state.buffer.line_len(p.line);
+        let tokens = self.lang.tokens(p.line).unwrap_or(&[]);
+        if tokens.is_empty() {
+            return Some((
+                StandardTokenType::Other,
+                Range {
+                    start: Position { line: p.line, column: 0 },
+                    end: Position { line: p.line, column: line_len },
+                },
+            ));
+        }
+        let idx = tokens
+            .partition_point(|t| t.start <= p.column)
+            .saturating_sub(1);
+        let start = tokens[idx].start;
+        let end = tokens
+            .get(idx + 1)
+            .map_or(line_len, |next| next.start)
+            .max(start);
+        Some((
+            tokens[idx].kind,
+            Range {
+                start: Position { line: p.line, column: start },
+                end: Position { line: p.line, column: end },
+            },
+        ))
+    }
+
     /// Where a text position is, in pixels from the top left of the editor.
     pub(crate) fn point_at(&self, window: &Window, p: Position) -> (f32, f32) {
         let text = self.state.buffer.line(p.line);
@@ -440,6 +475,11 @@ impl EditorView {
     #[cfg(test)]
     pub(crate) fn hover_content_texts(&self) -> Vec<String> {
         self.hover.content_texts()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hover_contents(&self) -> Vec<crate::hover::HoverContent> {
+        self.hover.hover_contents()
     }
 
     pub(crate) fn full_text(&self) -> String {

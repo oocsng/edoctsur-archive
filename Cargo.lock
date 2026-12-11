@@ -1352,6 +1352,7 @@ dependencies = [
  "edoctsur-text",
  "edoctsur-theme",
  "futures",
+ "globset",
  "gpui",
  "gpui_platform",
  "icu_collator",

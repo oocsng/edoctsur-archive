@@ -4,7 +4,9 @@ pub mod commands;
 pub mod configuration;
 pub mod convert;
 pub mod decorations;
+pub mod diagnostics;
 pub mod documents;
+pub mod languages;
 pub mod lifecycle;
 pub mod output;
 pub mod router;
@@ -155,6 +157,8 @@ pub struct ExtHostService {
     commands: commands::CommandRegistry,
     documents: documents::DocSync,
     decorations: decorations::DecorationRegistry,
+    diagnostics: diagnostics::DiagSync,
+    providers: languages::Providers,
     last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
@@ -178,6 +182,8 @@ impl ExtHostService {
             commands: commands::CommandRegistry::new(),
             documents: documents::DocSync::new(),
             decorations: decorations::DecorationRegistry::new(),
+            diagnostics: diagnostics::DiagSync::new(),
+            providers: languages::Providers::new(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -209,6 +215,8 @@ impl ExtHostService {
             commands: commands::CommandRegistry::new(),
             documents: documents::DocSync::new(),
             decorations: decorations::DecorationRegistry::new(),
+            diagnostics: diagnostics::DiagSync::new(),
+            providers: languages::Providers::new(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -294,6 +302,59 @@ impl ExtHostService {
         &mut self.decorations
     }
 
+    pub fn diagnostics(&self) -> &diagnostics::DiagSync {
+        &self.diagnostics
+    }
+
+    pub fn diagnostics_mut(&mut self) -> &mut diagnostics::DiagSync {
+        &mut self.diagnostics
+    }
+
+    pub fn providers(&self) -> &languages::Providers {
+        &self.providers
+    }
+
+    pub fn providers_mut(&mut self) -> &mut languages::Providers {
+        &mut self.providers
+    }
+
+    pub fn flush_pending_diagnostics(&mut self, cx: &mut Context<Self>) {
+        let uris = self.diagnostics.take_pending();
+        if !self.is_running() || uris.is_empty() {
+            return;
+        }
+        let entries = diagnostics::build_markers_change_payload(
+            &uris,
+            self.diagnostics.active_owners(),
+            cx,
+        );
+        if !entries.is_empty() {
+            self.call_detached(
+                "ExtHostDiagnostics",
+                "$acceptMarkersChange",
+                vec![Value::Array(entries)],
+                cx,
+            );
+        }
+    }
+
+    fn clear_ext_diagnostics(&mut self, cx: &mut App) {
+        let owners = self.diagnostics.reset_host_state();
+        if owners.is_empty() {
+            return;
+        }
+        if let Some(lsp) = cx
+            .try_global::<crate::lsp::LanguageServersGlobal>()
+            .map(|g| g.0.clone())
+        {
+            lsp.update(cx, |s, cx| {
+                for owner in &owners {
+                    s.clear_owner_diagnostics(owner, cx);
+                }
+            });
+        }
+    }
+
     pub fn reply(&self, req: u32, res: Result<host::Reply, String>) {
         if let Some(handle) = &self.handle {
             handle.reply(req, res);
@@ -319,6 +380,15 @@ impl ExtHostService {
         self.handle
             .as_ref()
             .map(|h| h.call(actor, method, args))
+    }
+
+    pub fn call_cancellable(&self, actor: &str, method: &str, args: Vec<Value>) -> Option<Call> {
+        if self.state != HostState::Running {
+            return None;
+        }
+        self.handle
+            .as_ref()
+            .map(|h| h.call_cancellable(actor, method, args))
     }
 
     /// Sends a fire-and-forget RPC call without dropping `Call` (which would send `Cancel`).
@@ -406,6 +476,7 @@ impl ExtHostService {
 
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.stop_current();
+        self.clear_ext_diagnostics(cx);
         self.missing_notified = false;
         self.start_host(cx);
     }
@@ -423,6 +494,7 @@ impl ExtHostService {
         self.documents.reset_host_state();
         self.commands.reset_host_state();
         self.decorations.clear();
+        self.providers.clear();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -644,6 +716,30 @@ impl ExtHostService {
         for ev in queued {
             self.send_activate_by_event(&ev, cx);
         }
+        // Forward any pre-existing non-exthost diagnostics (e.g. from LSP servers).
+        let existing_uris = cx
+            .try_global::<crate::lsp::LanguageServersGlobal>()
+            .map(|g| {
+                g.0.read(cx)
+                    .diagnostics()
+                    .uris_excluding_owners(self.diagnostics.active_owners())
+            })
+            .unwrap_or_default();
+        if !existing_uris.is_empty() {
+            let entries = diagnostics::build_markers_change_payload(
+                &existing_uris,
+                self.diagnostics.active_owners(),
+                cx,
+            );
+            if !entries.is_empty() {
+                self.call_detached(
+                    "ExtHostDiagnostics",
+                    "$acceptMarkersChange",
+                    vec![Value::Array(entries)],
+                    cx,
+                );
+            }
+        }
     }
 
     fn send_activate_by_event(&self, event: &str, cx: &App) {
@@ -663,6 +759,8 @@ impl ExtHostService {
         self.documents.reset_host_state();
         self.commands.reset_host_state();
         self.decorations.clear();
+        self.providers.clear();
+        self.clear_ext_diagnostics(cx);
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(
@@ -722,6 +820,17 @@ impl ExtHostService {
             let _ = win.update(cx, |_, window, cx| {
                 let _ = weak_wb.update(cx, |wb, cx| {
                     wb.notify(severity, message, actions, window, cx);
+                });
+            });
+        }
+    }
+
+/// Runs a command from outside the workbench (e.g. a code action's command), like the palette does.
+    pub fn execute_command(this: &Entity<Self>, id: String, args: Vec<Value>, cx: &mut App) {
+        if let Some((win, weak_wb)) = this.read(cx).workbench.clone() {
+            let _ = win.update(cx, |_, window, cx| {
+                let _ = weak_wb.update(cx, |wb, cx| {
+                    commands::execute_and_notify(&id, args, wb, window, cx);
                 });
             });
         }
