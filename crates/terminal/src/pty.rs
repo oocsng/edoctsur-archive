@@ -568,6 +568,7 @@ mod tests {
             None,
             &|k| std::env::var(k).ok(),
             &|p| p.exists(),
+            &crate::fs_read_dir_names,
             &[],
         );
         let Some(git_bash) = profiles.into_iter().find(|p| p.name == "Git Bash") else {

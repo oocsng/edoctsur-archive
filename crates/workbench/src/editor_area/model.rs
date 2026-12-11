@@ -149,6 +149,14 @@ impl EditorGroupModel {
         }
     }
 
+    pub fn set_title(&mut self, id: u64, title: &str) {
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id)
+            && t.title != title
+        {
+            t.title = title.to_string();
+        }
+    }
+
     /// A dirty tab is left alone: the caller asks the user first.
     pub fn request_close(&mut self, id: u64) -> CloseDecision {
         if self.get(id).is_some_and(|t| t.dirty) {

@@ -1412,6 +1412,7 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
         labels,
         vec![
             "New Terminal",
+            "New Terminal Window",
             "Split Terminal",
             "---",
             "PowerShell",
@@ -1426,7 +1427,11 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
             "Configure Tasks...",
         ]
     );
-    let MenuEntry::Submenu { entries: sub, .. } = &entries[6] else {
+    let MenuEntry::Action { keys: new_win_keys, .. } = &entries[1] else {
+        panic!("expected New Terminal Window action");
+    };
+    assert_eq!(new_win_keys.as_deref(), Some("Ctrl+Shift+Alt+`"));
+    let MenuEntry::Submenu { entries: sub, .. } = &entries[7] else {
         panic!("expected Split Terminal with Profile submenu");
     };
     let sub_labels: Vec<&str> = sub
@@ -1469,7 +1474,14 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
             })
             .collect()
     };
-    assert_eq!(keys(&entries)[..2], [Some("Ctrl+Shift+`".to_string()), Some("Ctrl+Shift+5".to_string())]);
+    assert_eq!(
+        keys(&entries)[..3],
+        [
+            Some("Ctrl+Shift+`".to_string()),
+            Some("Ctrl+Shift+Alt+`".to_string()),
+            Some("Ctrl+Shift+5".to_string()),
+        ]
+    );
     assert_eq!(
         keys(&overflow),
         [Some("Ctrl+UpArrow"), Some("Ctrl+DownArrow"), None, None, None, Some("Ctrl+G"), Some("Ctrl+Alt+R")]
@@ -1610,6 +1622,65 @@ fn select_default_profile_writes_setting_and_configure_filters_settings(cx: &mut
     });
     assert!(!visible.is_empty());
     assert!(visible.iter().all(|k| k.starts_with("terminal.integrated.")), "{visible:?}");
+    assert!(visible.contains(&"terminal.integrated.useWslProfiles"), "{visible:?}");
+    assert!(visible.contains(&"terminal.integrated.defaultProfile.windows"), "{visible:?}");
+    assert!(visible.contains(&"terminal.integrated.profiles.windows"), "{visible:?}");
+}
+
+#[gpui::test]
+fn selecting_auto_detected_default_profile_writes_to_profiles_setting(cx: &mut TestAppContext) {
+    use crate::context_menu::MenuEntry;
+    use crate::panel::build_terminal_dropdown_entries;
+    use edoctsur_terminal::Profile;
+
+    let (dir, wb, vcx) = setup_workbench_with_settings(cx, serde_json::json!({}));
+    let auto_profile = Profile {
+        name: "bash (MSYS2)".into(),
+        path: PathBuf::from(r"C:\msys64\usr\bin\bash.exe"),
+        args: vec!["--login".into(), "-i".into()],
+        env: vec![("CHERE_INVOKING".into(), Some("1".into()))],
+        icon: "terminal-bash".into(),
+        auto_detected: true,
+    };
+
+    // Before being written to profiles.windows, an auto-detected profile is hidden from the dropdown
+    // even if defaultProfile.windows names it (`terminalMenus.ts:826`).
+    let entries_before = vcx.update(|_, cx| {
+        build_terminal_dropdown_entries(std::slice::from_ref(&auto_profile), Some("bash (MSYS2)"), cx)
+    });
+    assert!(entries_before.iter().all(|e| match e {
+        MenuEntry::Action { label, .. } => !label.contains("bash (MSYS2)"),
+        _ => true,
+    }));
+
+    // Selecting it as default writes both profiles.windows["bash (MSYS2)"] and defaultProfile.windows
+    // (`terminalProfileQuickpick.ts:62-77,225-234`).
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.set_default_terminal_profile(&auto_profile, window, cx);
+    });
+    vcx.run_until_parked();
+
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(parsed["terminal.integrated.defaultProfile.windows"], "bash (MSYS2)");
+    assert_eq!(
+        parsed["terminal.integrated.profiles.windows"]["bash (MSYS2)"],
+        serde_json::json!({
+            "path": r"C:\msys64\usr\bin\bash.exe",
+            "args": ["--login", "-i"],
+            "env": { "CHERE_INVOKING": "1" }
+        })
+    );
+
+    // Once configured, auto_detected becomes false and the dropdown shows it with "(Default)".
+    let configured = Profile { auto_detected: false, ..auto_profile };
+    let entries_after = vcx.update(|_, cx| {
+        build_terminal_dropdown_entries(&[configured], Some("bash (MSYS2)"), cx)
+    });
+    assert!(entries_after.iter().any(|e| matches!(
+        e,
+        MenuEntry::Action { label, .. } if label == "bash (MSYS2) (Default)"
+    )));
 }
 
 #[gpui::test]
@@ -2666,4 +2737,210 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
     assert!(vcx.debug_bounds("panel-tab:Problems").is_some(), "newly active tab must stay visible");
 
     cleanup_terminals(&wb, vcx);
+}
+
+#[gpui::test]
+fn create_terminal_editor_and_default_location(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(
+        cx,
+        fake_cmd_settings(Some(("terminal.integrated.defaultLocation", serde_json::json!("editor")))),
+    );
+
+    // `workbench.action.createTerminalEditor` opens a terminal tab in the editor area and focuses it.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.createTerminalEditor", window, cx));
+    });
+    vcx.run_until_parked();
+
+    let (first_tab_id, first_view) = wb.read_with(vcx, |wb, cx| {
+        assert!(wb.terminals.is_empty(), "terminal editor must not create a panel terminal");
+        assert_eq!(wb.area.model.tabs().len(), 1);
+        let tab = &wb.area.model.tabs()[0];
+        let (id, view) = wb.area.active_terminal().expect("active tab must be a terminal editor");
+        assert_eq!(tab.id, id);
+        assert_eq!(tab.title, view.read(cx).title());
+        assert!(!view.read(cx).icon().is_empty());
+        assert!(view.read(cx).instance.pty.is_some());
+        (id, view.clone())
+    });
+    let focused = wb.update_in(vcx, |wb, window, cx| {
+        let ctx = wb.context_keys(window, cx);
+        assert!(ctx.get_bool("terminalEditorActive"));
+        assert!(ctx.get_bool("terminalIsOpen"));
+        first_view.focus_handle(cx).is_focused(window)
+    });
+    assert!(focused, "newly created terminal editor must receive focus");
+
+    // `workbench.action.terminal.new` respects `terminal.integrated.defaultLocation: "editor"`.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.new", window, cx));
+        assert!(wb.run_command("workbench.action.createTerminalEditorSide", window, cx));
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert!(wb.terminals.is_empty());
+        assert_eq!(wb.area.model.tabs().len(), 3);
+    });
+
+    // Closing a terminal editor tab kills its PTY.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.close_tab(first_tab_id, window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(first_view.read_with(vcx, |v, _| v.instance.pty.is_none()), "closing terminal editor must kill its PTY");
+
+    wb.update(vcx, |wb, cx| wb.kill_all_terminals(cx));
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn move_terminal_panel_and_editor_keeps_same_pty(cx: &mut TestAppContext) {
+    let (_dir, wb, vcx) = setup_workbench_with_settings(cx, fake_cmd_settings(None));
+
+    // Create two panel terminals so the panel tabs list is visible for drag-to-editor too.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.run_command("workbench.action.terminal.new", window, cx);
+        wb.run_command("workbench.action.terminal.new", window, cx);
+    });
+    vcx.run_until_parked();
+
+    let (second_id, second_view) = wb.read_with(vcx, |wb, cx| {
+        assert_eq!(wb.terminals.instance_count(), 2);
+        let v = wb.terminals.active_view().unwrap().clone();
+        assert!(v.read(cx).instance.pty.is_some());
+        (v.read(cx).instance.id, v)
+    });
+
+    // Move active panel terminal into editor area: same instance & live PTY.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.moveToEditor", window, cx));
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, cx| {
+        assert_eq!(wb.terminals.instance_count(), 1);
+        let (_, ed_view) = wb.area.active_terminal().expect("moved terminal must be active in editor area");
+        assert_eq!(ed_view, &second_view);
+        assert_eq!(ed_view.read(cx).instance.id, second_id);
+        assert!(ed_view.read(cx).instance.pty.is_some(), "moving to editor must preserve live PTY");
+    });
+
+    // Move back into panel: same instance & live PTY.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.moveToTerminalPanel", window, cx));
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, cx| {
+        assert!(wb.area.model.tabs().is_empty());
+        assert_eq!(wb.terminals.instance_count(), 2);
+        let panel_view = wb.terminals.active_view().expect("moved terminal must be active in panel");
+        assert_eq!(panel_view, &second_view);
+        assert_eq!(panel_view.read(cx).instance.id, second_id);
+        assert!(panel_view.read(cx).instance.pty.is_some(), "moving back to panel must preserve live PTY");
+    });
+
+    // Drag first terminal tab from the panel tabs list into the editor area.
+    let first_id = wb.read_with(vcx, |wb, cx| wb.terminals.groups[0].panes[0].read(cx).instance.id);
+    let tab0 = vcx.debug_bounds("terminal-tab:0").expect("terminal tab row 0 should render");
+    let panel_bounds = vcx.debug_bounds("panel").expect("panel should render");
+    let editor_drop = point(panel_bounds.center().x, panel_bounds.origin.y - px(60.0));
+    vcx.simulate_mouse_down(tab0.center(), MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_move(editor_drop, Some(MouseButton::Left), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("editor-drop-overlay").is_some(), "dragging terminal tab over editor shows drop overlay");
+    vcx.simulate_mouse_up(editor_drop, MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+
+    wb.read_with(vcx, |wb, cx| {
+        assert_eq!(wb.terminals.instance_count(), 1);
+        let (_, ed_view) = wb.area.active_terminal().expect("dragged terminal must land in editor area");
+        assert_eq!(ed_view.read(cx).instance.id, first_id);
+        assert!(ed_view.read(cx).instance.pty.is_some(), "dragging to editor must preserve live PTY");
+    });
+
+    wb.update(vcx, |wb, cx| wb.kill_all_terminals(cx));
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn new_terminal_window_opens_second_window_and_lifecycle(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    write_settings(dir.path(), &fake_cmd_settings(None));
+    cx.update(|cx| {
+        cx.set_global(ThemeGlobal(load_dark_2026()));
+        cx.set_global(UiScale(1.0));
+    });
+    let main_win = cx.add_window(|window, cx| {
+        let mut wb = Workbench::new(None, window, cx);
+        wb.user_dir_override = Some(dir.path().to_path_buf());
+        wb
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+
+    // 1. Open New Terminal Window -> second window opens with a terminal editor.
+    let _ = main_win.update(cx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.newInNewWindow", window, cx));
+    });
+    cx.run_until_parked();
+    let windows = cx.windows();
+    assert_eq!(windows.len(), 2, "newInNewWindow must open a second gpui window");
+    let aux_handle = windows
+        .into_iter()
+        .find(|w| *w != gpui::AnyWindowHandle::from(main_win))
+        .expect("auxiliary window handle")
+        .downcast::<Workbench>()
+        .expect("auxiliary window root is Workbench");
+
+    let aux_term_1 = aux_handle
+        .read_with(cx, |wb, cx| {
+            assert!(wb.auxiliary, "second window must be marked auxiliary");
+            let (_, v) = wb.area.active_terminal().expect("auxiliary window must host a terminal editor");
+            assert!(v.read(cx).instance.pty.is_some());
+            v.clone()
+        })
+        .unwrap();
+
+    // Closing the auxiliary window without moving kills its terminal.
+    let _ = aux_handle.update(cx, |wb, window, cx| {
+        assert!(wb.should_close(window, cx));
+        window.remove_window();
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+    assert!(
+        cx.update(|cx| aux_term_1.read(cx).instance.pty.is_none()),
+        "closing auxiliary window must kill its terminal"
+    );
+
+    // 2. Open another auxiliary window, move its terminal to main panel -> aux window closes, PTY stays alive.
+    let _ = main_win.update(cx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.newInNewWindow", window, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 2);
+    let aux_handle_2 = cx
+        .windows()
+        .into_iter()
+        .find(|w| *w != gpui::AnyWindowHandle::from(main_win))
+        .unwrap()
+        .downcast::<Workbench>()
+        .unwrap();
+    let moved_id = aux_handle_2
+        .read_with(cx, |wb, cx| wb.area.active_terminal().unwrap().1.read(cx).instance.id)
+        .unwrap();
+
+    let _ = aux_handle_2.update(cx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.moveToTerminalPanel", window, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "moving last terminal out of auxiliary window closes it");
+    let _ = main_win.read_with(cx, |wb, cx| {
+        let v = wb.terminals.active_view().expect("main window panel must receive moved terminal");
+        assert_eq!(v.read(cx).instance.id, moved_id);
+        assert!(v.read(cx).instance.pty.is_some(), "moved terminal must survive auxiliary window close");
+    });
+
+    let _ = main_win.update(cx, |wb, _, cx| wb.kill_all_terminals(cx));
+    cx.run_until_parked();
 }

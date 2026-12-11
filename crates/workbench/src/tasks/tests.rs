@@ -346,9 +346,30 @@ fn detects_npm_typescript_gulp_grunt_and_jake_tasks() {
     .unwrap();
     fs::write(dir.path().join("yarn.lock"), "").unwrap();
     fs::write(dir.path().join("tsconfig.json"), r#"{ "compilerOptions": {} }"#).unwrap();
-    fs::write(dir.path().join("gulpfile.js"), "gulp.task('compile', () => {});\nexports.clean = () => {};\n").unwrap();
-    fs::write(dir.path().join("Gruntfile.js"), "grunt.registerTask('build', []);\n").unwrap();
-    fs::write(dir.path().join("Jakefile.js"), "task('test', function () {});\n").unwrap();
+    fs::write(dir.path().join("gulpfile.js"), "").unwrap();
+    fs::write(dir.path().join("Gruntfile.js"), "").unwrap();
+    fs::write(dir.path().join("Jakefile.js"), "").unwrap();
+
+    // Place fake local tool shims in `node_modules/.bin/` that verify the exact flags Code-OSS passes.
+    let bin_dir = dir.path().join("node_modules").join(".bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    if cfg!(windows) {
+        fs::write(
+            bin_dir.join("gulp.cmd"),
+            "@echo off\r\nif \"%1\"==\"--tasks-simple\" (\r\n  echo compile\r\n  echo clean\r\n)\r\n",
+        )
+        .unwrap();
+        fs::write(
+            bin_dir.join("grunt.cmd"),
+            "@echo off\r\nif \"%1\"==\"--help\" (\r\n  echo Available tasks\r\n  echo         build  Build project. *\r\n  echo          test  Run tests.\r\n  echo Tasks run in the order specified\r\n)\r\n",
+        )
+        .unwrap();
+        fs::write(
+            bin_dir.join("jake.cmd"),
+            "@echo off\r\nif \"%1\"==\"--tasks\" (\r\n  echo jake test  # Run tests\r\n  echo jake build # Build project\r\n)\r\n",
+        )
+        .unwrap();
+    }
 
     let tasks = detect_workspace_tasks(dir.path());
     let labels: Vec<&str> = tasks.iter().map(|t| t.label.as_str()).collect();
@@ -358,10 +379,14 @@ fn detects_npm_typescript_gulp_grunt_and_jake_tasks() {
     assert!(labels.contains(&"npm: lint"), "missing npm: lint in {labels:?}");
     assert!(labels.contains(&"tsc: build - tsconfig.json"), "missing tsc build in {labels:?}");
     assert!(labels.contains(&"tsc: watch - tsconfig.json"), "missing tsc watch in {labels:?}");
-    assert!(labels.contains(&"gulp: compile"), "missing gulp compile in {labels:?}");
-    assert!(labels.contains(&"gulp: clean"), "missing gulp clean in {labels:?}");
-    assert!(labels.contains(&"grunt: build"), "missing grunt build in {labels:?}");
-    assert!(labels.contains(&"jake: test"), "missing jake test in {labels:?}");
+    if cfg!(windows) {
+        assert!(labels.contains(&"gulp: compile"), "missing gulp compile in {labels:?}");
+        assert!(labels.contains(&"gulp: clean"), "missing gulp clean in {labels:?}");
+        assert!(labels.contains(&"grunt: build"), "missing grunt build in {labels:?}");
+        assert!(labels.contains(&"grunt: test"), "missing grunt test in {labels:?}");
+        assert!(labels.contains(&"jake: test"), "missing jake test in {labels:?}");
+        assert!(labels.contains(&"jake: build"), "missing jake build in {labels:?}");
+    }
 
     // yarn.lock selects `yarn` as package manager.
     let npm_build = tasks.iter().find(|t| t.label == "npm: build").unwrap();
@@ -371,6 +396,39 @@ fn detects_npm_typescript_gulp_grunt_and_jake_tasks() {
     let tsc_watch = tasks.iter().find(|t| t.label == "tsc: watch - tsconfig.json").unwrap();
     assert!(tsc_watch.is_background);
     assert_eq!(tsc_watch.problem_matchers, vec![ProblemMatcherSpec::Named("$tsc-watch".into())]);
+
+    // Turning off autoDetect settings disables those providers.
+    let mut off = TaskAutoDetectSettings::default();
+    off.apply_json(&serde_json::json!({
+        "gulp.autoDetect": "off",
+        "grunt.autoDetect": "off",
+        "jake.autoDetect": "off",
+        "npm.autoDetect": "off",
+        "typescript.tsc.autoDetect": "build"
+    }));
+    let filtered = detect_workspace_tasks_with_settings(dir.path(), &off);
+    let filtered_labels: Vec<&str> = filtered.iter().map(|t| t.label.as_str()).collect();
+    assert_eq!(filtered_labels, vec!["tsc: build - tsconfig.json"]);
+}
+
+#[test]
+fn parses_gulp_grunt_and_jake_tool_stdout() {
+    assert_eq!(parse_gulp_tasks_output("default\r\nbuild\n\ntest\n"), vec!["default", "build", "test"]);
+    let grunt_out = "\
+Grunt: The JavaScript Task Runner
+
+Available tasks
+        uglify  Minify files with UglifyJS. *
+        jshint  Validate files with JSHint. *
+          test  Alias for \"jshint\" tasks.
+          long  Alias for \"eslint\",
+                \"autoprefixer\", tasks.
+
+Tasks run in the order specified
+";
+    assert_eq!(parse_grunt_help_output(grunt_out), vec!["uglify", "jshint", "test", "long"]);
+    let jake_out = "jake default  # Default task\njake build    # Build all\nignored line\n";
+    assert_eq!(parse_jake_tasks_output(jake_out), vec!["default", "build"]);
 }
 
 fn init_test_globals(cx: &mut TestAppContext) {
@@ -587,4 +645,107 @@ fn shell_task_runs_in_task_terminal_with_reuse_message_and_problem_matcher(cx: &
         })
     });
     assert!(finished_again, "reused task terminal did not finish");
+}
+
+#[gpui::test]
+fn command_type_input_runs_registered_command_and_substitutes_result(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".vscode")).unwrap();
+    fs::write(
+        dir.path().join(".vscode").join("tasks.json"),
+        r#"{
+            "version": "2.0.0",
+            "tasks": [
+                {
+                    "label": "cmd-input-task",
+                    "type": "shell",
+                    "command": "echo ${input:cmdTarget}",
+                    "options": {
+                        "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] }
+                    }
+                },
+                {
+                    "label": "bad-cmd-input-task",
+                    "type": "shell",
+                    "command": "echo ${input:badTarget}"
+                }
+            ],
+            "inputs": [
+                {
+                    "id": "cmdTarget",
+                    "type": "command",
+                    "command": "test.resolveTarget",
+                    "args": { "env": "ci" }
+                },
+                {
+                    "id": "badTarget",
+                    "type": "command",
+                    "command": "test.returnNumber"
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    init_test_globals(cx);
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        let mut wb = Workbench::new(Some(dir.path().to_path_buf()), window, cx);
+        wb.tasks.register_input_command(
+            "test.resolveTarget",
+            std::rc::Rc::new(|_wb, args, _window, _cx| {
+                let env = args
+                    .and_then(|v| v.get("env"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("none");
+                Ok(serde_json::Value::String(format!("ResolvedTarget_{env}")))
+            }),
+        );
+        wb.tasks.register_input_command(
+            "test.returnNumber",
+            std::rc::Rc::new(|_wb, _args, _window, _cx| Ok(serde_json::json!(42))),
+        );
+        wb.open_run_task_picker(window, cx);
+        wb.run_picked_task(0, window, cx);
+        wb
+    });
+
+    let finished = wait_until(vcx, |vcx| {
+        wb.read_with(vcx, |wb, cx| {
+            wb.terminals
+                .active_view()
+                .is_some_and(|v| v.read(cx).task_waiting_for_key)
+        })
+    });
+    assert!(finished, "command-input task did not finish");
+
+    let screen_dump = wb.read_with(vcx, |wb, cx| {
+        let screen = &wb.terminals.active_view().unwrap().read(cx).instance.screen;
+        let total = screen.scrollback_len() + screen.rows() as usize;
+        (0..total)
+            .map(|idx| screen.line(idx).iter().map(|c| c.ch).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    assert!(
+        screen_dump.contains("ResolvedTarget_ci"),
+        "expected command input result in terminal output:\n{screen_dump}"
+    );
+
+    // Non-string command return must notify error and not launch a new terminal.
+    let count_before = wb.read_with(vcx, |wb, _| wb.terminals.instance_count());
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.open_run_task_picker(window, cx);
+        wb.run_picked_task(1, window, cx);
+    });
+    vcx.run_until_parked();
+    let count_after = wb.read_with(vcx, |wb, _| wb.terminals.instance_count());
+    assert_eq!(count_before, count_after);
+    let has_error = wb.read_with(vcx, |wb, _| {
+        wb.notifications
+            .items
+            .iter()
+            .any(|n| n.message.contains("did not return a result of type string"))
+    });
+    assert!(has_error, "expected error notification for non-string command input result");
 }

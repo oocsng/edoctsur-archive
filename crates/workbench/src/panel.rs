@@ -1,4 +1,4 @@
-use crate::app::{Sash, Workbench, at};
+use crate::app::{DraggingTerminalTab, Sash, Workbench, at};
 use crate::colors::{color, color_or};
 use crate::context_menu::{ContextMenu, MenuAnchor, MenuEntry};
 use crate::editor_view::EditorFont;
@@ -227,7 +227,6 @@ fn command_entry(label: &str, command: &'static str, cx: &App) -> MenuEntry {
 
 /// Builds the `+` dropdown menu entries for the terminal header.
 /// Source: Code-OSS `terminalMenus.ts:390-414,820-875` (`getTerminalActionBarArgs`, `4_tasks`).
-/// Skips "New Terminal Window" (no multi-window terminal in edoctsur).
 pub(crate) fn build_terminal_dropdown_entries(
     profiles: &[Profile],
     default_profile_name: Option<&str>,
@@ -238,14 +237,15 @@ pub(crate) fn build_terminal_dropdown_entries(
 
     let mut entries: Vec<MenuEntry> = vec![
         command_entry("New Terminal", "workbench.action.terminal.new", cx),
+        // Code-OSS `terminalMenus.ts:838-843`.
+        command_entry("New Terminal Window", "workbench.action.terminal.newInNewWindow", cx),
         command_entry("Split Terminal", "workbench.action.terminal.split", cx),
         MenuEntry::Separator,
     ];
 
     let mut split_submenu_entries = Vec::with_capacity(profiles.len());
-    // `terminalMenus.ts:826` hides auto-detected profiles. The default stays listed: VS Code
-    // writes it into the profiles setting when picked, we only store its name.
-    for profile in profiles.iter().filter(|p| !p.auto_detected || default_name == Some(p.name.as_str())) {
+    // Code-OSS `terminalMenus.ts:826`: hide auto-detected profiles.
+    for profile in profiles.iter().filter(|p| !p.auto_detected) {
         let label = if default_name == Some(profile.name.as_str()) {
             format!("{} (Default)", profile.name)
         } else {
@@ -650,7 +650,9 @@ impl Workbench {
                                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                                             cx.stop_propagation();
                                             #[cfg(not(test))]
-                                            edoctsur_terminal::refresh_wsl_distros();
+                                            if this.terminal_settings(cx).use_wsl_profiles {
+                                                edoctsur_terminal::refresh_wsl_distros();
+                                            }
                                             let (profiles, default_name) = this.terminal_profiles(cx);
                                             let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
                                             let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref(), cx);
@@ -1074,13 +1076,71 @@ impl Workbench {
                         );
                 }
 
-                row = row.on_click(cx.listener(move |this, _, window, cx| {
-                    this.terminals.active_group = gi;
-                    if let Some(g) = this.terminals.groups.get_mut(gi) {
-                        g.active_pane = pi;
-                    }
-                    this.focus_terminal(window, cx);
-                }));
+                row = row
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, _| {
+                            // Code-OSS `terminalTabsList.ts`: dragging a terminal tab into the editor area moves it there.
+                            this.dragging_terminal_tab = Some(DraggingTerminalTab {
+                                group_idx: gi,
+                                pane_idx: pi,
+                                start: ev.position,
+                                current: ev.position,
+                                active: false,
+                            });
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            // Code-OSS `terminalMenus.ts:595-698` (`MenuId.TerminalTabContext`).
+                            let entries = vec![
+                                MenuEntry::Action {
+                                    label: "Split Terminal".to_string(),
+                                    keys: crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.split"),
+                                    enabled: true,
+                                    run: Rc::new(move |wb, window, cx| {
+                                        wb.split_terminal_with_profile(None, Some((gi, pi)), window, cx);
+                                    }),
+                                },
+                                MenuEntry::Action {
+                                    label: "Move Terminal into Editor Area".to_string(),
+                                    keys: crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.moveToEditor"),
+                                    enabled: true,
+                                    run: Rc::new(move |wb, window, cx| {
+                                        wb.move_terminal_to_editor(gi, pi, window, cx);
+                                    }),
+                                },
+                                MenuEntry::Separator,
+                                MenuEntry::Action {
+                                    label: "Kill Terminal".to_string(),
+                                    keys: crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.kill"),
+                                    enabled: true,
+                                    run: Rc::new(move |wb, window, cx| {
+                                        wb.close_terminal_pane(gi, pi, true, window, cx);
+                                    }),
+                                },
+                            ];
+                            this.show_context_menu(
+                                ContextMenu {
+                                    at: ev.position,
+                                    entries,
+                                    above: false,
+                                    open_submenu: None,
+                                    anchor: None,
+                                },
+                                cx,
+                            );
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.terminals.active_group = gi;
+                        if let Some(g) = this.terminals.groups.get_mut(gi) {
+                            g.active_pane = pi;
+                        }
+                        this.focus_terminal(window, cx);
+                    }));
                 rows.push(row.into_any_element());
             }
         }

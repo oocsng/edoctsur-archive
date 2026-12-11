@@ -226,6 +226,15 @@ fn select_value_at(def: &SettingDef, idx: usize, cx: &App) -> Option<Value> {
                     .and_then(|c| c.0.icon_themes.get(idx - 1).map(|t| Value::String(t.id.clone())))
             }
         }
+        Control::DefaultProfile => {
+            if idx == 0 {
+                Some(Value::Null)
+            } else {
+                available_default_profiles(cx)
+                    .get(idx - 1)
+                    .map(|p| Value::String(p.name.clone()))
+            }
+        }
         _ => None,
     }
 }
@@ -296,6 +305,37 @@ fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<Sel
             }
             (options, idx)
         }
+        // Code-OSS `terminalPlatformConfiguration.ts:441-478`, `terminalProfiles.ts:13-39`.
+        Control::DefaultProfile => {
+            let mut options = vec![SelectOption {
+                label: "null".to_string(),
+                description: "Automatically detect the default".to_string(),
+                decorator: decorator(&Value::Null),
+                ..Default::default()
+            }];
+            let mut idx = 0usize;
+            for (i, p) in available_default_profiles(cx).into_iter().enumerate() {
+                let name = p.name;
+                let desc = format!("path: {}", p.path.display());
+                if val.as_str() == Some(name.as_str()) {
+                    idx = i + 1;
+                }
+                options.push(SelectOption {
+                    decorator: decorator(&Value::String(name.clone())),
+                    label: name,
+                    description: desc,
+                    ..Default::default()
+                });
+            }
+            if idx == 0
+                && let Value::String(s) = val
+                && !s.is_empty()
+            {
+                idx = options.len();
+                options.push(SelectOption { label: s.clone(), ..Default::default() });
+            }
+            (options, idx)
+        }
         _ => (Vec::new(), 0),
     }
 }
@@ -313,6 +353,30 @@ fn sorted_color_themes(cx: &App) -> Vec<(String, String)> {
         .unwrap_or_default();
     themes.sort_by(|a, b| crate::keybinding_rows::locale_compare(&a.1, &b.1));
     themes
+}
+
+/// Detected terminal profiles for `terminal.integrated.defaultProfile.windows`
+/// (Code-OSS `terminalPlatformConfiguration.ts:441-478`, `terminalProfiles.ts:13-39`).
+fn available_default_profiles(cx: &App) -> Vec<edoctsur_terminal::Profile> {
+    let settings = cx
+        .try_global::<crate::settings::TerminalSettings>()
+        .cloned()
+        .unwrap_or_default();
+    let wsl = if settings.use_wsl_profiles {
+        edoctsur_terminal::wsl_distros()
+    } else {
+        Vec::new()
+    };
+    edoctsur_terminal::windows_profiles(
+        settings.profiles.as_ref(),
+        &|k| std::env::var(k).ok(),
+        &|p| p.exists(),
+        &edoctsur_terminal::fs_read_dir_names,
+        &wsl,
+    )
+    .into_iter()
+    .filter(|p| p.path.exists())
+    .collect()
 }
 
 impl SettingsEditor {
@@ -372,7 +436,7 @@ impl SettingsEditor {
                         text_inputs.insert((cu, key), input);
                     }
                 }
-                Control::Enum { .. } | Control::ColorTheme | Control::IconTheme => {
+                Control::Enum { .. } | Control::ColorTheme | Control::IconTheme | Control::DefaultProfile => {
                     let (options, selected) = select_options_and_index(sdef, val, cx);
                     for &cu in slots {
                         let opts = options.clone();

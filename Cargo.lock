@@ -1260,6 +1260,7 @@ dependencies = [
  "unicode-width",
  "vte",
  "windows 0.62.2",
+ "windows-registry",
 ]
 
 [[package]]

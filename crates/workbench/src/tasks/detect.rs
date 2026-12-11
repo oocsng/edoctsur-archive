@@ -2,9 +2,9 @@
 //! Ported from Code-OSS:
 //! - `extensions/npm/src/tasks.ts:94-365`
 //! - `extensions/typescript-language-features/src/task/taskProvider.ts:200-280`
-//! - `extensions/gulp/src/main.ts:165-235`
-//! - `extensions/grunt/src/main.ts:32-200`
-//! - `extensions/jake/src/main.ts:140-180`
+//! - `extensions/gulp/src/main.ts:89-260`
+//! - `extensions/grunt/src/main.ts:32-215`
+//! - `extensions/jake/src/main.ts:130-190`
 //! - `src/vs/workbench/contrib/tasks/common/taskTemplates.ts:16-144`
 
 use crate::tasks::config::{
@@ -13,8 +13,66 @@ use crate::tasks::config::{
 };
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
+use std::process::{Command, Stdio};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TscAutoDetect {
+    On,
+    Off,
+    Build,
+    Watch,
+}
+
+/// Auto-detection settings for built-in task providers (`gulp.autoDetect`, `grunt.autoDetect`,
+/// `jake.autoDetect`, `npm.autoDetect`, `typescript.tsc.autoDetect`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskAutoDetectSettings {
+    pub npm: bool,
+    pub tsc: TscAutoDetect,
+    pub gulp: bool,
+    pub grunt: bool,
+    pub jake: bool,
+}
+
+impl Default for TaskAutoDetectSettings {
+    fn default() -> Self {
+        Self {
+            npm: true,
+            tsc: TscAutoDetect::On,
+            gulp: true,
+            grunt: true,
+            jake: true,
+        }
+    }
+}
+
+impl TaskAutoDetectSettings {
+    pub fn apply_json(&mut self, json: &Value) {
+        let Some(obj) = json.as_object() else { return };
+        if let Some(s) = obj.get("npm.autoDetect").and_then(Value::as_str) {
+            self.npm = s != "off";
+        }
+        if let Some(s) = obj.get("typescript.tsc.autoDetect").and_then(Value::as_str) {
+            self.tsc = match s {
+                "off" => TscAutoDetect::Off,
+                "build" => TscAutoDetect::Build,
+                "watch" => TscAutoDetect::Watch,
+                _ => TscAutoDetect::On,
+            };
+        }
+        if let Some(s) = obj.get("gulp.autoDetect").and_then(Value::as_str) {
+            self.gulp = s == "on";
+        }
+        if let Some(s) = obj.get("grunt.autoDetect").and_then(Value::as_str) {
+            self.grunt = s == "on";
+        }
+        if let Some(s) = obj.get("jake.autoDetect").and_then(Value::as_str) {
+            self.jake = s == "on";
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct TaskTemplate {
@@ -64,14 +122,29 @@ fn guess_group(name: &str) -> Option<TaskGroup> {
     }
 }
 
-/// Detects all built-in extension tasks (npm, typescript, gulp, grunt, jake) in `folder`.
+/// Detects all built-in extension tasks (npm, typescript, gulp, grunt, jake) with default settings.
 pub fn detect_workspace_tasks(folder: &Path) -> Vec<TaskDef> {
+    detect_workspace_tasks_with_settings(folder, &TaskAutoDetectSettings::default())
+}
+
+/// Detects built-in extension tasks respecting `autoDetect` settings.
+pub fn detect_workspace_tasks_with_settings(folder: &Path, settings: &TaskAutoDetectSettings) -> Vec<TaskDef> {
     let mut tasks = Vec::new();
-    detect_npm_tasks(folder, &mut tasks);
-    detect_typescript_tasks(folder, &mut tasks);
-    detect_gulp_tasks(folder, &mut tasks);
-    detect_grunt_tasks(folder, &mut tasks);
-    detect_jake_tasks(folder, &mut tasks);
+    if settings.npm {
+        detect_npm_tasks(folder, &mut tasks);
+    }
+    if settings.tsc != TscAutoDetect::Off {
+        detect_typescript_tasks(folder, settings.tsc, &mut tasks);
+    }
+    if settings.gulp {
+        detect_gulp_tasks(folder, &mut tasks);
+    }
+    if settings.grunt {
+        detect_grunt_tasks(folder, &mut tasks);
+    }
+    if settings.jake {
+        detect_jake_tasks(folder, &mut tasks);
+    }
     tasks
 }
 
@@ -136,7 +209,7 @@ fn detect_npm_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
 }
 
 /// Port of `extensions/typescript-language-features/src/task/taskProvider.ts:200-280`.
-fn detect_typescript_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
+fn detect_typescript_tasks(folder: &Path, mode: TscAutoDetect, out: &mut Vec<TaskDef>) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     let mut configs: Vec<String> = entries
         .filter_map(Result::ok)
@@ -170,101 +243,154 @@ fn detect_typescript_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
         let flag = if has_references { "-b" } else { "-p" };
         let base_args = vec![CommandString::Plain(flag.into()), CommandString::Plain(name.clone())];
 
-        let mut build_fields = HashMap::new();
-        build_fields.insert("tsconfig".into(), name.clone());
-        out.push(TaskDef {
-            label: format!("tsc: build - {name}"),
-            task_type: TaskType::Custom("typescript".into()),
-            source: TaskSource::Detected,
-            source_name: "tsc".into(),
-            detail: Some(format!("{tsc_cmd} {flag} {name}")),
-            command: Some(CommandString::Plain(tsc_cmd.clone())),
-            args: base_args.clone(),
-            options: CommandOptions {
-                cwd: Some(folder.to_string_lossy().into_owned()),
-                ..Default::default()
-            },
-            group: Some(TaskGroup { kind: TaskGroupKind::Build, is_default: false }),
-            depends_on: Vec::new(),
-            depends_order: DependsOrder::Parallel,
-            presentation: PresentationOptions::default(),
-            run_options: RunOptions::default(),
-            is_background: false,
-            problem_matchers: vec![ProblemMatcherSpec::Named("$tsc".into())],
-            icon: None,
-            definition_fields: build_fields,
-        });
+        if matches!(mode, TscAutoDetect::On | TscAutoDetect::Build) {
+            let mut build_fields = HashMap::new();
+            build_fields.insert("tsconfig".into(), name.clone());
+            out.push(TaskDef {
+                label: format!("tsc: build - {name}"),
+                task_type: TaskType::Custom("typescript".into()),
+                source: TaskSource::Detected,
+                source_name: "tsc".into(),
+                detail: Some(format!("{tsc_cmd} {flag} {name}")),
+                command: Some(CommandString::Plain(tsc_cmd.clone())),
+                args: base_args.clone(),
+                options: CommandOptions {
+                    cwd: Some(folder.to_string_lossy().into_owned()),
+                    ..Default::default()
+                },
+                group: Some(TaskGroup { kind: TaskGroupKind::Build, is_default: false }),
+                depends_on: Vec::new(),
+                depends_order: DependsOrder::Parallel,
+                presentation: PresentationOptions::default(),
+                run_options: RunOptions::default(),
+                is_background: false,
+                problem_matchers: vec![ProblemMatcherSpec::Named("$tsc".into())],
+                icon: None,
+                definition_fields: build_fields,
+            });
+        }
 
-        let mut watch_args = base_args;
-        watch_args.push(CommandString::Plain("--watch".into()));
-        let mut watch_fields = HashMap::new();
-        watch_fields.insert("tsconfig".into(), name.clone());
-        watch_fields.insert("option".into(), "watch".into());
-        out.push(TaskDef {
-            label: format!("tsc: watch - {name}"),
-            task_type: TaskType::Custom("typescript".into()),
-            source: TaskSource::Detected,
-            source_name: "tsc".into(),
-            detail: Some(format!("{tsc_cmd} {flag} {name} --watch")),
-            command: Some(CommandString::Plain(tsc_cmd.clone())),
-            args: watch_args,
-            options: CommandOptions {
-                cwd: Some(folder.to_string_lossy().into_owned()),
-                ..Default::default()
-            },
-            group: Some(TaskGroup { kind: TaskGroupKind::Build, is_default: false }),
-            depends_on: Vec::new(),
-            depends_order: DependsOrder::Parallel,
-            presentation: PresentationOptions::default(),
-            run_options: RunOptions::default(),
-            is_background: true,
-            problem_matchers: vec![ProblemMatcherSpec::Named("$tsc-watch".into())],
-            icon: None,
-            definition_fields: watch_fields,
-        });
-    }
-}
-
-fn find_first_file(folder: &Path, candidates: &[&str]) -> Option<std::path::PathBuf> {
-    candidates.iter().map(|c| folder.join(c)).find(|p| p.is_file())
-}
-
-fn extract_unique_matches(text: &str, patterns: &[&str]) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut names = Vec::new();
-    for pat in patterns {
-        let Ok(re) = Regex::new(pat) else { continue };
-        for caps in re.captures_iter(text) {
-            if let Some(m) = caps.get(1) {
-                let s = m.as_str().to_string();
-                if seen.insert(s.clone()) {
-                    names.push(s);
-                }
-            }
+        if matches!(mode, TscAutoDetect::On | TscAutoDetect::Watch) {
+            let mut watch_args = base_args;
+            watch_args.push(CommandString::Plain("--watch".into()));
+            let mut watch_fields = HashMap::new();
+            watch_fields.insert("tsconfig".into(), name.clone());
+            watch_fields.insert("option".into(), "watch".into());
+            out.push(TaskDef {
+                label: format!("tsc: watch - {name}"),
+                task_type: TaskType::Custom("typescript".into()),
+                source: TaskSource::Detected,
+                source_name: "tsc".into(),
+                detail: Some(format!("{tsc_cmd} {flag} {name} --watch")),
+                command: Some(CommandString::Plain(tsc_cmd.clone())),
+                args: watch_args,
+                options: CommandOptions {
+                    cwd: Some(folder.to_string_lossy().into_owned()),
+                    ..Default::default()
+                },
+                group: Some(TaskGroup { kind: TaskGroupKind::Build, is_default: false }),
+                depends_on: Vec::new(),
+                depends_order: DependsOrder::Parallel,
+                presentation: PresentationOptions::default(),
+                run_options: RunOptions::default(),
+                is_background: true,
+                problem_matchers: vec![ProblemMatcherSpec::Named("$tsc-watch".into())],
+                icon: None,
+                definition_fields: watch_fields,
+            });
         }
     }
-    names
 }
 
-/// Port of `extensions/gulp/src/main.ts:165-235` (static gulpfile task detection).
+/// Resolves local `node_modules/.bin/<tool>` (`.cmd` on Windows) before falling back to `<tool>` on PATH.
+/// Source: Code-OSS `extensions/gulp/src/main.ts:89-107`, `extensions/grunt/src/main.ts:56-75`.
+fn resolve_node_tool_command(folder: &Path, tool: &str) -> String {
+    let local = if cfg!(windows) {
+        folder.join("node_modules").join(".bin").join(format!("{tool}.cmd"))
+    } else {
+        folder.join("node_modules").join(".bin").join(tool)
+    };
+    if local.is_file() {
+        local.to_string_lossy().into_owned()
+    } else {
+        tool.to_string()
+    }
+}
+
+/// Spawns a task runner tool in `folder` and returns its stdout on success.
+fn spawn_tool_stdout(folder: &Path, tool_cmd: &str, args: &[&str]) -> Option<String> {
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd.exe");
+        c.arg("/d").arg("/c").arg(tool_cmd);
+        for a in args {
+            c.arg(a);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            c.creation_flags(CREATE_NO_WINDOW);
+        }
+        c
+    } else {
+        let mut c = Command::new(tool_cmd);
+        for a in args {
+            c.arg(a);
+        }
+        c
+    };
+    let output = cmd
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn has_gulpfile(folder: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else { return false };
+    for entry in entries.filter_map(Result::ok) {
+        if !entry.path().is_file() {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let lower = name.to_ascii_lowercase();
+        let Some((stem, ext)) = lower.rsplit_once('.') else { continue };
+        if !matches!(ext, "js" | "mjs" | "cjs" | "ts" | "mts" | "cts") {
+            continue;
+        }
+        if matches!(stem, "gulpfile" | "gulpfile.esm" | "gulpfile.babel") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Parses `gulp --tasks-simple --no-color` stdout (`extensions/gulp/src/main.ts:227-236`).
+pub fn parse_gulp_tasks_output(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Port of `extensions/gulp/src/main.ts:203-260`.
 fn detect_gulp_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
-    let Some(path) = find_first_file(
-        folder,
-        &["gulpfile.js", "gulpfile.mjs", "gulpfile.cjs", "gulpfile.ts", "gulpfile.babel.js", "gulpfile.esm.js"],
-    ) else {
+    if !has_gulpfile(folder) {
+        return;
+    }
+    let tool_cmd = resolve_node_tool_command(folder, "gulp");
+    let Some(stdout) = spawn_tool_stdout(folder, &tool_cmd, &["--tasks-simple", "--no-color"]) else {
         return;
     };
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
-    let names = extract_unique_matches(
-        &text,
-        &[
-            r#"gulp\.task\(\s*['"]([^'"]+)['"]"#,
-            r"(?m)^\s*exports\.([A-Za-z0-9_$-]+)\s*=",
-            r"(?m)^\s*export\s+(?:async\s+)?function\s+([A-Za-z0-9_$]+)",
-            r"(?m)^\s*export\s+const\s+([A-Za-z0-9_$]+)\s*=",
-        ],
-    );
-    for name in names {
+    for name in parse_gulp_tasks_output(&stdout) {
         let mut fields = HashMap::new();
         fields.insert("task".into(), name.clone());
         out.push(TaskDef {
@@ -272,8 +398,8 @@ fn detect_gulp_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
             task_type: TaskType::Custom("gulp".into()),
             source: TaskSource::Detected,
             source_name: "gulp".into(),
-            detail: Some(format!("gulp {name}")),
-            command: Some(CommandString::Plain("gulp".into())),
+            detail: Some(format!("{tool_cmd} {name}")),
+            command: Some(CommandString::Plain(tool_cmd.clone())),
             args: vec![CommandString::Plain(name.clone())],
             options: CommandOptions {
                 cwd: Some(folder.to_string_lossy().into_owned()),
@@ -292,17 +418,43 @@ fn detect_gulp_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
     }
 }
 
-/// Port of `extensions/grunt/src/main.ts:32-200` (static Gruntfile task detection).
+/// Parses `grunt --help --no-color` stdout (`extensions/grunt/src/main.ts:167-205`).
+pub fn parse_grunt_help_output(stdout: &str) -> Vec<String> {
+    let re = Regex::new(r"^\s*(\S.*\S)  \S").unwrap();
+    let mut tasks_start = false;
+    let mut tasks_end = false;
+    let mut names = Vec::new();
+    for line in stdout.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if !tasks_start && !tasks_end {
+            if line.starts_with("Available tasks") {
+                tasks_start = true;
+            }
+        } else if tasks_start && !tasks_end {
+            if line.starts_with("Tasks run in the order specified") {
+                tasks_end = true;
+            } else if let Some(caps) = re.captures(line)
+                && let Some(m) = caps.get(1)
+            {
+                names.push(m.as_str().to_string());
+            }
+        }
+    }
+    names
+}
+
+/// Port of `extensions/grunt/src/main.ts:136-215`.
 fn detect_grunt_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
-    let Some(path) = find_first_file(folder, &["Gruntfile.js", "gruntfile.js", "Gruntfile.coffee", "gruntfile.coffee"]) else {
+    if !folder.join("gruntfile.js").is_file() && !folder.join("Gruntfile.js").is_file() {
+        return;
+    }
+    let tool_cmd = resolve_node_tool_command(folder, "grunt");
+    let Some(stdout) = spawn_tool_stdout(folder, &tool_cmd, &["--help", "--no-color"]) else {
         return;
     };
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
-    let names = extract_unique_matches(
-        &text,
-        &[r#"grunt\.register(?:Multi)?Task\(\s*['"]([^'"]+)['"]"#],
-    );
-    for name in names {
+    for name in parse_grunt_help_output(&stdout) {
         let mut fields = HashMap::new();
         fields.insert("task".into(), name.clone());
         out.push(TaskDef {
@@ -310,8 +462,8 @@ fn detect_grunt_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
             task_type: TaskType::Custom("grunt".into()),
             source: TaskSource::Detected,
             source_name: "grunt".into(),
-            detail: Some(format!("grunt {name}")),
-            command: Some(CommandString::Plain("grunt".into())),
+            detail: Some(format!("{tool_cmd} {name}")),
+            command: Some(CommandString::Plain(tool_cmd.clone())),
             args: vec![CommandString::Plain(name.clone())],
             options: CommandOptions {
                 cwd: Some(folder.to_string_lossy().into_owned()),
@@ -330,17 +482,33 @@ fn detect_grunt_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
     }
 }
 
-/// Port of `extensions/jake/src/main.ts:140-180` (static Jakefile task detection).
+/// Parses `jake --tasks` stdout (`extensions/jake/src/main.ts:156-165`).
+pub fn parse_jake_tasks_output(stdout: &str) -> Vec<String> {
+    let re = Regex::new(r"^jake\s+([^\s]+)\s").unwrap();
+    let mut names = Vec::new();
+    for line in stdout.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(caps) = re.captures(line)
+            && let Some(m) = caps.get(1)
+        {
+            names.push(m.as_str().to_string());
+        }
+    }
+    names
+}
+
+/// Port of `extensions/jake/src/main.ts:133-190`.
 fn detect_jake_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
-    let Some(path) = find_first_file(folder, &["Jakefile", "Jakefile.js", "jakefile", "jakefile.js"]) else {
+    if !folder.join("Jakefile").is_file() && !folder.join("Jakefile.js").is_file() {
+        return;
+    }
+    let tool_cmd = resolve_node_tool_command(folder, "jake");
+    let Some(stdout) = spawn_tool_stdout(folder, &tool_cmd, &["--tasks"]) else {
         return;
     };
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
-    let names = extract_unique_matches(
-        &text,
-        &[r#"(?m)^\s*task\(\s*['"]([^'"]+)['"]"#],
-    );
-    for name in names {
+    for name in parse_jake_tasks_output(&stdout) {
         let mut fields = HashMap::new();
         fields.insert("task".into(), name.clone());
         out.push(TaskDef {
@@ -348,8 +516,8 @@ fn detect_jake_tasks(folder: &Path, out: &mut Vec<TaskDef>) {
             task_type: TaskType::Custom("jake".into()),
             source: TaskSource::Detected,
             source_name: "jake".into(),
-            detail: Some(format!("jake {name}")),
-            command: Some(CommandString::Plain("jake".into())),
+            detail: Some(format!("{tool_cmd} {name}")),
+            command: Some(CommandString::Plain(tool_cmd.clone())),
             args: vec![CommandString::Plain(name.clone())],
             options: CommandOptions {
                 cwd: Some(folder.to_string_lossy().into_owned()),

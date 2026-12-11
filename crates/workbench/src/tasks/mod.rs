@@ -15,7 +15,10 @@ pub use config::{
     TaskGroup, TaskGroupKind, TaskSource, TaskType, TasksConfig, build_shell_command_line, load_workspace_tasks,
     parse_tasks_json,
 };
-pub use detect::{TASK_TEMPLATES, TaskTemplate, detect_workspace_tasks};
+pub use detect::{
+    TASK_TEMPLATES, TaskAutoDetectSettings, TaskTemplate, TscAutoDetect, detect_workspace_tasks,
+    detect_workspace_tasks_with_settings, parse_grunt_help_output, parse_gulp_tasks_output, parse_jake_tasks_output,
+};
 pub use problem_matcher::{
     BackgroundMatcher, CollectorEvent, FileLocation, ProblemCollector, ProblemMatcher, ProblemPattern,
     builtin_matcher, builtin_pattern, resolve_problem_matcher, strip_ansi,
@@ -66,6 +69,11 @@ struct PendingInputFlow {
     resolved: HashMap<String, String>,
 }
 
+/// Handler for `type: "command"` task inputs (`baseConfigurationResolverService.ts:338-348`).
+pub type InputCommandHandler = std::rc::Rc<
+    dyn Fn(&mut Workbench, Option<&serde_json::Value>, &mut Window, &mut Context<Workbench>) -> Result<serde_json::Value, String>,
+>;
+
 /// Per-workbench state for the Tasks system.
 #[derive(Default)]
 pub struct TasksState {
@@ -85,9 +93,14 @@ pub struct TasksState {
     pending_input: Option<PendingInputFlow>,
     /// Diagnostics produced by task problem matchers, keyed by matcher owner.
     diagnostics_by_owner: HashMap<String, HashMap<Uri, Vec<Diagnostic>>>,
+    /// Registered value-returning command handlers for `type: "command"` inputs.
+    command_handlers: HashMap<String, InputCommandHandler>,
 }
 
 impl TasksState {
+    pub fn register_input_command(&mut self, id: impl Into<String>, handler: InputCommandHandler) {
+        self.command_handlers.insert(id.into(), handler);
+    }
     pub fn record_recent(&mut self, key: String) {
         self.recent_keys.retain(|k| k != &key);
         self.recent_keys.insert(0, key);
@@ -334,6 +347,33 @@ impl Workbench {
         combined
     }
 
+    /// Reads merged user + workspace `.vscode/settings.json` for task auto-detection settings.
+    pub(crate) fn task_auto_detect_settings(&self) -> TaskAutoDetectSettings {
+        let mut settings = TaskAutoDetectSettings::default();
+        let user_json = {
+            #[cfg(test)]
+            {
+                self.user_dir_override
+                    .as_deref()
+                    .and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
+                    .map(|t| crate::settings::parse_settings_json(&t))
+                    .unwrap_or(serde_json::Value::Null)
+            }
+            #[cfg(not(test))]
+            {
+                crate::settings::load_user_settings_json()
+            }
+        };
+        settings.apply_json(&user_json);
+        if let Some(folder) = &self.folder
+            && let Ok(text) = std::fs::read_to_string(folder.join(".vscode").join("settings.json"))
+        {
+            let ws_json = crate::settings::parse_settings_json(&text);
+            settings.apply_json(&ws_json);
+        }
+        settings
+    }
+
     /// Loads configured (`.vscode/tasks.json`) + auto-detected tasks for the current workspace.
     pub(crate) fn collect_all_tasks(&mut self) -> (Vec<TaskDef>, Vec<InputDef>, Option<String>) {
         let Some(folder) = self.folder.clone() else {
@@ -352,7 +392,8 @@ impl Workbench {
             Err(e) => err_msg = Some(e),
         }
 
-        let detected = detect_workspace_tasks(&folder);
+        let detect_settings = self.task_auto_detect_settings();
+        let detected = detect_workspace_tasks_with_settings(&folder, &detect_settings);
         tasks.extend(detected);
         self.tasks.last_inputs = inputs.clone();
         (tasks, inputs, err_msg)
@@ -585,11 +626,58 @@ impl Workbench {
                     .collect();
                 self.open_quick_pick_owned(ph, items, window, cx);
             }
-            InputDef::Command { .. } => {
-                // shortcut: command inputs are not executed; resolve to empty string.
-                self.submit_task_input_value(String::new(), window, cx);
+            InputDef::Command { id, command, args } => {
+                // Code-OSS `baseConfigurationResolverService.ts:338-348`.
+                match self.execute_input_command(&command, args.as_ref(), window, cx) {
+                    Ok(serde_json::Value::String(val)) => {
+                        self.submit_task_input_value(val, window, cx);
+                    }
+                    Ok(serde_json::Value::Null) => {
+                        self.tasks.cancel_pending_input();
+                    }
+                    Ok(_) => {
+                        self.tasks.cancel_pending_input();
+                        self.notify(
+                            Severity::Error,
+                            format!(
+                                "Cannot substitute input variable '${{input:{id}}}' because command '{command}' did not return a result of type string."
+                            ),
+                            Vec::new(),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(err) => {
+                        self.tasks.cancel_pending_input();
+                        self.notify(
+                            Severity::Error,
+                            format!("Cannot substitute input variable '${{input:{id}}}': {err}"),
+                            Vec::new(),
+                            window,
+                            cx,
+                        );
+                    }
+                }
             }
         }
+    }
+
+    /// Executes a command ID for a `type: "command"` task input via the workbench command registry.
+    /// Source: Code-OSS `baseConfigurationResolverService.ts:342-347`.
+    pub(crate) fn execute_input_command(
+        &mut self,
+        command: &str,
+        args: Option<&serde_json::Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<serde_json::Value, String> {
+        if let Some(handler) = self.tasks.command_handlers.get(command).cloned() {
+            return handler(self, args, window, cx);
+        }
+        if crate::commands::COMMANDS.iter().any(|c| c.id == command) && self.run_command(command, window, cx) {
+            return Ok(serde_json::Value::Null);
+        }
+        Err(format!("command '{command}' not found"))
     }
 
     pub(crate) fn submit_task_input_value(&mut self, value: String, window: &mut Window, cx: &mut Context<Self>) {
