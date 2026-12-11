@@ -1,0 +1,11 @@
+{
+  "type": "Request",
+  "req": 2,
+  "rpc_id": 1,
+  "method": "$reqJsonCancel",
+  "cancellable": true,
+  "args": {
+    "kind": "Json",
+    "json": "[\"tiếng việt 🦀\"]"
+  }
+}

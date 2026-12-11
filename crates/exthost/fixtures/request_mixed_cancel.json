@@ -1,0 +1,68 @@
+{
+  "type": "Request",
+  "req": 4,
+  "rpc_id": 1,
+  "method": "$reqMixedCancel",
+  "cancellable": true,
+  "args": {
+    "kind": "Mixed",
+    "items": [
+      {
+        "kind": "String",
+        "bytes": [
+          34,
+          102,
+          105,
+          108,
+          101,
+          58,
+          47,
+          47,
+          47,
+          99,
+          37,
+          51,
+          65,
+          47,
+          102,
+          105,
+          120,
+          116,
+          117,
+          114,
+          101,
+          47,
+          97,
+          37,
+          50,
+          48,
+          98,
+          46,
+          114,
+          115,
+          34
+        ]
+      },
+      {
+        "kind": "Buffer",
+        "bytes": [
+          10,
+          20
+        ]
+      },
+      {
+        "kind": "Undefined"
+      },
+      {
+        "kind": "SerializedObjectWithBuffers",
+        "json": "{\"label\":\"tiếng việt 🦀\",\"bin\":{\"$$ref$$\":0}}",
+        "buffers": [
+          [
+            7,
+            8
+          ]
+        ]
+      }
+    ]
+  }
+}

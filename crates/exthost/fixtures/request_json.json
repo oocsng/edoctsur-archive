@@ -1,0 +1,11 @@
+{
+  "type": "Request",
+  "req": 1,
+  "rpc_id": 1,
+  "method": "$reqJson",
+  "cancellable": false,
+  "args": {
+    "kind": "Json",
+    "json": "[\"tiếng việt 🦀\",\"file:///c%3A/fixture/a%20b.rs\"]"
+  }
+}
