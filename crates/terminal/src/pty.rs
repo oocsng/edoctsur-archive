@@ -15,7 +15,8 @@ use async_channel::Receiver;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows::Win32::System::Console::{
-    COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
+    COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, PSEUDOCONSOLE_INHERIT_CURSOR,
+    ResizePseudoConsole,
 };
 use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::Threading::{
@@ -90,7 +91,7 @@ impl Drop for AttrListGuard {
 
 /// A running ConPTY child process.
 pub struct Pty {
-    hpc: Mutex<Option<SendHpcon>>,
+    hpc: Arc<Mutex<Option<SendHpcon>>>,
     write_pipe: Mutex<Option<OwnedHandle>>,
     process: Arc<OwnedHandle>,
     pid: u32,
@@ -103,6 +104,19 @@ impl Pty {
         cwd: &Path,
         cols: u16,
         rows: u16,
+    ) -> io::Result<(Self, Receiver<PtyEvent>)> {
+        Self::spawn_with_cursor(profile, cwd, cols, rows, None)
+    }
+
+    /// Spawn a process attached to a new ConPTY, optionally inheriting the terminal cursor
+    /// (`PSEUDOCONSOLE_INHERIT_CURSOR`, 0-based `(col, row)`) so ConPTY does not clear or
+    /// overwrite `initialText` (Code-OSS `terminalProcess.ts:170-171`).
+    pub fn spawn_with_cursor(
+        profile: &Profile,
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        inherit_cursor: Option<(u16, u16)>,
     ) -> io::Result<(Self, Receiver<PtyEvent>)> {
         let mut pty_in_read = HANDLE::default();
         let mut pty_in_write = HANDLE::default();
@@ -118,9 +132,22 @@ impl Pty {
         let pty_out_read = OwnedHandle(pty_out_read);
         let pty_out_write = OwnedHandle(pty_out_write);
 
+        let flags = if let Some((col, row)) = inherit_cursor {
+            // Answer ConPTY's initial DSR (`\x1b[6n`) upfront so `CreatePseudoConsole`
+            // inherits the cursor immediately without blocking.
+            let resp = format!("\x1b[{};{}R", row.saturating_add(1), col.saturating_add(1));
+            let mut written = 0u32;
+            // SAFETY: `pty_in_write` is a valid pipe handle and `resp` stays alive across the write.
+            unsafe { WriteFile(pty_in_write.0, Some(resp.as_bytes()), Some(&mut written), None) }
+                .map_err(win_err)?;
+            PSEUDOCONSOLE_INHERIT_CURSOR
+        } else {
+            0
+        };
+
         let size = clamp_coord(cols, rows);
         // SAFETY: Both pipe handles are valid anonymous pipes created above.
-        let hpc = unsafe { CreatePseudoConsole(size, pty_in_read.0, pty_out_write.0, 0) }
+        let hpc = unsafe { CreatePseudoConsole(size, pty_in_read.0, pty_out_write.0, flags) }
             .map_err(win_err)?;
         let mut hpc_guard = HpconGuard(Some(hpc));
 
@@ -200,33 +227,57 @@ impl Pty {
         drop(pty_in_read);
         drop(pty_out_write);
 
-        let hpc = hpc_guard.0.take().expect("hpcon present");
+        let hpc = Arc::new(Mutex::new(Some(SendHpcon(hpc_guard.0.take().expect("hpcon present")))));
         let process = Arc::new(OwnedHandle(pi.hProcess));
         let pid = pi.dwProcessId;
         let (tx, rx) = async_channel::unbounded();
 
         let tx_read = tx.clone();
-        thread::Builder::new()
+        let mut strip_initial_dsr = inherit_cursor.is_some();
+        let reader_handle = thread::Builder::new()
             .name("pty-reader".into())
             .spawn(move || {
                 let out_read = pty_out_read;
                 let mut buf = vec![0u8; 64 * 1024];
+                let mut dsr_pending = Vec::new();
                 loop {
                     let mut read = 0u32;
                     // SAFETY: `out_read` is owned exclusively by this thread and `buf` is valid.
                     let ok = unsafe { ReadFile(out_read.0, Some(&mut buf), Some(&mut read), None) };
                     if ok.is_err() || read == 0 {
+                        if !dsr_pending.is_empty() {
+                            let _ = tx_read.send_blocking(PtyEvent::Output(std::mem::take(&mut dsr_pending)));
+                        }
                         break;
                     }
-                    let _ = tx_read.send_blocking(PtyEvent::Output(buf[..read as usize].to_vec()));
+                    let slice = &buf[..read as usize];
+                    if strip_initial_dsr {
+                        // Consume the single `\x1b[6n` ConPTY emitted for `PSEUDOCONSOLE_INHERIT_CURSOR`
+                        // (already answered before `CreatePseudoConsole`) so Screen won't echo a duplicate reply.
+                        dsr_pending.extend_from_slice(slice);
+                        const DSR: &[u8] = b"\x1b[6n";
+                        if dsr_pending.len() < DSR.len() && DSR.starts_with(&dsr_pending) {
+                            continue;
+                        }
+                        strip_initial_dsr = false;
+                        if dsr_pending.starts_with(DSR) {
+                            dsr_pending.drain(..DSR.len());
+                        }
+                        if !dsr_pending.is_empty() {
+                            let _ = tx_read.send_blocking(PtyEvent::Output(std::mem::take(&mut dsr_pending)));
+                        }
+                    } else {
+                        let _ = tx_read.send_blocking(PtyEvent::Output(slice.to_vec()));
+                    }
                 }
             })?;
 
         let proc_wait = Arc::clone(&process);
+        let hpc_wait = Arc::clone(&hpc);
         thread::Builder::new()
             .name("pty-waiter".into())
             .spawn(move || {
-                // SAFETY: `proc_wait` keeps the process handle alive for the wait and exit query.
+                // SAFETY: `proc_wait` keeps the process handle valid for the wait and exit query.
                 unsafe {
                     let _ = WaitForSingleObject(proc_wait.0, INFINITE);
                 }
@@ -235,12 +286,21 @@ impl Pty {
                 let exit = unsafe { GetExitCodeProcess(proc_wait.0, &mut code) }
                     .ok()
                     .map(|()| code);
+                // Close ConPTY while `pty-reader` is draining `pty_out_read` so ConPTY flushes
+                // all buffered output and signals EOF, then join `pty-reader` before emitting `Exited`.
+                if let Some(hpc) = hpc_wait.lock().ok().and_then(|mut g| g.take()) {
+                    // SAFETY: `hpc` ownership was transferred exclusively here.
+                    unsafe {
+                        ClosePseudoConsole(hpc.0);
+                    }
+                }
+                let _ = reader_handle.join();
                 let _ = tx.send_blocking(PtyEvent::Exited(exit));
             })?;
 
         Ok((
             Self {
-                hpc: Mutex::new(Some(SendHpcon(hpc))),
+                hpc,
                 write_pipe: Mutex::new(Some(pty_in_write)),
                 process,
                 pid,

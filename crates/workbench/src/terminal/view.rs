@@ -163,50 +163,6 @@ pub fn format_task_message(message: &str, exclude_leading_newline: bool) -> Stri
     out
 }
 
-/// Returns the byte length of leading ANSI CSI/OSC sequences (e.g. ConPTY's initial clear-screen).
-fn leading_csi_osc_len(bytes: &[u8]) -> usize {
-    let mut i = 0;
-    while i < bytes.len() && bytes[i] == 0x1b {
-        if i + 1 >= bytes.len() {
-            break;
-        }
-        match bytes[i + 1] {
-            b'[' => {
-                let mut j = i + 2;
-                while j < bytes.len() && !(0x40..=0x7e).contains(&bytes[j]) {
-                    j += 1;
-                }
-                if j >= bytes.len() {
-                    break;
-                }
-                i = j + 1;
-            }
-            b']' => {
-                let mut j = i + 2;
-                let mut found = false;
-                while j < bytes.len() {
-                    if bytes[j] == 0x07 {
-                        i = j + 1;
-                        found = true;
-                        break;
-                    }
-                    if bytes[j] == 0x1b && j + 1 < bytes.len() && bytes[j + 1] == b'\\' {
-                        i = j + 2;
-                        found = true;
-                        break;
-                    }
-                    j += 1;
-                }
-                if !found {
-                    break;
-                }
-            }
-            _ => break,
-        }
-    }
-    i
-}
-
 /// Code-OSS `terminalGroup.ts:24-25`: minimum split pane width and resize step in cells.
 pub const SPLIT_PANE_MIN_SIZE: f32 = 80.0;
 pub const RESIZE_PANE_CELL_COUNT: f32 = 4.0;
@@ -473,8 +429,6 @@ pub struct TerminalView {
     pub(crate) task_key: Option<String>,
     pub(crate) task_panel_kind: Option<crate::tasks::PanelKind>,
     task_wait_on_exit: Option<String>,
-    /// Re-emitted after Windows ConPTY's initial clear-screen sequence so the echo line survives.
-    task_pending_echo: Option<String>,
     task_collectors: Vec<crate::tasks::ProblemCollector>,
     pub(crate) voice: Option<super::voice::TerminalVoiceOverlay>,
     #[cfg(test)]
@@ -553,7 +507,6 @@ impl TerminalView {
             task_key: None,
             task_panel_kind: None,
             task_wait_on_exit: None,
-            task_pending_echo: None,
             task_collectors: Vec::new(),
             voice: None,
             #[cfg(test)]
@@ -742,8 +695,10 @@ impl TerminalView {
             let formatted = format_task_message(echo, true);
             screen.advance(formatted.as_bytes());
         }
+        // Code-OSS `terminalProcess.ts:170-171`: inherit cursor on ConPTY when initialText is written.
+        let inherit_cursor = launch.echo_text.as_ref().map(|_| screen.cursor());
 
-        match Pty::spawn(&launch.profile, &launch.cwd, screen.cols(), screen.rows()) {
+        match Pty::spawn_with_cursor(&launch.profile, &launch.cwd, screen.cols(), screen.rows(), inherit_cursor) {
             Ok((pty, rx)) => Ok(cx.new(|cx| {
                 cx.observe_global::<TerminalSettings>(|this: &mut Self, cx| {
                     this.settings = cx.global::<TerminalSettings>().clone();
@@ -774,7 +729,6 @@ impl TerminalView {
                 view.task_key = Some(launch.task_key);
                 view.task_panel_kind = Some(launch.panel_kind);
                 view.task_wait_on_exit = launch.wait_on_exit;
-                view.task_pending_echo = launch.echo_text;
                 view.task_collectors = launch.collectors;
                 view.initial_hint_dismissed = true;
                 view
@@ -801,19 +755,6 @@ impl TerminalView {
             ));
         }
 
-        let (pty, rx) = Pty::spawn(
-            &launch.profile,
-            &launch.cwd,
-            self.instance.screen.cols(),
-            self.instance.screen.rows(),
-        )
-        .map_err(|err| {
-            let code = err.raw_os_error().unwrap_or(2);
-            format!(
-                "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: {code})."
-            )
-        })?;
-
         if launch.clear_on_reuse {
             self.instance.screen.advance(b"\x1b[2J\x1b[3J\x1b[H");
             self.scroll_offset = 0;
@@ -822,6 +763,23 @@ impl TerminalView {
             let formatted = format_task_message(echo, launch.clear_on_reuse);
             self.instance.screen.advance(formatted.as_bytes());
         }
+        // Code-OSS `terminalInstance.ts:1921-1926`: inherit cursor on reused terminals or when echoing.
+        let inherit_cursor = (launch.echo_text.is_some() || !launch.clear_on_reuse)
+            .then(|| self.instance.screen.cursor());
+
+        let (pty, rx) = Pty::spawn_with_cursor(
+            &launch.profile,
+            &launch.cwd,
+            self.instance.screen.cols(),
+            self.instance.screen.rows(),
+            inherit_cursor,
+        )
+        .map_err(|err| {
+            let code = err.raw_os_error().unwrap_or(2);
+            format!(
+                "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: {code})."
+            )
+        })?;
 
         self.instance.title = launch.title;
         self.instance.icon = launch.icon;
@@ -834,7 +792,6 @@ impl TerminalView {
         self.task_key = Some(launch.task_key);
         self.task_panel_kind = Some(launch.panel_kind);
         self.task_wait_on_exit = launch.wait_on_exit;
-        self.task_pending_echo = launch.echo_text;
         self.task_collectors = launch.collectors;
         self._reader = Some(Self::spawn_pty_reader(rx, cx));
         cx.notify();
@@ -918,22 +875,7 @@ impl TerminalView {
                         }
                     }
                 }
-                if self.task_pending_echo.is_some() {
-                    let prefix_len = leading_csi_osc_len(&bytes);
-                    if prefix_len < bytes.len() {
-                        let echo = self.task_pending_echo.take().unwrap();
-                        if prefix_len > 0 {
-                            self.instance.screen.advance(&bytes[..prefix_len]);
-                        }
-                        let formatted = format_task_message(&echo, true);
-                        self.instance.screen.advance(formatted.as_bytes());
-                        self.instance.screen.advance(&bytes[prefix_len..]);
-                    } else {
-                        self.instance.screen.advance(&bytes);
-                    }
-                } else {
-                    self.instance.screen.advance(&bytes);
-                }
+                self.instance.screen.advance(&bytes);
                 changed = true;
             }
         }
