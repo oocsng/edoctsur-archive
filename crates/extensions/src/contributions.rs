@@ -47,6 +47,31 @@ pub struct ConfigurationContribution {
     pub properties: Vec<(String, Value)>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandContribution {
+    pub ext_id: String,
+    pub command: String,
+    pub title: String,
+    pub category: Option<String>,
+    pub enablement: Option<String>,
+    pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeybindingContribution {
+    pub key: String,
+    pub command: String,
+    pub when: Option<String>,
+    pub args: Option<Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuItem {
+    pub command: String,
+    pub when: Option<String>,
+    pub group: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Contributions {
     pub languages: Vec<LanguageContribution>,
@@ -55,6 +80,9 @@ pub struct Contributions {
     pub icon_themes: Vec<IconThemeContribution>,
     pub configuration: Vec<ConfigurationContribution>,
     pub configuration_defaults: Vec<(String, Value)>,
+    pub commands: Vec<CommandContribution>,
+    pub keybindings: Vec<KeybindingContribution>,
+    pub menus: HashMap<String, Vec<MenuItem>>,
 }
 
 /// Extracts declarative contributions from scanned extensions.
@@ -74,6 +102,9 @@ pub fn contributions(exts: &[Extension]) -> Contributions {
         collect_icon_themes(contributes, &ext.dir, &mut out.icon_themes);
         collect_configuration(contributes, ext, &mut out.configuration);
         collect_configuration_defaults(contributes, &mut out.configuration_defaults);
+        collect_commands(contributes, ext, &mut out.commands);
+        collect_keybindings(contributes, &mut out.keybindings);
+        collect_menus(contributes, &mut out.menus);
     }
 
     out
@@ -288,6 +319,116 @@ fn collect_configuration_defaults(
     }
 }
 
+fn localized_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    match obj.get(key) {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.as_str()),
+        Some(Value::Object(m)) => m
+            .get("value")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty()),
+        _ => None,
+    }
+}
+
+fn collect_commands(
+    contributes: &Map<String, Value>,
+    ext: &Extension,
+    out: &mut Vec<CommandContribution>,
+) {
+    let Some(raw) = contributes.get("commands") else {
+        return;
+    };
+    let mut push_one = |item: &Map<String, Value>| {
+        let Some(command) = non_empty_str(item, "command") else {
+            return;
+        };
+        let Some(title) = localized_str(item, "title") else {
+            return;
+        };
+        let category = localized_str(item, "category").map(str::to_owned);
+        let enablement = non_empty_str(item, "enablement").map(str::to_owned);
+        let icon = match item.get("icon") {
+            Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+            Some(Value::Object(m)) => non_empty_str(m, "dark")
+                .or_else(|| non_empty_str(m, "light"))
+                .map(str::to_owned),
+            _ => None,
+        };
+        out.push(CommandContribution {
+            ext_id: ext.id.clone(),
+            command: command.to_owned(),
+            title: title.to_owned(),
+            category,
+            enablement,
+            icon,
+        });
+    };
+    match raw {
+        Value::Array(arr) => {
+            for item in arr.iter().filter_map(Value::as_object) {
+                push_one(item);
+            }
+        }
+        Value::Object(obj) => push_one(obj),
+        _ => {}
+    }
+}
+
+fn collect_keybindings(contributes: &Map<String, Value>, out: &mut Vec<KeybindingContribution>) {
+    let Some(raw) = contributes.get("keybindings") else {
+        return;
+    };
+    let mut push_one = |item: &Map<String, Value>| {
+        let Some(command) = non_empty_str(item, "command") else {
+            return;
+        };
+        let Some(key) = non_empty_str(item, "win").or_else(|| non_empty_str(item, "key")) else {
+            return;
+        };
+        let when = non_empty_str(item, "when").map(str::to_owned);
+        let args = item.get("args").filter(|v| !v.is_null()).cloned();
+        out.push(KeybindingContribution {
+            key: key.to_owned(),
+            command: command.to_owned(),
+            when,
+            args,
+        });
+    };
+    match raw {
+        Value::Array(arr) => {
+            for item in arr.iter().filter_map(Value::as_object) {
+                push_one(item);
+            }
+        }
+        Value::Object(obj) => push_one(obj),
+        _ => {}
+    }
+}
+
+fn collect_menus(contributes: &Map<String, Value>, out: &mut HashMap<String, Vec<MenuItem>>) {
+    let Some(menus) = contributes.get("menus").and_then(Value::as_object) else {
+        return;
+    };
+    for (menu_id, entries) in menus {
+        let Some(arr) = entries.as_array() else {
+            continue;
+        };
+        let list = out.entry(menu_id.clone()).or_default();
+        for item in arr.iter().filter_map(Value::as_object) {
+            let Some(command) = non_empty_str(item, "command") else {
+                continue;
+            };
+            let when = non_empty_str(item, "when").map(str::to_owned);
+            let group = non_empty_str(item, "group").map(str::to_owned);
+            list.push(MenuItem {
+                command: command.to_owned(),
+                when,
+                group,
+            });
+        }
+    }
+}
+
 fn non_empty_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key)
         .and_then(Value::as_str)
@@ -422,5 +563,70 @@ mod tests {
 
         assert_eq!(c.configuration_defaults.len(), 1);
         assert_eq!(c.configuration_defaults[0].0, "[csv]");
+    }
+
+    #[test]
+    fn commands_keybindings_and_menus_read() {
+        let ext = Extension {
+            id: "acme.spell".into(),
+            dir: PathBuf::from("C:/fixture/ext/spell"),
+            builtin: false,
+            manifest: json!({
+                "contributes": {
+                    "commands": [
+                        {
+                            "command": "acme.spell.check",
+                            "title": "Check Spelling",
+                            "category": "Spell",
+                            "enablement": "editorTextFocus",
+                            "icon": "$(check)"
+                        },
+                        {
+                            "command": "acme.spell.hidden",
+                            "title": "Hidden Action"
+                        }
+                    ],
+                    "keybindings": [
+                        {
+                            "command": "acme.spell.check",
+                            "key": "ctrl+alt+s",
+                            "win": "ctrl+shift+alt+s",
+                            "when": "editorTextFocus",
+                            "args": { "strict": true }
+                        }
+                    ],
+                    "menus": {
+                        "commandPalette": [
+                            { "command": "acme.spell.hidden", "when": "false" }
+                        ],
+                        "editor/context": [
+                            { "command": "acme.spell.check", "group": "navigation@1", "when": "editorTextFocus" }
+                        ],
+                        "view/title": [
+                            { "command": "acme.spell.check", "group": "navigation" }
+                        ]
+                    }
+                }
+            }),
+        };
+
+        let c = contributions(&[ext]);
+        assert_eq!(c.commands.len(), 2);
+        assert_eq!(c.commands[0].ext_id, "acme.spell");
+        assert_eq!(c.commands[0].command, "acme.spell.check");
+        assert_eq!(c.commands[0].title, "Check Spelling");
+        assert_eq!(c.commands[0].category.as_deref(), Some("Spell"));
+        assert_eq!(c.commands[0].enablement.as_deref(), Some("editorTextFocus"));
+        assert_eq!(c.commands[0].icon.as_deref(), Some("$(check)"));
+
+        assert_eq!(c.keybindings.len(), 1);
+        assert_eq!(c.keybindings[0].key, "ctrl+shift+alt+s");
+        assert_eq!(c.keybindings[0].command, "acme.spell.check");
+        assert_eq!(c.keybindings[0].when.as_deref(), Some("editorTextFocus"));
+        assert_eq!(c.keybindings[0].args, Some(json!({ "strict": true })));
+
+        assert_eq!(c.menus.get("commandPalette").map(Vec::len), Some(1));
+        assert_eq!(c.menus.get("editor/context").map(Vec::len), Some(1));
+        assert_eq!(c.menus.get("view/title").map(Vec::len), Some(1));
     }
 }

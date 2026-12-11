@@ -1,8 +1,9 @@
 //! Quick input overlay (`QuickInput`) serving the command palette (`>`), Quick Open (``) and Go to Line (`:`).
-use crate::app::Workbench;
+use crate::app::{ContributionsGlobal, Workbench};
 use crate::colors::{color, color_or};
 use crate::commands::{COMMANDS, palette_label};
 use crate::editor_view::EditorView;
+use crate::exthost::ExtHostGlobal;
 use crate::file_icons;
 use crate::icons::icon;
 use crate::keybinding_rows::effective_keys;
@@ -11,6 +12,7 @@ use crate::layout::LIST_ROW_HEIGHT;
 use crate::scale::ui_scale;
 use crate::settings::SearchSettings;
 use crate::text_input::{TextInput, TextInputEvent};
+use crate::when::{ContextKeys, Expr};
 use edoctsur_editor::{
     col_from_visible, col_len, col_to_byte,
     filters::matches_words_or_substring,
@@ -52,6 +54,7 @@ const MAX_FILE_RESULTS: usize = 512;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuickAction {
     Run(&'static str),
+    RunContributed(String),
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
     SetDefaultProfile(edoctsur_terminal::Profile),
@@ -85,7 +88,7 @@ pub trait QuickProvider {
 
 /// Session-only history of recently executed commands, most recent first.
 pub struct CommandHistory {
-    recent: Vec<&'static str>,
+    recent: Vec<String>,
     limit: usize,
 }
 
@@ -94,22 +97,24 @@ impl CommandHistory {
         Self { recent: Vec::new(), limit }
     }
 
-    pub fn record(&mut self, id: &'static str) {
+    pub fn record(&mut self, id: impl Into<String>) {
         if self.limit == 0 {
             return;
         }
-        self.recent.retain(|&x| x != id);
+        let id = id.into();
+        self.recent.retain(|x| x != &id);
         self.recent.insert(0, id);
         self.recent.truncate(self.limit);
     }
 
-    pub fn recent(&self) -> &[&'static str] {
+    pub fn recent(&self) -> &[String] {
         &self.recent
     }
 }
 
 struct CommandsProvider {
-    recent: Vec<&'static str>,
+    recent: Vec<String>,
+    ctx: ContextKeys,
 }
 
 impl QuickProvider for CommandsProvider {
@@ -117,10 +122,16 @@ impl QuickProvider for CommandsProvider {
         let query = filter.trim_start();
         let default_km = Keymap::default();
         let keymap = cx.try_global::<Keymap>().unwrap_or(&default_km);
+        let mut ctx = self.ctx.clone();
+        if let Some(eh) = cx.try_global::<ExtHostGlobal>() {
+            ctx.extend(eh.0.read(cx).commands().context());
+        }
         let mut recent_items: Vec<(usize, QuickItem)> = Vec::new();
         let mut other_items: Vec<QuickItem> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
 
         for cmd in COMMANDS {
+            seen.insert(cmd.id.to_owned());
             let label = palette_label(cmd);
             let label_hits = if query.is_empty() {
                 Vec::new()
@@ -139,10 +150,63 @@ impl QuickProvider for CommandsProvider {
                 action: QuickAction::Run(cmd.id),
                 separator: None,
             };
-            if let Some(pos) = self.recent.iter().position(|&id| id == cmd.id) {
+            if let Some(pos) = self.recent.iter().position(|id| id == cmd.id) {
                 recent_items.push((pos, item));
             } else {
                 other_items.push(item);
+            }
+        }
+
+        if let Some(contribs) = cx.try_global::<ContributionsGlobal>() {
+            let palette_menu = contribs.0.menus.get("commandPalette");
+            for cmd in &contribs.0.commands {
+                if !seen.insert(cmd.command.clone()) {
+                    continue;
+                }
+                if let Some(entries) = palette_menu {
+                    let matching: Vec<_> = entries.iter().filter(|m| m.command == cmd.command).collect();
+                    if !matching.is_empty() {
+                        let visible = matching.iter().any(|m| {
+                            m.when
+                                .as_deref()
+                                .is_none_or(|w| Expr::parse(w).is_ok_and(|e| e.eval(&ctx)))
+                        });
+                        if !visible {
+                            continue;
+                        }
+                    }
+                }
+                if let Some(enablement) = cmd.enablement.as_deref()
+                    && !Expr::parse(enablement).is_ok_and(|e| e.eval(&ctx))
+                {
+                    continue;
+                }
+                let label = match &cmd.category {
+                    Some(cat) => format!("{cat}: {}", cmd.title),
+                    None => cmd.title.clone(),
+                };
+                let label_hits = if query.is_empty() {
+                    Vec::new()
+                } else {
+                    let Some(hits) = matches_words_or_substring(query, &label) else { continue };
+                    hits
+                };
+                let keybinding = effective_keys(keymap, &cmd.command).map(|k| key_label(&k));
+                let item = QuickItem {
+                    label,
+                    label_hits,
+                    description: None,
+                    description_hits: Vec::new(),
+                    keybinding,
+                    icon: None,
+                    action: QuickAction::RunContributed(cmd.command.clone()),
+                    separator: None,
+                };
+                if let Some(pos) = self.recent.iter().position(|id| id == &cmd.command) {
+                    recent_items.push((pos, item));
+                } else {
+                    other_items.push(item);
+                }
             }
         }
 
@@ -425,6 +489,7 @@ pub(crate) struct QuickInput {
     scroll: usize,
     visible_rows: usize,
     prev_focus: Option<FocusHandle>,
+    context_keys: ContextKeys,
     custom_pick: Option<(String, Vec<QuickItem>)>,
     prompt_box: Option<String>,
     files: Vec<FileCandidate>,
@@ -529,7 +594,9 @@ impl Workbench {
     pub fn open_quick(&mut self, prefix: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let (mode, _) = QuickMode::parse(prefix);
+        let context_keys = self.context_keys(window, cx);
         if let Some(q) = &mut self.quick {
+            q.context_keys = context_keys;
             q.custom_pick = None;
             q.prompt_box = None;
             let input = q.input.clone();
@@ -558,6 +625,7 @@ impl Workbench {
             scroll: 0,
             visible_rows: 16,
             prev_focus,
+            context_keys,
             custom_pick: None,
             prompt_box: None,
             files: Vec::new(),
@@ -613,6 +681,7 @@ impl Workbench {
             scroll: 0,
             visible_rows: 16,
             prev_focus,
+            context_keys: ContextKeys::new(),
             custom_pick: Some((placeholder, items)),
             prompt_box: None,
             files: Vec::new(),
@@ -650,6 +719,7 @@ impl Workbench {
             scroll: 0,
             visible_rows: 16,
             prev_focus,
+            context_keys: ContextKeys::new(),
             custom_pick: None,
             prompt_box: Some(placeholder),
             files: Vec::new(),
@@ -748,7 +818,10 @@ impl Workbench {
         q.input.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
         let (items, empty_message) = match mode {
             QuickMode::Commands => {
-                let mut provider = CommandsProvider { recent: self.command_history.recent().to_vec() };
+                let mut provider = CommandsProvider {
+                    recent: self.command_history.recent().to_vec(),
+                    ctx: q.context_keys.clone(),
+                };
                 let items = provider.items(filter, cx);
                 let msg = (items.is_empty() && !filter.trim().is_empty()).then(|| "No matching results".to_string());
                 (items, msg)
@@ -807,6 +880,10 @@ impl Workbench {
                     window.focus(&view.focus_handle(cx), cx);
                     view.update(cx, |v, cx| v.run_command(id, window, cx));
                 }
+            }
+            QuickAction::RunContributed(id) => {
+                self.command_history.record(id.clone());
+                crate::exthost::commands::execute_and_notify(&id, Vec::new(), self, window, cx);
             }
             QuickAction::Open(path, pos) => {
                 if let Some(pos) = pos {

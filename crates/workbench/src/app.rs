@@ -1570,6 +1570,9 @@ impl Workbench {
         );
         ctx.set_bool("notificationCenterVisible", self.notifications.center_visible);
         ctx.set_bool("notificationToastsVisible", self.notifications.has_visible_toasts());
+        if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+            ctx.extend(eh.0.read(cx).commands().context());
+        }
         ctx
     }
 
@@ -1604,12 +1607,18 @@ impl Workbench {
         self.terminals.active_view()
     }
 
-    fn dispatch_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn dispatch_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.run_command(id, window, cx) {
             return true;
         }
-        if let Some(view) = self.area.active_view().cloned() {
-            return view.update(cx, |v, cx| v.run_command(id, window, cx));
+        if let Some(view) = self.area.active_view().cloned()
+            && view.update(cx, |v, cx| v.run_command(id, window, cx))
+        {
+            return true;
+        }
+        if crate::exthost::commands::can_execute(id, cx) {
+            crate::exthost::commands::execute_and_notify(id, Vec::new(), self, window, cx);
+            return true;
         }
         false
     }
@@ -1698,7 +1707,7 @@ impl Workbench {
             }
         } else if let Some(km) = cx.try_global::<Keymap>() {
             let ctx = self.context_keys(window, cx);
-            if let Some(id) = km.user_command_for(&key, &ctx).map(str::to_string) {
+            if let Some(id) = km.user_command_for(&key, &ctx).or_else(|| km.ext_command_for(&key, &ctx)).map(str::to_string) {
                 self.dispatch_command(&id, window, cx);
                 cx.stop_propagation();
             } else if key != "escape" && km.is_default_removed(&key, &ctx) {
@@ -2121,7 +2130,9 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(UiScale(scale));
         let font_settings = crate::settings::load_editor_font();
         cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names(), scale));
-        let keymap = crate::keybindings::load_user_keymap();
+        let ext_bindings = crate::keybindings::from_contributions(&contribs.keybindings);
+        let extra_cmds: Vec<&str> = contribs.commands.iter().map(|c| c.command.as_str()).collect();
+        let keymap = crate::keybindings::load_user_keymap_with_extensions(ext_bindings, &extra_cmds);
         cx.set_global(keymap.clone());
         crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings }, keymap);
         let lsp_settings = crate::settings::load_user_settings_json();

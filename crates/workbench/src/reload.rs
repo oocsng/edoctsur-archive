@@ -83,9 +83,12 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
             if kb_changed {
                 last_kb = kb_now;
                 if let Some(p) = &kb_path {
+                    let extra_cmds: Vec<&str> = contribs.commands.iter().map(|c| c.command.as_str()).collect();
                     let next = match std::fs::read_to_string(p) {
-                        Ok(t) => Some(crate::keybindings::reload(Some(&t), &current_keymap)),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(crate::keybindings::reload(None, &current_keymap)),
+                        Ok(t) => Some(crate::keybindings::reload_with_commands(Some(&t), &current_keymap, &extra_cmds)),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            Some(crate::keybindings::reload_with_commands(None, &current_keymap, &extra_cmds))
+                        }
                         Err(e) => {
                             eprintln!("edoctsur: can't read {}: {e}", p.display());
                             None

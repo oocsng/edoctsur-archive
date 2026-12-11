@@ -9,17 +9,26 @@ use edoctsur_editor::Command;
 #[derive(Clone, Debug, Default)]
 pub struct Keymap {
     user: Vec<UserBinding>,
+    ext: Vec<UserBinding>,
 }
 
 impl gpui::Global for Keymap {}
 
 impl Keymap {
     pub fn new(user: Vec<UserBinding>) -> Self {
-        Self { user }
+        Self { user, ext: Vec::new() }
+    }
+
+    pub fn with_extensions(user: Vec<UserBinding>, ext: Vec<UserBinding>) -> Self {
+        Self { user, ext }
     }
 
     pub fn user_bindings(&self) -> &[UserBinding] {
         &self.user
+    }
+
+    pub fn ext_bindings(&self) -> &[UserBinding] {
+        &self.ext
     }
 
     /// Returns the last matching user binding (excluding removals) for `keystroke` under `ctx`.
@@ -28,6 +37,20 @@ impl Keymap {
             .iter()
             .rev()
             .find(|b| !b.remove && b.keys == keystroke && b.when.as_ref().is_none_or(|e| e.eval(ctx)))
+            .map(|b| b.command.as_str())
+    }
+
+    /// Returns the last matching extension binding (not suppressed by user `-command`) for `keystroke` under `ctx`.
+    pub fn ext_command_for(&self, keystroke: &str, ctx: &ContextKeys) -> Option<&str> {
+        self.ext
+            .iter()
+            .rev()
+            .find(|b| {
+                !b.remove
+                    && b.keys == keystroke
+                    && b.when.as_ref().is_none_or(|e| e.eval(ctx))
+                    && !self.is_removed(keystroke, &b.command, ctx)
+            })
             .map(|b| b.command.as_str())
     }
 
@@ -50,12 +73,24 @@ impl Keymap {
         if let Some(cmd) = self.user_command_for(keystroke, ctx) {
             return Some(cmd);
         }
+        if let Some(cmd) = self.ext_command_for(keystroke, ctx) {
+            return Some(cmd);
+        }
         defaults_for(keystroke, ctx).find(|cmd| !self.is_removed(keystroke, cmd, ctx))
     }
 
     pub fn is_chord_prefix(&self, keystroke: &str) -> bool {
         let is_prefix = |keys: &str| keys.strip_prefix(keystroke).is_some_and(|rest| rest.starts_with(' '));
         if self.user.iter().any(|b| !b.remove && is_prefix(&b.keys)) {
+            return true;
+        }
+        if self.ext.iter().any(|b| {
+            !b.remove
+                && is_prefix(&b.keys)
+                && !self.user.iter().any(|u| {
+                    u.remove && u.command == b.command && (u.keys.is_empty() || u.keys == b.keys) && u.when.is_none()
+                })
+        }) {
             return true;
         }
         KEYMAP.iter().any(|(k, cmd)| {
@@ -358,6 +393,16 @@ pub fn resolved_keybinding_label(cx: &gpui::App, command_id: &str) -> Option<Str
         if let Some(b) = km.user.iter().rev().find(|b| !b.remove && b.command == command_id) {
             return Some(key_label(&b.keys));
         }
+        if let Some(b) = km.ext.iter().rev().find(|b| {
+            !b.remove
+                && b.command == command_id
+                && !km
+                    .user
+                    .iter()
+                    .any(|u| u.remove && u.command == command_id && (u.keys.is_empty() || u.keys == b.keys))
+        }) {
+            return Some(key_label(&b.keys));
+        }
         for (keys, cmd, _) in default_bindings().rev() {
             if cmd == command_id {
                 let removed = km
@@ -462,5 +507,43 @@ mod tests {
         assert_eq!(key_label("ctrl-k ctrl-o"), "Ctrl+K Ctrl+O");
         assert_eq!(key_label("ctrl-shift-e"), "Ctrl+Shift+E");
         assert_eq!(key_label("ctrl-up"), "Ctrl+UpArrow");
+    }
+
+    #[test]
+    fn extension_keybinding_under_user() {
+        let ctx = ContextKeys::new();
+        let ext = vec![UserBinding {
+            keys: "ctrl-alt-x".into(),
+            command: "acme.run".into(),
+            remove: false,
+            when: None,
+            when_text: None,
+        }];
+
+        // Extension binding works on its own.
+        let km = Keymap::with_extensions(Vec::new(), ext.clone());
+        assert_eq!(km.command_for("ctrl-alt-x", &ctx), Some("acme.run"));
+
+        // User binding for the same key wins over extension binding.
+        let user_override = vec![UserBinding {
+            keys: "ctrl-alt-x".into(),
+            command: "workbench.action.togglePanel".into(),
+            remove: false,
+            when: None,
+            when_text: None,
+        }];
+        let km = Keymap::with_extensions(user_override, ext.clone());
+        assert_eq!(km.command_for("ctrl-alt-x", &ctx), Some("workbench.action.togglePanel"));
+
+        // User `-command` removes the extension binding.
+        let user_remove = vec![UserBinding {
+            keys: "ctrl-alt-x".into(),
+            command: "acme.run".into(),
+            remove: true,
+            when: None,
+            when_text: None,
+        }];
+        let km = Keymap::with_extensions(user_remove, ext);
+        assert_eq!(km.command_for("ctrl-alt-x", &ctx), None);
     }
 }

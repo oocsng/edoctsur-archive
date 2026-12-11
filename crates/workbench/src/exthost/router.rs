@@ -5,7 +5,7 @@ use gpui::{Context, Window};
 use serde_json::json;
 
 use crate::app::Workbench;
-use crate::exthost::{configuration, documents, lifecycle, output, storage};
+use crate::exthost::{commands, configuration, documents, lifecycle, output, storage};
 
 pub enum Routed {
     Now(Result<Reply, String>),
@@ -37,6 +37,10 @@ pub fn route(
         ("MainThreadCommands", "$fireCommandActivationEvent") => {
             lifecycle::handle_fire_command_activation(&req, cx)
         }
+        (
+            "MainThreadCommands",
+            "$registerCommand" | "$unregisterCommand" | "$executeCommand" | "$getCommands",
+        ) => commands::handle(&req, wb, window, cx),
         (
             "MainThreadStorage",
             "$initializeExtensionStorage" | "$setValue" | "$registerExtensionStorageKeysToSync",

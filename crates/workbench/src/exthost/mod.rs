@@ -1,8 +1,9 @@
 //! Lazy extension host service, request router, lifecycle actors, storage, and output channels.
 
+pub mod commands;
+pub mod configuration;
 pub mod convert;
 pub mod documents;
-pub mod configuration;
 pub mod lifecycle;
 pub mod output;
 pub mod router;
@@ -150,6 +151,7 @@ pub struct ExtHostService {
     crash_tracker: CrashTracker,
     missing_notified: bool,
     storage: storage::ExtensionStorage,
+    commands: commands::CommandRegistry,
     documents: documents::DocSync,
     last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
@@ -171,6 +173,7 @@ impl ExtHostService {
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
             storage,
+            commands: commands::CommandRegistry::new(),
             documents: documents::DocSync::new(),
             last_configuration_data: None,
             workbench: None,
@@ -200,6 +203,7 @@ impl ExtHostService {
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
             storage,
+            commands: commands::CommandRegistry::new(),
             documents: documents::DocSync::new(),
             last_configuration_data: None,
             workbench: None,
@@ -268,6 +272,14 @@ impl ExtHostService {
 
     pub fn documents_mut(&mut self) -> &mut documents::DocSync {
         &mut self.documents
+    }
+
+    pub fn commands(&self) -> &commands::CommandRegistry {
+        &self.commands
+    }
+
+    pub fn commands_mut(&mut self) -> &mut commands::CommandRegistry {
+        &mut self.commands
     }
 
     pub fn reply(&self, req: u32, res: Result<host::Reply, String>) {
@@ -397,6 +409,7 @@ impl ExtHostService {
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
+        self.commands.reset_host_state();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -635,6 +648,7 @@ impl ExtHostService {
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
+        self.commands.reset_host_state();
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(

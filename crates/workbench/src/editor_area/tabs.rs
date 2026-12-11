@@ -252,7 +252,17 @@ impl Workbench {
             _ => None,
         };
         let body = match active_content {
-            Some(TabContent::Text(v)) => div().size_full().child(v.clone()).into_any_element(),
+            Some(TabContent::Text(v)) => div()
+                .size_full()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                        this.open_editor_context_menu(ev.position, window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .child(v.clone())
+                .into_any_element(),
             Some(TabContent::Settings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Keybindings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Terminal(v)) => div().size_full().child(v.clone()).into_any_element(),

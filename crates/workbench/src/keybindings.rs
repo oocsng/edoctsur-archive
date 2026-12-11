@@ -23,8 +23,10 @@ pub struct UserBinding {
     pub when_text: Option<String>,
 }
 
-fn is_known_command(id: &str) -> bool {
-    COMMANDS.iter().any(|c| c.id == id) || KEYMAP.iter().any(|(_, c)| *c == id)
+fn is_known_command(id: &str, extra: &[&str]) -> bool {
+    COMMANDS.iter().any(|c| c.id == id)
+        || KEYMAP.iter().any(|(_, c)| *c == id)
+        || extra.contains(&id)
 }
 
 fn normalize_key(raw: &str) -> Result<String, String> {
@@ -128,7 +130,7 @@ fn parse_keys(raw: &str) -> Result<String, String> {
     Ok(out.join(" "))
 }
 
-fn parse_checked(text: &str) -> Result<(Vec<UserBinding>, Vec<String>), String> {
+fn parse_checked(text: &str, extra_commands: &[&str]) -> Result<(Vec<UserBinding>, Vec<String>), String> {
     let json: Value = jsonc_parser::parse_to_serde_value(text, &Default::default()).map_err(|e| format!("keybindings.json: {e}"))?;
     let Some(entries) = json.as_array() else {
         return Err("keybindings.json: expected a JSON array".into());
@@ -148,7 +150,7 @@ fn parse_checked(text: &str) -> Result<(Vec<UserBinding>, Vec<String>), String> 
             Some(rest) => (true, rest),
             None => (false, command_raw),
         };
-        if cmd_id.is_empty() || !is_known_command(cmd_id) {
+        if cmd_id.is_empty() || !is_known_command(cmd_id, extra_commands) {
             warnings.push(format!("keybindings.json[{idx}]: unknown command {cmd_id:?}"));
             continue;
         }
@@ -191,19 +193,53 @@ fn parse_checked(text: &str) -> Result<(Vec<UserBinding>, Vec<String>), String> 
 }
 
 pub fn parse(text: &str) -> (Vec<UserBinding>, Vec<String>) {
-    match parse_checked(text) {
+    match parse_checked(text, &[]) {
         Ok(res) => res,
         Err(e) => (Vec::new(), vec![e]),
     }
 }
 
+/// Converts extension `contributes.keybindings` entries into `UserBinding`s.
+pub fn from_contributions(contribs: &[edoctsur_extensions::KeybindingContribution]) -> Vec<UserBinding> {
+    let mut out = Vec::new();
+    for c in contribs {
+        let Ok(keys) = parse_keys(&c.key) else {
+            continue;
+        };
+        let (when, when_text) = match c.when.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => (None, None),
+            Some(w) => match Expr::parse(w) {
+                Ok(expr) => (Some(expr), Some(w.to_owned())),
+                Err(_) => continue,
+            },
+        };
+        out.push(UserBinding {
+            keys,
+            command: c.command.clone(),
+            remove: false,
+            when,
+            when_text,
+        });
+    }
+    out
+}
+
 /// Re-reads `keybindings.json` (`None`: missing file, so defaults) against `current`.
 /// Invalid JSON keeps `current` with one warning.
 pub fn reload(text: Option<&str>, current: &Keymap) -> (Keymap, Vec<String>) {
+    reload_with_commands(text, current, &[])
+}
+
+pub fn reload_with_commands(text: Option<&str>, current: &Keymap, extra_commands: &[&str]) -> (Keymap, Vec<String>) {
+    let ext = current.ext_bindings().to_vec();
+    let mut allowed: Vec<&str> = extra_commands.to_vec();
+    for b in &ext {
+        allowed.push(b.command.as_str());
+    }
     match text {
-        None => (Keymap::default(), Vec::new()),
-        Some(t) => match parse_checked(t) {
-            Ok((bindings, warnings)) => (Keymap::new(bindings), warnings),
+        None => (Keymap::with_extensions(Vec::new(), ext), Vec::new()),
+        Some(t) => match parse_checked(t, &allowed) {
+            Ok((bindings, warnings)) => (Keymap::with_extensions(bindings, ext), warnings),
             Err(e) => (current.clone(), vec![e]),
         },
     }
@@ -211,19 +247,24 @@ pub fn reload(text: Option<&str>, current: &Keymap) -> (Keymap, Vec<String>) {
 
 /// Loads the user's `keybindings.json` at startup, logging any warnings to stderr.
 pub fn load_user_keymap() -> Keymap {
-    let Some(path) = user_keybindings_path() else { return Keymap::default() };
+    load_user_keymap_with_extensions(Vec::new(), &[])
+}
+
+pub fn load_user_keymap_with_extensions(ext_bindings: Vec<UserBinding>, extra_commands: &[&str]) -> Keymap {
+    let base = Keymap::with_extensions(Vec::new(), ext_bindings);
+    let Some(path) = user_keybindings_path() else { return base };
     match std::fs::read_to_string(&path) {
         Ok(text) => {
-            let (km, warnings) = reload(Some(&text), &Keymap::default());
+            let (km, warnings) = reload_with_commands(Some(&text), &base, extra_commands);
             for w in warnings {
                 eprintln!("edoctsur: {}: {w}", path.display());
             }
             km
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Keymap::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => base,
         Err(e) => {
             eprintln!("edoctsur: can't read {}: {e}", path.display());
-            Keymap::default()
+            base
         }
     }
 }

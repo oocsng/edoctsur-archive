@@ -11,6 +11,7 @@ pub struct ContextKeys {
 enum ContextValue {
     Bool(bool),
     Str(String),
+    Num { raw: String, truthy: bool },
 }
 
 impl ContextKeys {
@@ -26,10 +27,43 @@ impl ContextKeys {
         self.values.insert(key.into(), ContextValue::Str(value.into()));
     }
 
+    pub fn remove(&mut self, key: &str) {
+        self.values.remove(key);
+    }
+
+    pub fn set_json(&mut self, key: impl Into<String>, value: &serde_json::Value) {
+        let key = key.into();
+        match value {
+            serde_json::Value::Null => {
+                self.values.remove(&key);
+            }
+            serde_json::Value::Bool(b) => {
+                self.values.insert(key, ContextValue::Bool(*b));
+            }
+            serde_json::Value::String(s) => {
+                self.values.insert(key, ContextValue::Str(s.clone()));
+            }
+            serde_json::Value::Number(n) => {
+                let truthy = n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan());
+                self.values.insert(key, ContextValue::Num { raw: n.to_string(), truthy });
+            }
+            serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+                self.values.insert(key, ContextValue::Bool(true));
+            }
+        }
+    }
+
+    pub fn extend(&mut self, other: &ContextKeys) {
+        for (k, v) in &other.values {
+            self.values.insert(k.clone(), v.clone());
+        }
+    }
+
     pub fn get_bool(&self, key: &str) -> bool {
         match self.values.get(key) {
             Some(ContextValue::Bool(b)) => *b,
             Some(ContextValue::Str(s)) => !s.is_empty(),
+            Some(ContextValue::Num { truthy, .. }) => *truthy,
             None => false,
         }
     }
@@ -38,6 +72,7 @@ impl ContextKeys {
         match self.values.get(key) {
             Some(ContextValue::Str(s)) => s == value,
             Some(ContextValue::Bool(b)) => (if *b { "true" } else { "false" }) == value,
+            Some(ContextValue::Num { raw, .. }) => raw == value,
             None => false,
         }
     }

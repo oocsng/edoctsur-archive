@@ -134,6 +134,14 @@ pub fn effective_keys(keymap: &Keymap, command: &str) -> Option<String> {
     if let Some(b) = keymap.user_bindings().iter().rev().find(|b| !b.remove && b.command == command) {
         return (!b.keys.is_empty()).then(|| b.keys.clone());
     }
+    if let Some(b) = keymap
+        .ext_bindings()
+        .iter()
+        .rev()
+        .find(|b| !b.remove && b.command == command && !is_default_removed(keymap, &b.keys, command))
+    {
+        return (!b.keys.is_empty()).then(|| b.keys.clone());
+    }
     // The first default is the primary key VS Code shows (Ctrl+Shift+P before F1, Ctrl+F4 before Ctrl+W).
     default_bindings()
         .find(|(k, c, _)| *c == command && !is_default_removed(keymap, k, c))
