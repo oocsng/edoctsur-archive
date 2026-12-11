@@ -16,6 +16,31 @@ pub fn gutter_width(line_count: u32, digit_width: f32, line_height: f32, scale: 
     line_height + line_numbers_width(line_count, digit_width) + DECORATIONS_WIDTH * scale
 }
 
+/// Computes the rendered px size for a decoration gutter icon inside the `line_height` glyph slot.
+pub fn glyph_icon_size(spec: Option<&str>, line_height: f32) -> f32 {
+    let default = (line_height * 0.85).max(1.0);
+    let Some(raw) = spec.map(str::trim).filter(|s| !s.is_empty()) else {
+        return default;
+    };
+    if raw.eq_ignore_ascii_case("contain")
+        || raw.eq_ignore_ascii_case("cover")
+        || raw.eq_ignore_ascii_case("auto")
+    {
+        return default;
+    }
+    if let Some(pct) = raw.strip_suffix('%')
+        && let Ok(v) = pct.trim().parse::<f32>()
+    {
+        return (line_height * (v / 100.0)).clamp(1.0, line_height);
+    }
+    if let Some(px_s) = raw.strip_suffix("px")
+        && let Ok(v) = px_s.trim().parse::<f32>()
+    {
+        return v.clamp(1.0, line_height);
+    }
+    default
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

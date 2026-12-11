@@ -1,8 +1,9 @@
 //! Lazy extension host service, request router, lifecycle actors, storage, and output channels.
 
-pub mod convert;
-pub mod documents;
 pub mod configuration;
+pub mod convert;
+pub mod decorations;
+pub mod documents;
 pub mod lifecycle;
 pub mod output;
 pub mod router;
@@ -151,6 +152,7 @@ pub struct ExtHostService {
     missing_notified: bool,
     storage: storage::ExtensionStorage,
     documents: documents::DocSync,
+    decorations: decorations::DecorationRegistry,
     last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
@@ -172,6 +174,7 @@ impl ExtHostService {
             missing_notified: false,
             storage,
             documents: documents::DocSync::new(),
+            decorations: decorations::DecorationRegistry::new(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -201,6 +204,7 @@ impl ExtHostService {
             missing_notified: false,
             storage,
             documents: documents::DocSync::new(),
+            decorations: decorations::DecorationRegistry::new(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -268,6 +272,14 @@ impl ExtHostService {
 
     pub fn documents_mut(&mut self) -> &mut documents::DocSync {
         &mut self.documents
+    }
+
+    pub fn decorations(&self) -> &decorations::DecorationRegistry {
+        &self.decorations
+    }
+
+    pub fn decorations_mut(&mut self) -> &mut decorations::DecorationRegistry {
+        &mut self.decorations
     }
 
     pub fn reply(&self, req: u32, res: Result<host::Reply, String>) {
@@ -397,6 +409,7 @@ impl ExtHostService {
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
+        self.decorations.clear();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -635,6 +648,7 @@ impl ExtHostService {
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
+        self.decorations.clear();
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(

@@ -250,6 +250,21 @@ impl HoverState {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
+    pub(crate) fn content_texts(&self) -> Vec<String> {
+        self.active
+            .as_ref()
+            .map(|a| {
+                a.contents
+                    .iter()
+                    .map(|c| match c {
+                        HoverContent::Markdown(s) | HoverContent::PlainText(s) => s.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub(crate) fn render(
         &self,
         editor_bounds: Bounds<Pixels>,
@@ -622,6 +637,90 @@ mod tests {
 
         let diag_msgs = view.read_with(vcx, |v, _| v.hover_diagnostic_messages());
         assert_eq!(diag_msgs, vec!["cannot find value `bad_var`"]);
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn decoration_hover_message_shows(cx: &mut TestAppContext) {
+        use crate::exthost::decorations::decode_decoration_options;
+        use crate::exthost::{ExtHostGlobal, ExtHostService};
+        use edoctsur_exthost::host::StartError;
+
+        cx.background_executor.allow_parking();
+        with_syntax(cx);
+        let svc = ExtHostService::with_starter(|_| Err(StartError::CodeOssNotFound));
+        let eh = cx.new(|_| svc);
+        cx.update(|cx| cx.set_global(ExtHostGlobal(eh.clone())));
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        let content = "\n\n\n\n\nlet speling = 1;\n";
+        fs::write(&file, content).unwrap();
+
+        let (cmd, log) = write_script(
+            dir.path(),
+            "hover_deco_and_lsp.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"hoverProvider": true}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/hover"},
+                {"reply": {
+                    "contents": {
+                        "kind": "markdown",
+                        "value": "LSP hover info"
+                    }
+                }},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+
+        wait_until_vcx(vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some())
+                && count_method(&log, "textDocument/didOpen") == 1
+        });
+
+        eh.update(vcx, |s, _| {
+            s.decorations_mut().register("cspell".into(), json!({ "textDecoration": "underline wavy" }));
+        });
+        view.update(vcx, |v, cx| {
+            let ranges = decode_decoration_options(
+                json!([{
+                    "range": { "startLineNumber": 6, "startColumn": 5, "endLineNumber": 6, "endColumn": 12 },
+                    "hoverMessage": { "value": "Unknown word: **speling**" }
+                }])
+                .as_array()
+                .unwrap(),
+            );
+            v.decorations.set("cspell".into(), ranges);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        // Line 5 ("let speling = 1;"), column 6 is inside "speling".
+        let (pt, _) = word_point(&view, vcx, 5, 6);
+        vcx.simulate_mouse_move(pt, None, Modifiers::none());
+        vcx.background_executor.advance_clock(Duration::from_millis(300));
+        wait_until_vcx(vcx, |vcx| {
+            count_method(&log, "textDocument/hover") == 1
+                && view.read_with(vcx, |v, _| v.hover_content_texts().len() == 2)
+        });
+
+        let contents = view.read_with(vcx, |v, _| v.hover_content_texts());
+        assert_eq!(contents, vec!["Unknown word: **speling**", "LSP hover info"]);
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);

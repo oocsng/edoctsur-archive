@@ -47,6 +47,16 @@ pub struct ConfigurationContribution {
     pub properties: Vec<(String, Value)>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColorContribution {
+    pub id: String,
+    pub description: String,
+    pub light: String,
+    pub dark: String,
+    pub high_contrast: Option<String>,
+    pub high_contrast_light: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Contributions {
     pub languages: Vec<LanguageContribution>,
@@ -55,6 +65,7 @@ pub struct Contributions {
     pub icon_themes: Vec<IconThemeContribution>,
     pub configuration: Vec<ConfigurationContribution>,
     pub configuration_defaults: Vec<(String, Value)>,
+    pub colors: Vec<ColorContribution>,
 }
 
 /// Extracts declarative contributions from scanned extensions.
@@ -74,6 +85,7 @@ pub fn contributions(exts: &[Extension]) -> Contributions {
         collect_icon_themes(contributes, &ext.dir, &mut out.icon_themes);
         collect_configuration(contributes, ext, &mut out.configuration);
         collect_configuration_defaults(contributes, &mut out.configuration_defaults);
+        collect_colors(contributes, &mut out.colors);
     }
 
     out
@@ -288,6 +300,47 @@ fn collect_configuration_defaults(
     }
 }
 
+fn collect_colors(contributes: &Map<String, Value>, out: &mut Vec<ColorContribution>) {
+    let Some(items) = contributes.get("colors").and_then(Value::as_array) else {
+        return;
+    };
+    for item in items.iter().filter_map(Value::as_object) {
+        let Some(id) = non_empty_str(item, "id") else {
+            continue;
+        };
+        let Some(defaults) = item.get("defaults").and_then(Value::as_object) else {
+            continue;
+        };
+        let Some(light) = defaults.get("light").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(dark) = defaults.get("dark").and_then(Value::as_str) else {
+            continue;
+        };
+        let description = item
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let high_contrast = defaults
+            .get("highContrast")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let high_contrast_light = defaults
+            .get("highContrastLight")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        out.push(ColorContribution {
+            id: id.to_owned(),
+            description,
+            light: light.to_owned(),
+            dark: dark.to_owned(),
+            high_contrast,
+            high_contrast_light,
+        });
+    }
+}
+
 fn non_empty_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key)
         .and_then(Value::as_str)
@@ -422,5 +475,38 @@ mod tests {
 
         assert_eq!(c.configuration_defaults.len(), 1);
         assert_eq!(c.configuration_defaults[0].0, "[csv]");
+    }
+
+    #[test]
+    fn colors_contribution_reads_defaults_and_skips_incomplete() {
+        let ext = Extension {
+            id: "acme.rainbow".into(),
+            dir: PathBuf::from("C:/fixture/ext/rainbow"),
+            builtin: false,
+            manifest: json!({
+                "contributes": {
+                    "colors": [
+                        {
+                            "id": "rainbowtrack2",
+                            "description": "Column 2",
+                            "defaults": {
+                                "light": "#112233",
+                                "dark": "#445566",
+                                "highContrast": "#778899"
+                            }
+                        },
+                        { "id": "missing.defaults" },
+                        { "id": "missing.dark", "defaults": { "light": "#000000" } }
+                    ]
+                }
+            }),
+        };
+        let c = contributions(&[ext]);
+        assert_eq!(c.colors.len(), 1);
+        assert_eq!(c.colors[0].id, "rainbowtrack2");
+        assert_eq!(c.colors[0].light, "#112233");
+        assert_eq!(c.colors[0].dark, "#445566");
+        assert_eq!(c.colors[0].high_contrast.as_deref(), Some("#778899"));
+        assert_eq!(c.colors[0].high_contrast_light, None);
     }
 }
