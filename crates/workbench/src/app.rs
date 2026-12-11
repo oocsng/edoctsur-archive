@@ -103,6 +103,8 @@ pub struct Workbench {
     /// Leaves chord mode when no second key comes.
     chord_timeout: Option<gpui::Task<()>>,
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
+    pub(crate) dialog: Option<crate::dialog::ActiveDialog>,
+    pub(crate) language_status_hover: bool,
     pub(crate) command_history: crate::quick_input::CommandHistory,
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
     pub notifications: crate::notifications::Notifications,
@@ -210,6 +212,7 @@ impl Workbench {
             let win_handle = window.window_handle();
             let weak_wb = cx.weak_entity();
             eh.update(cx, |s, _| s.attach_workbench_if_unset(win_handle, weak_wb, f));
+            cx.observe(&eh, |_, _, cx| cx.notify()).detach();
         }
         cx.on_release(|wb: &mut Workbench, cx| {
             wb.kill_all_terminals(cx);
@@ -248,6 +251,8 @@ impl Workbench {
             status_message_hide: None,
             chord_timeout: None,
             quick: None,
+            dialog: None,
+            language_status_hover: false,
             command_history: crate::quick_input::CommandHistory::new(
                 cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
             ),
@@ -1625,6 +1630,9 @@ impl Workbench {
 
     /// Chords and user keybindings run before any view sees the keys, so user overrides win over view defaults.
     fn on_key_capture(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog.is_some() {
+            return;
+        }
         // When the Keyboard Shortcuts editor is defining or recording keys, let it capture every keystroke directly.
         if let Some(crate::editor_area::TabContent::Keybindings(ed)) =
             self.area.model.active().and_then(|id| self.area.content.get(&id))
@@ -1911,7 +1919,8 @@ impl Render for Workbench {
                 .children(status_rect.map(|sr| self.render_status_bar(sr, cx)))
                 .children(self.render_notifications(view, status_h, window, cx))
                 .children(self.render_quick_input(view, cx))
-                .children(self.render_context_menu(view, window, cx));
+                .children(self.render_context_menu(view, window, cx))
+                .children(self.render_dialog(view, cx));
         }
         self.layout.init_defaults(w, h, s);
         let parts = compute(w, h, &self.layout, s);
@@ -1991,6 +2000,7 @@ impl Render for Workbench {
             .children(self.render_notifications(view, parts.status_bar.h, window, cx))
             .children(self.render_quick_input(view, cx))
             .children(self.render_context_menu(view, window, cx))
+            .children(self.render_dialog(view, cx))
     }
 }
 

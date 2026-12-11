@@ -73,6 +73,7 @@ pub struct Notification {
     pub id: u64,
     pub severity: Severity,
     pub message: String,
+    pub source: Option<String>,
     pub actions: Vec<NotificationAction>,
     pub expanded: bool,
     pub progress: bool,
@@ -80,6 +81,7 @@ pub struct Notification {
     pub(crate) toast_visible: bool,
     pub(crate) hovered: bool,
     pub(crate) focus: FocusHandle,
+    pub(crate) on_close: Option<Rc<dyn Fn()>>,
     pub(crate) _purge_task: Option<gpui::Task<()>>,
 }
 
@@ -135,6 +137,21 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> u64 {
+        self.notify_with_source(severity, message, None, actions, None, window, cx)
+    }
+
+    /// Adds a notification with an optional `"Source: <label>"` footer and close callback.
+    #[allow(clippy::too_many_arguments)]
+    pub fn notify_with_source(
+        &mut self,
+        severity: Severity,
+        message: impl Into<String>,
+        source: Option<String>,
+        actions: Vec<NotificationAction>,
+        on_close: Option<Rc<dyn Fn()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> u64 {
         self.notifications.next_id += 1;
         let id = self.notifications.next_id;
         // Items with primary actions start expanded (common/notifications.ts:621).
@@ -156,6 +173,7 @@ impl Workbench {
                 id,
                 severity,
                 message: message.into(),
+                source,
                 actions,
                 expanded,
                 progress: false,
@@ -163,6 +181,7 @@ impl Workbench {
                 toast_visible,
                 hovered: false,
                 focus,
+                on_close,
                 _purge_task: purge_task,
             },
         );
@@ -206,7 +225,10 @@ impl Workbench {
 
     pub fn close_notification(&mut self, id: u64, cx: &mut Context<Self>) {
         if let Some(pos) = self.notifications.items.iter().position(|n| n.id == id) {
-            self.notifications.items.remove(pos);
+            let removed = self.notifications.items.remove(pos);
+            if let Some(cb) = removed.on_close {
+                cb();
+            }
             if !self.notifications.center_visible {
                 self.notifications.unread = self.notifications.unread.saturating_sub(1);
             }
@@ -263,7 +285,20 @@ impl Workbench {
     pub fn clear_all_notifications(&mut self, cx: &mut Context<Self>) {
         // Hide center first, then remove all non-progress items (notificationsCenter.ts:455-468).
         self.notifications.center_visible = false;
-        self.notifications.items.retain(|n| n.progress);
+        let mut callbacks = Vec::new();
+        self.notifications.items.retain(|n| {
+            if n.progress {
+                true
+            } else {
+                if let Some(cb) = &n.on_close {
+                    callbacks.push(cb.clone());
+                }
+                false
+            }
+        });
+        for cb in callbacks {
+            cb();
+        }
         if self.notifications.items.is_empty() {
             self.notifications.unread = 0;
         }
@@ -654,17 +689,34 @@ impl Workbench {
                         )
                     }),
             )
-            .when(!buttons.is_empty(), |d| {
+            .when(!buttons.is_empty() || item.source.is_some(), |d| {
                 // Details/buttons row (notificationsList.css:92-122).
+                let source_label = item.source.as_ref().map(|src| format!("Source: {src}"));
                 d.child(
                     div()
                         .pl(px(5.0 * s))
                         .pt(px(4.0 * s))
                         .flex()
                         .items_center()
-                        .justify_end()
+                        .justify_between()
                         .overflow_hidden()
-                        .children(buttons),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(12.0 * s))
+                                .opacity(0.7)
+                                .when_some(source_label, |d, lbl| {
+                                    d.debug_selector(move || format!("notification-source:{row_idx}"))
+                                        .child(lbl)
+                                }),
+                        )
+                        .when(!buttons.is_empty(), |d| {
+                            d.child(div().flex().items_center().flex_shrink_0().children(buttons))
+                        }),
                 )
             })
     }

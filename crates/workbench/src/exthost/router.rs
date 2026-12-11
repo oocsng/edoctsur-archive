@@ -6,8 +6,8 @@ use serde_json::json;
 
 use crate::app::Workbench;
 use crate::exthost::{
-    commands, configuration, decorations, diagnostics, documents, languages, lifecycle, output,
-    storage,
+    commands, configuration, decorations, diagnostics, documents, languages, lifecycle, messages,
+    output, quick_open, status, storage,
 };
 
 pub enum Routed {
@@ -90,6 +90,17 @@ pub fn route(
             "MainThreadLanguages",
             "$changeLanguage" | "$tokensAtPosition",
         ) => languages::handle_languages(&req, wb, cx),
+        ("MainThreadStatusBar", "$setEntry" | "$disposeEntry") => {
+            status::handle_status_bar(&req, cx)
+        }
+        ("MainThreadLanguages", "$setLanguageStatus" | "$removeLanguageStatus") => {
+            status::handle_language_status(&req, cx)
+        }
+        ("MainThreadMessageService", "$showMessage") => messages::handle(&req, wb, window, cx),
+        (
+            "MainThreadQuickOpen",
+            "$show" | "$setItems" | "$setError" | "$input" | "$createOrUpdate" | "$dispose",
+        ) => quick_open::handle(&req, wb, window, cx),
         _ => {
             let msg = format!("not implemented: {}.{}", req.actor, req.method);
             output::append_exthost(cx, &msg);

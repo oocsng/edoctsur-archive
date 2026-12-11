@@ -8,8 +8,11 @@ pub mod diagnostics;
 pub mod documents;
 pub mod languages;
 pub mod lifecycle;
+pub mod messages;
 pub mod output;
+pub mod quick_open;
 pub mod router;
+pub mod status;
 pub mod storage;
 
 use std::collections::VecDeque;
@@ -159,6 +162,8 @@ pub struct ExtHostService {
     decorations: decorations::DecorationRegistry,
     diagnostics: diagnostics::DiagSync,
     providers: languages::Providers,
+    status: status::StatusState,
+    quick_open: quick_open::QuickOpenState,
     last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
@@ -184,6 +189,8 @@ impl ExtHostService {
             decorations: decorations::DecorationRegistry::new(),
             diagnostics: diagnostics::DiagSync::new(),
             providers: languages::Providers::new(),
+            status: status::StatusState::default(),
+            quick_open: quick_open::QuickOpenState::default(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -217,6 +224,8 @@ impl ExtHostService {
             decorations: decorations::DecorationRegistry::new(),
             diagnostics: diagnostics::DiagSync::new(),
             providers: languages::Providers::new(),
+            status: status::StatusState::default(),
+            quick_open: quick_open::QuickOpenState::default(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -353,6 +362,22 @@ impl ExtHostService {
                 }
             });
         }
+    }
+
+    pub fn status(&self) -> &status::StatusState {
+        &self.status
+    }
+
+    pub fn status_mut(&mut self) -> &mut status::StatusState {
+        &mut self.status
+    }
+
+    pub fn quick_open_mut(&mut self) -> &mut quick_open::QuickOpenState {
+        &mut self.quick_open
+    }
+
+    pub fn host_handle(&self) -> Option<HostHandle> {
+        self.handle.clone()
     }
 
     pub fn reply(&self, req: u32, res: Result<host::Reply, String>) {
@@ -495,6 +520,8 @@ impl ExtHostService {
         self.commands.reset_host_state();
         self.decorations.clear();
         self.providers.clear();
+        self.status.clear();
+        self.quick_open.clear();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -761,6 +788,8 @@ impl ExtHostService {
         self.decorations.clear();
         self.providers.clear();
         self.clear_ext_diagnostics(cx);
+        self.status.clear();
+        self.quick_open.clear();
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(

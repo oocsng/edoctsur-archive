@@ -1,10 +1,20 @@
 use crate::app::{StatusInfo, Workbench, at};
-use crate::colors::{color, color_or};
+use crate::colors::{color, color_or, hsla, rgba_or};
+use crate::exthost::ExtHostGlobal;
+use crate::exthost::status::{
+    ERROR_BG_KEY, ExtStatusEntry, LanguageStatusItem, WARNING_BG_KEY, execute_status_command,
+};
 use crate::find_widget::tooltip_text;
-use crate::icons::icon;
+use crate::icons::{icon, render_codicon_text};
 use crate::layout::*;
+use crate::notifications::Severity;
 use crate::scale::ui_scale;
-use gpui::{Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px};
+use edoctsur_theme::Rgba;
+use gpui::{
+    AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, deferred, div, point,
+    prelude::*, px,
+};
 
 const ITEM_RADIUS: f32 = 4.0;
 const ITEM_PADDING_X: f32 = 5.0;
@@ -49,7 +59,199 @@ pub(crate) fn selection_label(s: &StatusInfo) -> String {
     }
 }
 
+fn resolve_entry_color(spec: &str, cx: &App) -> Option<Hsla> {
+    if spec.starts_with('#') {
+        Rgba::parse(spec).map(hsla)
+    } else {
+        rgba_or(cx, &[spec]).map(hsla)
+    }
+}
+
+fn render_ext_entry(
+    entry: &ExtStatusEntry,
+    s: f32,
+    default_fg: Hsla,
+    default_hover_bg: Hsla,
+    default_hover_fg: Hsla,
+    cx: &mut Context<Workbench>,
+) -> AnyElement {
+    let (bg, mut fg, hover_bg, hover_fg) = match entry.background.as_deref() {
+        Some(ERROR_BG_KEY) => (
+            Some(color(cx, ERROR_BG_KEY)),
+            color_or(cx, &["statusBarItem.errorForeground", "statusBar.foreground"]),
+            color_or(cx, &["statusBarItem.errorHoverBackground", "statusBarItem.hoverBackground"]),
+            color_or(cx, &["statusBarItem.errorHoverForeground", "statusBarItem.errorForeground", "statusBar.foreground"]),
+        ),
+        Some(WARNING_BG_KEY) => (
+            Some(color(cx, WARNING_BG_KEY)),
+            color_or(cx, &["statusBarItem.warningForeground", "statusBar.foreground"]),
+            color_or(cx, &["statusBarItem.warningHoverBackground", "statusBarItem.hoverBackground"]),
+            color_or(cx, &["statusBarItem.warningHoverForeground", "statusBarItem.warningForeground", "statusBar.foreground"]),
+        ),
+        _ => (None, default_fg, default_hover_bg, default_hover_fg),
+    };
+    if let Some(ref c) = entry.color
+        && let Some(resolved) = resolve_entry_color(c, cx)
+    {
+        fg = resolved;
+    }
+
+    let id = entry.id.clone();
+    let selector_id = id.clone();
+    let elem_id = SharedString::from(format!("status-bar-ext:{id}"));
+    let mut el = item(s, hover_bg, hover_fg)
+        .id(elem_id)
+        .debug_selector(move || format!("status-bar-ext:{selector_id}"))
+        .text_color(fg)
+        .when_some(bg, |d, b| d.bg(b))
+        .child(render_codicon_text(&id, &entry.text, 14.0 * s, fg));
+
+    if let Some(ref tip) = entry.tooltip {
+        el = el.tooltip(tooltip_text(tip.clone()));
+    }
+    if let Some((cmd_id, args)) = entry.command.clone() {
+        el = el.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+            execute_status_command(&cmd_id, args.clone(), this, window, cx);
+        }));
+    }
+    el.into_any_element()
+}
+
+fn language_status_icon(items: &[LanguageStatusItem]) -> &'static str {
+    if items.iter().any(|i| i.severity == Severity::Error) {
+        "bracket-error"
+    } else if items.iter().any(|i| i.severity == Severity::Warning) {
+        "bracket-dot"
+    } else {
+        "bracket"
+    }
+}
+
 impl Workbench {
+    pub(crate) fn active_language_statuses(&self, cx: &App) -> Vec<LanguageStatusItem> {
+        let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+            return Vec::new();
+        };
+        let Some(view) = self.area.active_view() else {
+            return Vec::new();
+        };
+        let v = view.read(cx);
+        let lang_id = v.language_id();
+        let scheme = if v.path.is_some() { "file" } else { "untitled" };
+        eh.0.read(cx)
+            .status()
+            .matching_language_statuses(lang_id, scheme, v.path.as_deref())
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    fn render_language_status_hover(
+        &self,
+        items: &[LanguageStatusItem],
+        s: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let bg = color_or(cx, &["editorHoverWidget.background", "editorWidget.background"]);
+        let fg = color_or(cx, &["editorHoverWidget.foreground", "foreground"]);
+        let border = color_or(cx, &["editorHoverWidget.border", "widget.border"]);
+        let link_fg = color_or(cx, &["textLink.foreground", "foreground"]);
+        let shadow_color = rgba_or(cx, &["widget.shadow"])
+            .map(hsla)
+            .unwrap_or_else(|| gpui::hsla(0.0, 0.0, 0.0, 0.36));
+
+        let rows: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(idx, st)| {
+                let cmd = st.command.clone();
+                let label_text = st.label.clone();
+                let detail_text = st.detail.clone();
+                let sev_color = match st.severity {
+                    Severity::Error => color_or(cx, &["notificationsErrorIcon.foreground", "editorError.foreground"]),
+                    Severity::Warning => color_or(cx, &["notificationsWarningIcon.foreground", "editorWarning.foreground"]),
+                    Severity::Info => fg,
+                };
+                div()
+                    .debug_selector(move || format!("language-status-item:{idx}"))
+                    .py(px(4.0 * s))
+                    .px(px(8.0 * s))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0 * s))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0 * s))
+                            .text_color(sev_color)
+                            .child(render_codicon_text(&format!("ls-{idx}"), &label_text, 14.0 * s, sev_color))
+                            .when(!detail_text.is_empty(), |d| {
+                                d.child(div().opacity(0.75).text_color(fg).child(detail_text))
+                            }),
+                    )
+                    .when_some(cmd, |d, (title, cmd_id, args)| {
+                        d.child(
+                            div()
+                                .id(("language-status-cmd", idx))
+                                .debug_selector(move || format!("language-status-cmd:{idx}"))
+                                .text_color(link_fg)
+                                .cursor_pointer()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.language_status_hover = false;
+                                        execute_status_command(&cmd_id, args.clone(), this, window, cx);
+                                        cx.notify();
+                                    }),
+                                )
+                                .child(title),
+                        )
+                    })
+                    .into_any_element()
+            })
+            .collect();
+
+        deferred(
+            div()
+                .id("language-status-hover")
+                .debug_selector(|| "language-status-hover".into())
+                .absolute()
+                .right_0()
+                .bottom(px(STATUS_BAR_HEIGHT * s))
+                .min_w(px(220.0 * s))
+                .py(px(4.0 * s))
+                .rounded(px(4.0 * s))
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(12.0 * s))
+                .border_1()
+                .border_color(border)
+                .shadow(vec![BoxShadow {
+                    color: shadow_color,
+                    offset: point(px(0.0), px(2.0 * s)),
+                    blur_radius: px(8.0 * s),
+                    spread_radius: px(0.0),
+                    inset: false,
+                }])
+                .occlude()
+                .flex()
+                .flex_col()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    if this.language_status_hover {
+                        this.language_status_hover = false;
+                        cx.notify();
+                    }
+                }))
+                .children(rows),
+        )
+        .with_priority(2)
+        .into_any_element()
+    }
+
     pub(crate) fn render_status_bar(&self, r: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let bg = if self.folder.is_some() { "statusBar.background" } else { "statusBar.noFolderBackground" };
@@ -67,6 +269,58 @@ impl Workbench {
         let hover_bg = color(cx, "statusBarItem.hoverBackground");
         let hover_fg = color_or(cx, &["statusBarItem.hoverForeground", "statusBar.foreground"]);
         let (errors, warnings) = self.all_diagnostics(cx).counts();
+
+        let (ext_left, ext_right): (Vec<ExtStatusEntry>, Vec<ExtStatusEntry>) = cx
+            .try_global::<ExtHostGlobal>()
+            .map(|g| {
+                let st = g.0.read(cx);
+                let left = st.status().sorted_entries(true).into_iter().cloned().collect();
+                let right = st.status().sorted_entries(false).into_iter().cloned().collect();
+                (left, right)
+            })
+            .unwrap_or_default();
+
+        let ext_left_els: Vec<AnyElement> = ext_left
+            .iter()
+            .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
+            .collect();
+        let ext_right_els: Vec<AnyElement> = ext_right
+            .iter()
+            .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
+            .collect();
+
+        let lang_statuses = self.active_language_statuses(cx);
+        let lang_status_el = (!lang_statuses.is_empty()).then(|| {
+            let ic = language_status_icon(&lang_statuses);
+            let hover_popup = self
+                .language_status_hover
+                .then(|| self.render_language_status_hover(&lang_statuses, s, cx));
+            div()
+                .id("status-bar-language-status-wrap")
+                .relative()
+                .h_full()
+                .flex()
+                .items_center()
+                .on_hover(cx.listener(|this, hovered, _, cx| {
+                    if *hovered && !this.language_status_hover {
+                        this.language_status_hover = true;
+                        cx.notify();
+                    }
+                }))
+                .child(
+                    item(s, hover_bg, hover_fg)
+                        .id("status-bar-language-status")
+                        .debug_selector(|| "status-bar-language-status".into())
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.language_status_hover = true;
+                            cx.notify();
+                        }))
+                        .child(icon(ic, 14.0 * s, fg)),
+                )
+                .children(hover_popup)
+        });
+
         at(r)
             .debug_selector(|| "status-bar".into())
             .bg(color(cx, bg))
@@ -100,6 +354,7 @@ impl Workbench {
                                 this.run_command("workbench.actions.view.problems", window, cx);
                             })),
                     )
+                    .children(ext_left_els)
                     .children(
                         self.chord_message
                             .as_ref()
@@ -122,6 +377,8 @@ impl Workbench {
                     .h_full()
                     .flex()
                     .children(right.into_iter().map(|t| item(s, hover_bg, hover_fg).child(t)))
+                    .children(lang_status_el)
+                    .children(ext_right_els)
                     .child(
                         edge_item(s, hover_bg, hover_fg)
                             .id("status-bar-notifications")
