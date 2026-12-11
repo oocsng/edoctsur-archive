@@ -406,6 +406,11 @@ impl EditorView {
         &self.lang.id
     }
 
+    pub(crate) fn set_language_id(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.lang = ViewLanguage::with_id(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, id);
+        cx.notify();
+    }
+
     pub(crate) fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);

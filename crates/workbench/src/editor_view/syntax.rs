@@ -145,11 +145,21 @@ impl ViewLanguage {
         };
         let file = path.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let id = s.languages.detect(&file, &state.buffer.line(0)).to_string();
-        let grammar = s.registry.scope_for_language(&id).and_then(|scope| s.registry.grammar(scope));
-        let config = s.languages.configuration(&id).and_then(load_config);
+        Self::with_id(syntax, state, &id)
+    }
+
+    /// Loads grammar and configuration for an explicit language id.
+    pub fn with_id(syntax: Option<Arc<Syntax>>, state: &mut EditorState, id: &str) -> ViewLanguage {
+        let cache = TokenCache::new(state.buffer.line_count());
+        let Some(s) = syntax.clone() else {
+            let name = if id == "markdown" { "Markdown" } else { id };
+            return ViewLanguage { syntax, id: id.into(), name: name.into(), grammar: None, config: None, cache, rev: 0 };
+        };
+        let grammar = s.registry.scope_for_language(id).and_then(|scope| s.registry.grammar(scope));
+        let config = s.languages.configuration(id).and_then(load_config);
         state.set_language(config.clone());
-        let name = s.languages.display_name(&id).to_string();
-        ViewLanguage { id, name, syntax, grammar, config, cache, rev: 0 }
+        let name = s.languages.display_name(id).to_string();
+        ViewLanguage { id: id.into(), name, syntax, grammar, config, cache, rev: 0 }
     }
 
     /// Switches to another `Syntax` with the same grammars: the cache holds resolved colours, so it starts over.

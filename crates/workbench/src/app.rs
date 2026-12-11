@@ -108,6 +108,7 @@ pub struct Workbench {
     pub(crate) speech: crate::speech::SpeechService,
     pub(crate) terminal_voice: Option<crate::terminal::voice::TerminalVoiceSession>,
     pub(crate) editor_voice: Option<crate::terminal::voice::EditorVoiceSession>,
+    pub(crate) import: crate::import::ImportState,
     #[cfg(test)]
     pub(crate) user_dir_override: Option<PathBuf>,
 }
@@ -234,6 +235,7 @@ impl Workbench {
             speech: crate::speech::SpeechService::with_default_provider(),
             terminal_voice: None,
             editor_voice: None,
+            import: crate::import::ImportState::default(),
             #[cfg(test)]
             user_dir_override: None,
         }
@@ -884,6 +886,7 @@ impl Workbench {
             "workbench.action.editorDictation.stop" => {
                 self.stop_editor_dictation(cx);
             }
+            _ if self.run_import_command(id, window, cx) => {}
             _ if self.run_tasks_command(id, window, cx) => {}
             _ if self.run_terminal_command(id, window, cx) => {}
             _ if self.run_area_command(id, window, cx) => {}
@@ -935,6 +938,14 @@ impl Workbench {
             }
         }
         self.open_path(path, false, window, cx);
+    }
+
+    pub(crate) fn user_dir(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(dir) = &self.user_dir_override {
+            return Some(dir.clone());
+        }
+        crate::settings::user_settings_path().and_then(|p| p.parent().map(PathBuf::from))
     }
 
     pub(crate) fn user_file_path(&self, file: UserFile) -> Option<PathBuf> {
@@ -2032,6 +2043,7 @@ pub fn run(folder: Option<PathBuf>) {
             },
             move |window, cx| {
                 let wb = cx.new(|cx| Workbench::new(folder, window, cx));
+                wb.update(cx, |wb, cx| wb.maybe_offer_first_run_import(window, cx));
                 let closing = wb.clone();
                 window.on_window_should_close(cx, move |window, cx| closing.update(cx, |wb, cx| wb.should_close(window, cx)));
                 wb

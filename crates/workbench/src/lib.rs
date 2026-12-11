@@ -13,6 +13,7 @@ pub mod find_widget;
 pub mod folder_dialog;
 pub mod hover;
 pub mod icons;
+pub mod import;
 pub mod json_edit;
 pub mod keybinding_rows;
 pub mod keybindings;

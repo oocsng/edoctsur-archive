@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 edoctsur-editor = { version = "0.0.0", path = "../editor" }
 edoctsur-extensions = { version = "0.0.0", path = "../extensions" }
+edoctsur-import = { version = "0.0.0", path = "../import" }
 edoctsur-lsp = { version = "0.0.0", path = "../lsp" }
 edoctsur-search = { version = "0.0.0", path = "../search" }
 async-channel = "2"
@@ -48,3 +49,4 @@ edoctsur-lsp = { version = "0.0.0", path = "../lsp" }
 gpui = { workspace = true, features = ["test-support"] }
 futures = "0.3"
 tempfile = "3"
+zip = { version = "8", default-features = false, features = ["deflate"] }

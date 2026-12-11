@@ -119,6 +119,23 @@ impl Workbench {
         self.tabs_changed(true, window, cx);
     }
 
+    /// Opens a new untitled tab with initial text and explicit language id
+    /// (`src/vs/workbench/services/untitled/common/untitledTextEditorService.ts:247-276`).
+    pub(crate) fn open_untitled_text(
+        &mut self,
+        text: &str,
+        language_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.area.model.open(None, false);
+        let buf = Buffer::from_bytes(text.as_bytes()).unwrap_or_else(|_| Buffer::new());
+        let view = self.new_view(EditorState::new(buf), None, window, cx);
+        view.update(cx, |v, cx| v.set_language_id(language_id, cx));
+        self.area.content.insert(id, TabContent::Text(view));
+        self.tabs_changed(true, window, cx);
+    }
+
     /// Opens the Settings editor tab and applies `query` to its search bar.
     pub fn open_settings_filtered(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_settings(window, cx);

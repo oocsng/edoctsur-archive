@@ -580,6 +580,18 @@ impl Workbench {
         self.open_quick_pick_owned(placeholder.to_string(), items, window, cx);
     }
 
+    /// Opens Quick Input over a fixed list filtered with the command filter
+    /// (`src/vs/platform/quickinput/browser/quickInputService.ts:170-173`).
+    pub(crate) fn open_pick(
+        &mut self,
+        placeholder: &str,
+        items: Vec<QuickItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_quick_pick_owned(placeholder.to_string(), items, window, cx);
+    }
+
     /// Opens Quick Input as a static picker with an owned placeholder string.
     pub(crate) fn open_quick_pick_owned(
         &mut self,
@@ -774,7 +786,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn quick_accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn quick_accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(action) = self.quick.as_ref().and_then(|q| q.items.get(index)).map(|i| i.action.clone()) else {
             return;
         };

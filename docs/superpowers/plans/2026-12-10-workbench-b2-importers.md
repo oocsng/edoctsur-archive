@@ -240,7 +240,7 @@ Checked against Zed's `assets/keymaps/default-windows.json`, `assets/settings/de
   - Commands (category "Preferences"): `edoctsur.importSettings` "Import Settings from Another Editor...", and one per source: `edoctsur.importSettings.vscode`, `.vscodium`, `.cursor`, `.windsurf`, `.codeOss`, `.zed`, titled "Import Settings from {name}".
   - `pub(crate) fn apply_import(&mut self, source: Source, import: Import, window: &mut Window, cx: &mut Context<Self>)`
 
-- [ ] **Step 1: Write the failing tests** (gpui `TestAppContext`, `user_dir_override` on a temp dir, fake sources in another temp dir; the extension step uses a fake `fetch`).
+- [x] **Step 1: Write the failing tests** (gpui `TestAppContext`, `user_dir_override` on a temp dir, fake sources in another temp dir; the extension step uses a fake `fetch`).
   - `picker_lists_found_sources`: "Import Settings from Another Editor..." opens a pick list with one item per found source, its User folder as the description. With none found, it shows "No editors to import from were found." and nothing else.
   - `settings_merge`: edoctsur `{ // mine\n "editor.fontSize": 12, "files.autoSave": "off" }` + source `{"editor.fontSize": 15, "editor.tabSize": 2}` → fontSize 15, tabSize 2, autoSave still "off", the comment kept.
   - `keybindings_append_without_duplicates`: importing the same source twice leaves each entry once.
@@ -250,13 +250,13 @@ Checked against Zed's `assets/keymaps/default-windows.json`, `assets/settings/de
   - `source_untouched_after_import`: a whole import, extensions included, leaves the source's files byte-for-byte and time-for-time the same.
   - `report_tab`: after the import (extensions done), an untitled Markdown tab opens with a heading "Import from {name}" and sections "Imported", "Skipped", "Not available", "Failed", each listing its lines (empty sections are left out). The last line says "Restart edoctsur to load newly installed extensions." when any extension was installed.
   - `first_run_offer`: with no edoctsur User folder and one found source, startup opens the pick list with the sources plus "Don't Import". Choosing either creates the User folder, so the next start doesn't ask. With a User folder already there, startup asks nothing.
-- [ ] **Step 2: Run them to make sure they fail.**
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them to make sure they fail.**
+- [x] **Step 3: Implement.**
   - Settings: one `edit_user_file_with(UserFile::Settings, …)` call whose transform applies every key with `set_property`, so there is one write and one undo step.
   - Keybindings: one `edit_user_file_with(UserFile::Keybindings, …)` call that appends with `Seg::Index(-1)`.
   - Snippets: copy into `<user dir>/snippets/` (created if missing).
   - Extensions: `classify` each, skip `installed` ones, run `install` for the rest on a background thread (`cx.background_spawn`), one at a time, and open the report when all are done. While an import runs, the import commands show "An import is already running." and do nothing.
-- [ ] **Step 4: Run the tests, then the gates.**
+- [x] **Step 4: Run the tests, then the gates.**
 - [ ] **Step 5: Commit.** `git commit -m "feat(workbench): import settings from VS Code-family editors and Zed"`
 
 ---
