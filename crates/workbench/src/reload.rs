@@ -106,7 +106,19 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                 }
                 if let Some(user_json) = reloaded_user_json {
                     let val = serde_json::Value::Object(user_json.clone());
-                    cx.set_global(crate::settings::terminal_settings_from_json(&val));
+                    let next_term = crate::settings::terminal_settings_from_json(&val);
+                    let profiles_changed = cx
+                        .try_global::<crate::settings::TerminalSettings>()
+                        .is_none_or(|prev| {
+                            prev.default_profile != next_term.default_profile
+                                || prev.profiles != next_term.profiles
+                                || prev.use_wsl_profiles != next_term.use_wsl_profiles
+                        });
+                    if profiles_changed && next_term.use_wsl_profiles {
+                        // Code-OSS `terminalProfileService.ts:96-105`: refresh profiles on config change.
+                        edoctsur_terminal::refresh_wsl_distros();
+                    }
+                    cx.set_global(next_term);
                     cx.set_global(crate::app::UserSettingsJson(user_json));
                 }
                 if let Some(km) = reloaded_keymap {

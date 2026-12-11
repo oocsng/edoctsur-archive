@@ -501,7 +501,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 36
+   "order": 37
   },
   {
    "key": "terminal.integrated.defaultProfile.windows",
@@ -511,7 +511,7 @@
    "markdown": true,
    "default": null,
    "control": {
-    "kind": "text"
+    "kind": "defaultProfile"
    },
    "order": 29
   },
@@ -543,6 +543,18 @@
     "kind": "complex"
    },
    "order": 33
+  },
+  {
+   "key": "terminal.integrated.useWslProfiles",
+   "category": "Terminal › Integrated",
+   "label": "Use Wsl Profiles",
+   "description": "Controls whether or not WSL distros are shown in the terminal dropdown",
+   "markdown": false,
+   "default": true,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 36
   },
   {
    "key": "terminal.integrated.cwd",
@@ -680,6 +692,7 @@
       "terminal.integrated.profiles.windows",
       "terminal.integrated.rightClickBehavior",
       "terminal.integrated.scrollback",
+      "terminal.integrated.useWslProfiles",
       "terminal.integrated.wordSeparators"
      ]
     }

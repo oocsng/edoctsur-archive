@@ -1619,6 +1619,65 @@ fn select_default_profile_writes_setting_and_configure_filters_settings(cx: &mut
     });
     assert!(!visible.is_empty());
     assert!(visible.iter().all(|k| k.starts_with("terminal.integrated.")), "{visible:?}");
+    assert!(visible.contains(&"terminal.integrated.useWslProfiles"), "{visible:?}");
+    assert!(visible.contains(&"terminal.integrated.defaultProfile.windows"), "{visible:?}");
+    assert!(visible.contains(&"terminal.integrated.profiles.windows"), "{visible:?}");
+}
+
+#[gpui::test]
+fn selecting_auto_detected_default_profile_writes_to_profiles_setting(cx: &mut TestAppContext) {
+    use crate::context_menu::MenuEntry;
+    use crate::panel::build_terminal_dropdown_entries;
+    use edoctsur_terminal::Profile;
+
+    let (dir, wb, vcx) = setup_workbench_with_settings(cx, serde_json::json!({}));
+    let auto_profile = Profile {
+        name: "bash (MSYS2)".into(),
+        path: PathBuf::from(r"C:\msys64\usr\bin\bash.exe"),
+        args: vec!["--login".into(), "-i".into()],
+        env: vec![("CHERE_INVOKING".into(), Some("1".into()))],
+        icon: "terminal-bash".into(),
+        auto_detected: true,
+    };
+
+    // Before being written to profiles.windows, an auto-detected profile is hidden from the dropdown
+    // even if defaultProfile.windows names it (`terminalMenus.ts:826`).
+    let entries_before = vcx.update(|_, cx| {
+        build_terminal_dropdown_entries(std::slice::from_ref(&auto_profile), Some("bash (MSYS2)"), cx)
+    });
+    assert!(entries_before.iter().all(|e| match e {
+        MenuEntry::Action { label, .. } => !label.contains("bash (MSYS2)"),
+        _ => true,
+    }));
+
+    // Selecting it as default writes both profiles.windows["bash (MSYS2)"] and defaultProfile.windows
+    // (`terminalProfileQuickpick.ts:62-77,225-234`).
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.set_default_terminal_profile(&auto_profile, window, cx);
+    });
+    vcx.run_until_parked();
+
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(parsed["terminal.integrated.defaultProfile.windows"], "bash (MSYS2)");
+    assert_eq!(
+        parsed["terminal.integrated.profiles.windows"]["bash (MSYS2)"],
+        serde_json::json!({
+            "path": r"C:\msys64\usr\bin\bash.exe",
+            "args": ["--login", "-i"],
+            "env": { "CHERE_INVOKING": "1" }
+        })
+    );
+
+    // Once configured, auto_detected becomes false and the dropdown shows it with "(Default)".
+    let configured = Profile { auto_detected: false, ..auto_profile };
+    let entries_after = vcx.update(|_, cx| {
+        build_terminal_dropdown_entries(&[configured], Some("bash (MSYS2)"), cx)
+    });
+    assert!(entries_after.iter().any(|e| matches!(
+        e,
+        MenuEntry::Action { label, .. } if label == "bash (MSYS2) (Default)"
+    )));
 }
 
 #[gpui::test]

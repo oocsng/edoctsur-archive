@@ -224,6 +224,12 @@
   },
   {
    "query": "font",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -446,6 +452,12 @@
   },
   {
    "query": "font size",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -668,6 +680,12 @@
   },
   {
    "query": "find",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -890,6 +908,12 @@
   },
   {
    "query": "loop",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1112,6 +1136,12 @@
   },
   {
    "query": "seed",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1334,6 +1364,12 @@
   },
   {
    "query": "search",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1556,6 +1592,12 @@
   },
   {
    "query": "exclude",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1778,6 +1820,12 @@
   },
   {
    "query": "theme",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2000,6 +2048,12 @@
   },
   {
    "query": "color theme",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2222,6 +2276,12 @@
   },
   {
    "query": "delay",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2444,6 +2504,12 @@
   },
   {
    "query": "format on save",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2666,6 +2732,12 @@
   },
   {
    "query": "ignore",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2888,6 +2960,12 @@
   },
   {
    "query": "suggest",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3110,6 +3188,12 @@
   },
   {
    "query": "history",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3332,6 +3416,12 @@
   },
   {
    "query": "editor.fontSize",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3554,6 +3644,12 @@
   },
   {
    "query": "fontsize",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3776,6 +3872,12 @@
   },
   {
    "query": "quick",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3998,6 +4100,12 @@
   },
   {
    "query": "semantic",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4220,6 +4328,12 @@
   },
   {
    "query": "max",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4442,6 +4556,12 @@
   },
   {
    "query": "xyz",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4664,6 +4784,12 @@
   },
   {
    "query": "smart",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4886,6 +5012,12 @@
   },
   {
    "query": "on",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
    "key": "terminal.integrated.cwd",
    "matchType": 8,
    "keyMatchScore": 0
@@ -5108,6 +5240,12 @@
   },
   {
    "query": "selection",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5325,6 +5463,12 @@
   {
    "query": "word sep",
    "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "terminal.integrated.useWslProfiles",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -5552,6 +5696,12 @@
   },
   {
    "query": "files",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5774,6 +5924,12 @@
   },
   {
    "query": "search exclude",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5996,6 +6152,12 @@
   },
   {
    "query": "seed search",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6218,6 +6380,12 @@
   },
   {
    "query": "loop font",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6440,6 +6608,12 @@
   },
   {
    "query": "font find",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6662,6 +6836,12 @@
   },
   {
    "query": "search delay",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6884,6 +7064,12 @@
   },
   {
    "query": "quick delay",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7106,6 +7292,12 @@
   },
   {
    "query": "format file",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7328,6 +7520,12 @@
   },
   {
    "query": "editor find",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7550,6 +7748,12 @@
   },
   {
    "query": "size font",
+   "key": "terminal.integrated.useWslProfiles",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
    "key": "terminal.integrated.cwd",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7767,6 +7971,12 @@
   {
    "query": "theme icon color",
    "key": "terminal.integrated.profiles.windows",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "terminal.integrated.useWslProfiles",
    "matchType": 0,
    "keyMatchScore": 0
   },

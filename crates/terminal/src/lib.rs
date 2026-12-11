@@ -19,7 +19,11 @@ pub use input::{KeyMods, MouseReport, MouseReportAction, MouseReportButton, enco
 pub use process_title::{ProcessNode, ShellTitleTracker, ShellType, shell_type, strip_exe, traverse_tree};
 #[cfg(windows)]
 pub use process_title::process_title_for_pid;
-pub use profiles::{Profile, default_profile, refresh_wsl_distros, windows_profiles, wsl_distros};
+pub use profiles::{
+    Profile, WSL_MIN_WINDOWS_BUILD, allow_wsl_discovery, default_profile, fs_read_dir_names,
+    refresh_wsl_distros, windows_build_number, windows_profiles, wsl_distros,
+    wsl_path_win_to_unix,
+};
 #[cfg(windows)]
 pub use pty::{Pty, PtyEvent};
 pub use screen::{CursorShape, Modes, MouseEncoding, MouseProtocol, Screen};

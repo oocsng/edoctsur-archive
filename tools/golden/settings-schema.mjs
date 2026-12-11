@@ -22,7 +22,7 @@ const KEYS = [
   'files.participants.timeout', 'files.exclude',
   'workbench.colorTheme', 'workbench.iconTheme', 'workbench.commandPalette.history',
   'search.exclude', 'search.useIgnoreFiles', 'search.smartCase', 'search.searchOnType', 'search.searchOnTypeDebouncePeriod', 'search.maxResults',
-  'terminal.integrated.fontFamily', 'terminal.integrated.fontSize', 'terminal.integrated.lineHeight', 'terminal.integrated.cursorStyle', 'terminal.integrated.cursorBlinking', 'terminal.integrated.scrollback', 'terminal.integrated.copyOnSelection', 'terminal.integrated.rightClickBehavior', 'terminal.integrated.wordSeparators', 'terminal.integrated.defaultProfile.windows', 'terminal.integrated.profiles.windows', 'terminal.integrated.cwd', 'terminal.integrated.commandsToSkipShell',
+  'terminal.integrated.fontFamily', 'terminal.integrated.fontSize', 'terminal.integrated.lineHeight', 'terminal.integrated.cursorStyle', 'terminal.integrated.cursorBlinking', 'terminal.integrated.scrollback', 'terminal.integrated.copyOnSelection', 'terminal.integrated.rightClickBehavior', 'terminal.integrated.wordSeparators', 'terminal.integrated.defaultProfile.windows', 'terminal.integrated.profiles.windows', 'terminal.integrated.useWslProfiles', 'terminal.integrated.cwd', 'terminal.integrated.commandsToSkipShell',
 ];
 // Registered by modules that don't import under Node; copied from Code-OSS's sources.
 const HAND = {
@@ -53,6 +53,7 @@ const schemaOf = (k) => HAND[k] ?? props[k] ?? (() => { throw new Error('no sche
 function control(key, s) {
   if (key === 'workbench.colorTheme') return { kind: 'colorTheme' };
   if (key === 'workbench.iconTheme') return { kind: 'iconTheme' };
+  if (key === 'terminal.integrated.defaultProfile.windows') return { kind: 'defaultProfile' };
   const t = Array.isArray(s.type) ? s.type[0] : s.type;
   if (s.anyOf || t === 'object' || t === 'array') return { kind: 'complex' };
   if (t === 'boolean') return { kind: 'bool' };
