@@ -1443,7 +1443,7 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(sub_labels, vec!["PowerShell", "Git Bash (Default)", "Command Prompt"]);
 
-    let overflow = cx.update(|cx| build_terminal_overflow_entries(cx));
+    let overflow = cx.update(|cx| build_terminal_overflow_entries(cx, false));
     let overflow_labels: Vec<&str> = overflow
         .iter()
         .filter_map(|e| match e {
@@ -1459,6 +1459,7 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
             "Clear Terminal",
             "Run Active File",
             "Run Selected Text",
+            "Start Dictation",
             "Go to Recent Directory...",
             "Run Recent Command...",
         ]
@@ -1484,7 +1485,7 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
     );
     assert_eq!(
         keys(&overflow),
-        [Some("Ctrl+UpArrow"), Some("Ctrl+DownArrow"), None, None, None, Some("Ctrl+G"), Some("Ctrl+Alt+R")]
+        [Some("Ctrl+UpArrow"), Some("Ctrl+DownArrow"), None, None, None, None, Some("Ctrl+G"), Some("Ctrl+Alt+R")]
             .map(|k| k.map(str::to_string))
     );
 }
@@ -2018,7 +2019,7 @@ fn shell_integration_settings_and_overflow_menu_order(cx: &mut TestAppContext) {
     assert_eq!(custom.sticky_scroll_max_line_count, 3);
 
     let labels: Vec<String> = cx
-        .update(|cx| build_terminal_overflow_entries(cx))
+        .update(|cx| build_terminal_overflow_entries(cx, false))
         .into_iter()
         .map(|e| match e {
             crate::context_menu::MenuEntry::Action { label, .. } => label,
@@ -2034,6 +2035,7 @@ fn shell_integration_settings_and_overflow_menu_order(cx: &mut TestAppContext) {
             "Clear Terminal",
             "Run Active File",
             "Run Selected Text",
+            "Start Dictation",
             "---",
             "Go to Recent Directory...",
             "Run Recent Command...",
@@ -2735,6 +2737,182 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
     vcx.run_until_parked();
     assert_eq!(wb.read_with(vcx, |wb, _| wb.panel_tab), 0, "clicking Problems in overflow menu activates it");
     assert!(vcx.debug_bounds("panel-tab:Problems").is_some(), "newly active tab must stay visible");
+
+    cleanup_terminals(&wb, vcx);
+}
+
+struct FakeSpeechProvider {
+    sender: std::sync::Mutex<Option<async_channel::Sender<crate::speech::SpeechToTextEvent>>>,
+    last_language: std::sync::Mutex<Option<String>>,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl FakeSpeechProvider {
+    fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            sender: std::sync::Mutex::new(None),
+            last_language: std::sync::Mutex::new(None),
+            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        })
+    }
+
+    fn emit(&self, status: crate::speech::SpeechToTextStatus, text: Option<&str>) {
+        let tx = self.sender.lock().unwrap().clone().expect("speech session started");
+        tx.send_blocking(crate::speech::SpeechToTextEvent {
+            status,
+            text: text.map(str::to_string),
+        })
+        .unwrap();
+    }
+
+    fn cancel_count(&self) -> usize {
+        self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl crate::speech::SpeechProvider for FakeSpeechProvider {
+    fn display_name(&self) -> &str {
+        "Fake Speech"
+    }
+
+    fn create_speech_to_text_session(
+        &self,
+        options: crate::speech::SpeechToTextSessionOptions,
+    ) -> crate::speech::SpeechToTextSession {
+        let (tx, rx) = async_channel::unbounded();
+        *self.sender.lock().unwrap() = Some(tx);
+        *self.last_language.lock().unwrap() = options.language;
+        let cancelled = self.cancelled.clone();
+        crate::speech::SpeechToTextSession::new(rx, move || {
+            cancelled.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+    }
+}
+
+#[gpui::test]
+fn terminal_dictation_fake_provider_flow_and_menu_keybinding(cx: &mut TestAppContext) {
+    use crate::context_menu::MenuEntry;
+    use crate::panel::build_terminal_overflow_entries;
+    use crate::speech::SpeechToTextStatus;
+
+    let (wb, view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    let fake = FakeSpeechProvider::new();
+    wb.update(vcx, |wb, _| {
+        wb.speech.clear_providers();
+        wb.speech.register_provider("fake", fake.clone());
+    });
+    view.update(vcx, |v, _| v.test_writes = Some(Vec::new()));
+
+    // Overflow menu shows "Start Dictation" before dictation starts, and "Stop Dictation" with "Escape" once active.
+    let start_entry = vcx.update(|_, cx| {
+        build_terminal_overflow_entries(cx, false)
+            .into_iter()
+            .find_map(|e| match e {
+                MenuEntry::Action { label, keys, .. } if label == "Start Dictation" => Some((label, keys)),
+                _ => None,
+            })
+    });
+    assert_eq!(start_entry, Some(("Start Dictation".to_string(), None)));
+
+    // Start dictation via workbench command.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.startVoice", window, cx));
+    });
+    vcx.run_until_parked();
+    assert_eq!(*fake.last_language.lock().unwrap(), Some("en-US".to_string()));
+
+    // Started -> mic decoration appears and terminalDictationInProgress context key is true.
+    fake.emit(SpeechToTextStatus::Started, None);
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.terminal_dictation_in_progress()));
+    assert!(vcx.debug_bounds("terminal-voice-mic").is_some(), "mic decoration should render");
+    let stop_entry = vcx.update(|_, cx| {
+        build_terminal_overflow_entries(cx, true)
+            .into_iter()
+            .find_map(|e| match e {
+                MenuEntry::Action { label, keys, .. } if label == "Stop Dictation" => Some((label, keys)),
+                _ => None,
+            })
+    });
+    assert_eq!(stop_entry, Some(("Stop Dictation".to_string(), Some("Escape".to_string()))));
+
+    // Partial result -> ghost text renders, nothing written to PTY yet.
+    fake.emit(SpeechToTextStatus::Recognizing, Some("Echo dollar sign home"));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("terminal-voice-ghost-text").is_some(), "ghost text should render");
+    assert!(view.read_with(vcx, |v, _| v.test_writes.as_ref().unwrap().is_empty()));
+
+    // Final result -> post-processed text with leading space written to PTY, ghost text cleared.
+    fake.emit(SpeechToTextStatus::Recognized, Some("Echo dollar sign home."));
+    vcx.run_until_parked();
+    let written: Vec<String> = view.read_with(vcx, |v, _| {
+        v.test_writes
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .collect()
+    });
+    assert_eq!(written, vec![" echo $ home"]);
+    assert!(vcx.debug_bounds("terminal-voice-ghost-text").is_none(), "ghost text cleared after Recognized");
+
+    // Partial result followed by clicking the mic stops dictation and flushes staged text.
+    fake.emit(SpeechToTextStatus::Recognizing, Some("Ls dash la"));
+    vcx.run_until_parked();
+    let mic_bounds = vcx.debug_bounds("terminal-voice-mic").expect("mic decoration visible");
+    vcx.simulate_click(mic_bounds.center(), Modifiers::none());
+    vcx.run_until_parked();
+
+    assert!(!wb.read_with(vcx, |wb, _| wb.terminal_dictation_in_progress()));
+    assert!(vcx.debug_bounds("terminal-voice-mic").is_none(), "mic decoration hidden after stop");
+    assert_eq!(fake.cancel_count(), 1, "speech session cancelled on stop");
+    let written: Vec<String> = view.read_with(vcx, |v, _| {
+        v.test_writes
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .collect()
+    });
+    assert_eq!(written, vec![" echo $ home", " ls - la"]);
+
+    cleanup_terminals(&wb, vcx);
+}
+
+#[gpui::test]
+fn editor_dictation_fake_provider_inserts_text(cx: &mut TestAppContext) {
+    use crate::speech::SpeechToTextStatus;
+
+    let (wb, _view, vcx) = setup_headless_terminal(cx, TerminalSettings::default());
+    let fake = FakeSpeechProvider::new();
+    let editor = wb.update_in(vcx, |wb, window, cx| {
+        wb.speech.clear_providers();
+        wb.speech.register_provider("fake", fake.clone());
+        assert!(wb.run_command("workbench.action.files.newUntitledFile", window, cx));
+        wb.area.active_view().cloned().expect("untitled editor")
+    });
+    vcx.run_until_parked();
+
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.editorDictation.start", window, cx));
+    });
+    vcx.run_until_parked();
+
+    fake.emit(SpeechToTextStatus::Started, None);
+    fake.emit(SpeechToTextStatus::Recognizing, Some("hello"));
+    vcx.run_until_parked();
+    assert_eq!(editor.read_with(vcx, |e, _| e.state.buffer.line(0)), "hello");
+
+    fake.emit(SpeechToTextStatus::Recognized, Some("hello world"));
+    vcx.run_until_parked();
+    assert_eq!(editor.read_with(vcx, |e, _| e.state.buffer.line(0)), "hello world ");
+
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.editorDictation.stop", window, cx));
+    });
+    vcx.run_until_parked();
+    assert!(!wb.read_with(vcx, |wb, _| wb.editor_dictation_in_progress()));
+    assert_eq!(fake.cancel_count(), 1);
 
     cleanup_terminals(&wb, vcx);
 }
