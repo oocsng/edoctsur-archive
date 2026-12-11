@@ -157,8 +157,12 @@ Decisions this plan makes (nothing in the spec says otherwise):
   - `disable_running_code_extension_needs_restart`: once an activated extension is disabled, `needs_restart` is true. A never-activated one is removed through `$deltaExtensions` without a restart.
   - `disabled_extension_not_scanned_into_host`: Plan C1's init data and activation skip disabled ids.
   - `uninstall_marks_obsolete_and_hides`.
+  - `bisect_finds_culprit`: with 8 user extensions and a fake "bad" one, "Help: Start Extension Bisect" (`extension.bisect.start`) halves the enabled set each round. It asks Code-OSS's "Good now" / "This is bad" question each time and ends naming the extension in at most 3 rounds. Finishing restores the user's original enablement.
 - [ ] **Step 2: Implement until they pass.**
   - "Developer: Restart Extension Host" (Plan C1) is what "Restart Extensions" runs.
+  - Bisect follows `workbench/services/extensionManagement/browser/extensionBisect.ts`, except that edoctsur restarts the extension host and reapplies contributions where Code-OSS reloads the window.
+  - Bisect state lives in global storage.
+  - Once bisect exists, Plan C1's "3 times within 5 minutes" notification gets the "Start Extension Bisect" action.
 - [ ] **Step 3: Run both gates.**
 - [ ] **Step 4: Commit.** `git commit -m "feat(workbench): installed extensions, enable/disable, live add/remove"`
 
