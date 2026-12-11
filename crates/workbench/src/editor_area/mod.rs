@@ -263,6 +263,7 @@ impl Workbench {
         if focus {
             self.focus_active_editor(window, cx);
         }
+        crate::exthost::documents::sync_workbench(self, cx);
         cx.notify();
     }
 

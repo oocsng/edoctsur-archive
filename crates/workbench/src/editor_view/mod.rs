@@ -100,6 +100,8 @@ pub(crate) enum Reveal {
     CenterIfOutside(Range),
     /// Always centre the range vertically in the viewport.
     Center(Range),
+    /// Scroll the range's first line to the top of the viewport.
+    AtTop(Range),
 }
 
 pub struct EditorView {
@@ -124,6 +126,11 @@ pub struct EditorView {
     lang: ViewLanguage,
     lsp_doc: Option<DocId>,
     lsp_buffer_version: u64,
+    ext_doc: crate::exthost::documents::DocMirror,
+    ext_last_selections: Vec<Selection>,
+    ext_last_visible: Range,
+    ext_last_options: (u32, bool),
+    ext_props_scheduled: bool,
     hover: HoverState,
     pub(crate) suggest: SuggestState,
     pub(crate) hints: HintsState,
@@ -155,10 +162,27 @@ impl EditorView {
             }
             _ => None,
         };
-        cx.on_release(|v, cx| {
+        let ext_uri = match path.as_deref() {
+            Some(p) => edoctsur_exthost::uri::file_uri(p),
+            None => crate::exthost::documents::untitled_uri(&format!("Untitled-{}", cx.entity_id().as_u64())),
+        };
+        let ext_doc = crate::exthost::documents::DocMirror::new(ext_uri, lang.id.clone());
+        let ext_last_selections = state.selections().to_vec();
+        let ext_last_options = (state.options.tab_size, state.options.insert_spaces);
+        let last_line = state.buffer.line_count().saturating_sub(1);
+        let ext_last_visible = Range {
+            start: Position { line: 0, column: 0 },
+            end: Position { line: last_line, column: state.buffer.line_len(last_line) },
+        };
+        let ed_id = format!("e{}", cx.entity_id().as_u64());
+        cx.on_release(move |v, cx| {
             if let (Some(doc), Some(lsp)) = (v.lsp_doc.take(), cx.try_global::<LanguageServersGlobal>()) {
                 let lsp = lsp.0.clone();
                 lsp.update(cx, |s, _| s.closed(doc));
+            }
+            if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+                let eh = eh.0.clone();
+                eh.update(cx, |s, _| s.documents_mut().unregister_view(&ed_id));
             }
         })
         .detach();
@@ -222,6 +246,11 @@ impl EditorView {
             lang,
             lsp_doc,
             lsp_buffer_version,
+            ext_doc,
+            ext_last_selections,
+            ext_last_visible,
+            ext_last_options,
+            ext_props_scheduled: false,
             hover: HoverState::default(),
             suggest: SuggestState::default(),
             hints: HintsState::default(),
@@ -239,6 +268,126 @@ impl EditorView {
 
     pub fn lsp_doc(&self) -> Option<DocId> {
         self.lsp_doc
+    }
+
+    pub fn ext_doc(&self) -> &crate::exthost::documents::DocMirror {
+        &self.ext_doc
+    }
+
+    pub(crate) fn set_ext_doc_uri(&mut self, uri: serde_json::Value) {
+        self.ext_doc.uri = uri;
+    }
+
+    /// Currently visible line range in the editor viewport.
+    pub(crate) fn visible_range(&self) -> Range {
+        let n = self.state.buffer.line_count();
+        let line_h = self.font.line_height.max(1.0);
+        let h = f32::from(self.bounds.size.height);
+        let first = ((self.scroll_y / line_h).floor().max(0.0) as u32).min(n.saturating_sub(1));
+        let last = if h > 0.0 {
+            (((self.scroll_y + h) / line_h).ceil() as u32)
+                .min(n)
+                .saturating_sub(1)
+                .max(first)
+        } else {
+            n.saturating_sub(1)
+        };
+        Range {
+            start: Position { line: first, column: 0 },
+            end: Position { line: last, column: self.state.buffer.line_len(last) },
+        }
+    }
+
+    pub(crate) fn set_selections(&mut self, sels: Vec<Selection>, cx: &mut Context<Self>) {
+        if sels.is_empty() {
+            return;
+        }
+        self.state.exec(Command::SetCursors(sels));
+        self.code_actions_on_cursor_or_edit(cx);
+        self.schedule_exthost_properties(cx);
+        self.last_input = Instant::now();
+        cx.notify();
+    }
+
+    pub(crate) fn set_editor_options(
+        &mut self,
+        tab_size: Option<u32>,
+        insert_spaces: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(t) = tab_size {
+            self.state.options.tab_size = t;
+        }
+        if let Some(s) = insert_spaces {
+            self.state.options.insert_spaces = s;
+        }
+        self.schedule_exthost_properties(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn reveal_range_mode(&mut self, range: Range, reveal_type: u32, cx: &mut Context<Self>) {
+        let clamped = Range {
+            start: self.state.buffer.clamp(range.start),
+            end: self.state.buffer.clamp(range.end),
+        };
+        self.reveal = match reveal_type {
+            1 => Reveal::Center(clamped),
+            2 => Reveal::CenterIfOutside(clamped),
+            3 => Reveal::AtTop(clamped),
+            _ => Reveal::CenterIfOutside(clamped),
+        };
+        self.schedule_exthost_properties(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn schedule_exthost_properties(&mut self, cx: &mut Context<Self>) {
+        if self.ext_props_scheduled {
+            return;
+        }
+        if !cx
+            .try_global::<crate::exthost::ExtHostGlobal>()
+            .is_some_and(|g| g.0.read(cx).is_running())
+        {
+            return;
+        }
+        self.ext_props_scheduled = true;
+        let me = cx.entity();
+        cx.defer(move |cx| {
+            me.update(cx, |v, cx| {
+                v.ext_props_scheduled = false;
+                v.flush_exthost_properties(cx);
+            });
+        });
+    }
+
+    fn flush_exthost_properties(&mut self, cx: &mut Context<Self>) {
+        let cur_sels = self.state.selections().to_vec();
+        let sels_delta = if cur_sels != self.ext_last_selections {
+            self.ext_last_selections = cur_sels.clone();
+            Some(cur_sels)
+        } else {
+            None
+        };
+        let cur_visible = self.visible_range();
+        let vis_delta = if cur_visible != self.ext_last_visible {
+            self.ext_last_visible = cur_visible;
+            Some(vec![cur_visible])
+        } else {
+            None
+        };
+        let cur_opts = (self.state.options.tab_size, self.state.options.insert_spaces);
+        let opts_delta = if cur_opts != self.ext_last_options {
+            self.ext_last_options = cur_opts;
+            Some(crate::exthost::documents::resolved_options(&self.state.options))
+        } else {
+            None
+        };
+        if sels_delta.is_some() || vis_delta.is_some() || opts_delta.is_some() {
+            let ed_id = crate::exthost::documents::editor_id(&cx.entity());
+            crate::exthost::documents::notify_editor_properties_changed(
+                &ed_id, opts_delta, sels_delta, vis_delta, cx,
+            );
+        }
     }
 
     /// The token kind (string, comment, ...) at a position; its line is tokenized first when painting has not got to it yet.
@@ -299,13 +448,21 @@ impl EditorView {
                 let lsp = lsp.0.clone();
                 lsp.update(cx, |s, _| s.saved(doc));
             }
+            crate::exthost::documents::notify_model_saved(&self.ext_doc.uri, cx);
             return;
         }
+        let old_ext_uri = self.ext_doc.uri.clone();
         self.close_lsp(cx);
         self.semantic_reset();
         self.path = Some(new_path.clone());
         self.lang = ViewLanguage::new(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, Some(&new_path));
         self.lsp_buffer_version = self.state.buffer.version();
+        self.ext_doc = crate::exthost::documents::DocMirror::new(
+            edoctsur_exthost::uri::file_uri(&new_path),
+            self.lang.id.clone(),
+        );
+        let ed_id = crate::exthost::documents::editor_id(&cx.entity());
+        crate::exthost::documents::notify_document_renamed(&ed_id, &old_ext_uri, self, cx);
         if let Some(lsp) = cx.try_global::<LanguageServersGlobal>() {
             let lsp = lsp.0.clone();
             let text = self.full_text();
@@ -369,7 +526,20 @@ impl EditorView {
     /// Something changed the text or the cursors: end any composition, show the cursor, scroll to it.
     pub(crate) fn edited(&mut self, cx: &mut Context<Self>) {
         self.lang.sync_edits(&mut self.state.buffer);
+        let (text_changes, is_undoing, is_redoing) = self.state.buffer.take_text_changes();
         let version = self.state.buffer.version();
+        if !text_changes.is_empty() {
+            self.ext_doc.version += 1;
+            crate::exthost::documents::notify_model_changed(
+                &self.ext_doc,
+                self.state.buffer.eol(),
+                &text_changes,
+                is_undoing,
+                is_redoing,
+                self.state.buffer.is_dirty(),
+                cx,
+            );
+        }
         if version != self.lsp_buffer_version {
             self.lsp_buffer_version = version;
             if let (Some(doc), Some(lsp)) = (self.lsp_doc, cx.try_global::<LanguageServersGlobal>()) {
@@ -386,6 +556,7 @@ impl EditorView {
         self.suggest_sync(cx);
         self.hints_sync(cx);
         self.code_actions_on_cursor_or_edit(cx);
+        self.schedule_exthost_properties(cx);
         self.marked = None;
         self.reveal = Reveal::Minimal;
         self.last_input = Instant::now();
@@ -408,6 +579,10 @@ impl EditorView {
 
     pub(crate) fn set_language_id(&mut self, id: &str, cx: &mut Context<Self>) {
         self.lang = ViewLanguage::with_id(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, id);
+        if self.ext_doc.lang != self.lang.id {
+            self.ext_doc.lang = self.lang.id.clone();
+            crate::exthost::documents::notify_language_changed(&self.ext_doc.uri, &self.ext_doc.lang, cx);
+        }
         cx.notify();
     }
 
@@ -531,6 +706,7 @@ impl EditorView {
         self.hover.hide(cx);
         self.scroll_y = (self.scroll_y + dy).clamp(0.0, self.max_scroll());
         self.scroll_x = (self.scroll_x + dx).max(0.0);
+        self.schedule_exthost_properties(cx);
         cx.notify();
     }
 
@@ -550,6 +726,7 @@ impl EditorView {
     pub(crate) fn select_to(&mut self, anchor: Position, head: Position, cx: &mut Context<Self>) {
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
         self.code_actions_on_cursor_or_edit(cx);
+        self.schedule_exthost_properties(cx);
         self.last_input = Instant::now();
         cx.notify();
     }
@@ -558,6 +735,7 @@ impl EditorView {
         let (anchor, head) = (self.state.buffer.clamp(range.start), self.state.buffer.clamp(range.end));
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
         self.code_actions_on_cursor_or_edit(cx);
+        self.schedule_exthost_properties(cx);
         self.reveal = Reveal::Minimal;
         self.last_input = Instant::now();
         cx.notify();
@@ -570,6 +748,7 @@ impl EditorView {
         let clamped = Range { start: anchor, end: head };
         self.state.exec(Command::SetCursors(vec![Selection { anchor, head }]));
         self.code_actions_on_cursor_or_edit(cx);
+        self.schedule_exthost_properties(cx);
         self.reveal = if always_center { Reveal::Center(clamped) } else { Reveal::CenterIfOutside(clamped) };
         self.last_input = Instant::now();
         cx.notify();
@@ -579,6 +758,7 @@ impl EditorView {
         let pos = self.state.buffer.clamp(pos);
         self.state.exec(Command::SetCursors(vec![Selection::caret(pos)]));
         self.code_actions_on_cursor_or_edit(cx);
+        self.schedule_exthost_properties(cx);
         self.reveal = Reveal::Minimal;
         self.last_input = Instant::now();
         cx.notify();
@@ -593,7 +773,11 @@ impl Focusable for EditorView {
 
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let was_focused = self.focused;
         self.focused = self.focus.is_focused(window);
+        if self.focused && !was_focused {
+            crate::exthost::documents::notify_active_editor(&cx.entity(), cx);
+        }
         let me = cx.entity();
         let hover = self.hover.render(self.bounds, &self.font, cx);
         let word_start = self.suggest.word_start().map(|(line, column)| self.point_at(window, Position { line, column }));
