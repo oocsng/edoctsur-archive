@@ -118,6 +118,7 @@ pub enum HostEvent {
 enum Cmd {
     Call {
         req: u32,
+        actor: String,
         rpc_id: u8,
         method: String,
         args: Vec<Value>,
@@ -218,6 +219,7 @@ impl HostHandle {
             .cmd_tx
             .send(Cmd::Call {
                 req,
+                actor: actor.to_owned(),
                 rpc_id,
                 method: method.to_owned(),
                 args,
@@ -250,6 +252,85 @@ impl HostHandle {
     /// Returns the child process id, if known.
     pub fn pid(&self) -> Option<u32> {
         self.pid
+    }
+
+    /// Creates an in-memory host handle and fake peer for tests (never spawns Node).
+    pub fn fake() -> (HostHandle, async_channel::Receiver<HostEvent>, FakeHost) {
+        let (event_tx, event_rx) = async_channel::unbounded();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let handle = HostHandle {
+            cmd_tx,
+            next_req: Arc::new(AtomicU32::new(1)),
+            pid: Some(0),
+        };
+        (handle, event_rx, FakeHost { event_tx, cmd_rx })
+    }
+}
+
+/// Reply channel for a [`FakeHostCmd::Call`].
+pub struct FakeReplyTx(oneshot::Sender<Result<Reply, RpcError>>);
+
+impl FakeReplyTx {
+    pub fn send(self, res: Result<Reply, RpcError>) {
+        let _ = self.0.send(res);
+    }
+}
+
+/// Command sent from the workbench to a [`FakeHost`].
+pub enum FakeHostCmd {
+    Call {
+        req: u32,
+        actor: String,
+        method: String,
+        args: Vec<Value>,
+        cancellable: bool,
+        reply: FakeReplyTx,
+    },
+    Cancel(u32),
+    Reply {
+        req: u32,
+        res: Result<Reply, String>,
+    },
+    Terminate,
+}
+
+/// Test peer paired with [`HostHandle::fake`].
+pub struct FakeHost {
+    event_tx: async_channel::Sender<HostEvent>,
+    cmd_rx: mpsc::UnboundedReceiver<Cmd>,
+}
+
+impl FakeHost {
+    pub fn send_event(&self, ev: HostEvent) {
+        let _ = self.event_tx.try_send(ev);
+    }
+
+    pub fn try_recv(&mut self) -> Option<FakeHostCmd> {
+        self.cmd_rx.try_recv().ok().map(Self::map_cmd)
+    }
+
+    fn map_cmd(cmd: Cmd) -> FakeHostCmd {
+        match cmd {
+            Cmd::Call {
+                req,
+                actor,
+                method,
+                args,
+                cancellable,
+                tx,
+                ..
+            } => FakeHostCmd::Call {
+                req,
+                actor,
+                method,
+                args,
+                cancellable,
+                reply: FakeReplyTx(tx),
+            },
+            Cmd::Cancel(req) => FakeHostCmd::Cancel(req),
+            Cmd::Reply { req, res } => FakeHostCmd::Reply { req, res },
+            Cmd::Terminate => FakeHostCmd::Terminate,
+        }
     }
 }
 
@@ -658,6 +739,7 @@ async fn handle_cmd(
             args,
             cancellable,
             tx,
+            ..
         } => {
             pending.insert(req, tx);
             let json = serde_json::to_string(&args).unwrap_or_else(|_| "[]".to_owned());

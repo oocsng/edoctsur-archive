@@ -23,6 +23,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.action.files.saveAs", title: "Save As...", category: Some("File") },
     CommandInfo { id: "workbench.action.closeActiveEditor", title: "Close Editor", category: Some("View") },
     CommandInfo { id: "workbench.action.quit", title: "Quit", category: None },
+    CommandInfo { id: "workbench.action.restartExtensionHost", title: "Restart Extension Host", category: Some("Developer") },
     CommandInfo { id: "workbench.action.showCommands", title: "Show All Commands", category: None },
     CommandInfo { id: "workbench.action.quickOpen", title: "Go to File...", category: None },
     CommandInfo { id: "workbench.action.gotoLine", title: "Go to Line/Column...", category: None },

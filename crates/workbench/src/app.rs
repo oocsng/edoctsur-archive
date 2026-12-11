@@ -97,6 +97,9 @@ pub struct Workbench {
     /// The chord message on the left of the status bar.
     pub(crate) chord_message: Option<String>,
     chord_message_hide: Option<gpui::Task<()>>,
+    /// Transient status-bar message (Code-OSS `notificationService.status`).
+    pub(crate) status_message: Option<String>,
+    status_message_hide: Option<gpui::Task<()>>,
     /// Leaves chord mode when no second key comes.
     chord_timeout: Option<gpui::Task<()>>,
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
@@ -178,9 +181,16 @@ impl Workbench {
         window.focus(&focus, cx);
         // Like VS Code, a chord ends when the window loses focus.
         cx.observe_window_activation(window, |wb, window, cx| {
-            if !window.is_window_active() && wb.chord.is_some() {
+            let active = window.is_window_active();
+            if !active && wb.chord.is_some() {
                 wb.leave_chord(cx);
                 cx.notify();
+            }
+            if !wb.auxiliary
+                && let Some(g) = cx.try_global::<crate::exthost::ExtHostGlobal>()
+            {
+                let svc = g.0.clone();
+                svc.read(cx).on_window_focus_changed(active, cx);
             }
         })
         .detach();
@@ -189,6 +199,17 @@ impl Workbench {
             let f = folder.clone();
             lsp.update(cx, |s, _| s.set_folder(f));
             cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
+        }
+        if let Some(oc) = cx.try_global::<crate::exthost::OutputChannelsGlobal>() {
+            let oc = oc.0.clone();
+            cx.observe(&oc, |_, _, cx| cx.notify()).detach();
+        }
+        if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+            let eh = eh.0.clone();
+            let f = folder.clone();
+            let win_handle = window.window_handle();
+            let weak_wb = cx.weak_entity();
+            eh.update(cx, |s, _| s.attach_workbench_if_unset(win_handle, weak_wb, f));
         }
         cx.on_release(|wb: &mut Workbench, cx| {
             wb.kill_all_terminals(cx);
@@ -223,6 +244,8 @@ impl Workbench {
             chord: None,
             chord_message: None,
             chord_message_hide: None,
+            status_message: None,
+            status_message_hide: None,
             chord_timeout: None,
             quick: None,
             command_history: crate::quick_input::CommandHistory::new(
@@ -785,9 +808,77 @@ impl Workbench {
         [file, self.folder_name(), Some("edoctsur".to_string())].into_iter().flatten().collect::<Vec<_>>().join(" - ")
     }
 
+    /// Shows a transient message on the left of the status bar (Code-OSS `notificationService.status`).
+    pub fn status_message(&mut self, text: impl Into<String>, hide_after: std::time::Duration, cx: &mut Context<Self>) {
+        self.status_message = Some(text.into());
+        self.status_message_hide = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(hide_after).await;
+            let _ = this.update(cx, |wb, cx| {
+                wb.status_message = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Schedules extension-host startup activation hooks after the first frame is painted:
+    /// `*` on the first frame, `onStartupFinished` 1 s later, and `workspaceContains:` on a background thread.
+    pub(crate) fn start_exthost_hooks(&self, window: &mut Window, _cx: &mut Context<Self>) {
+        if self.auxiliary {
+            return;
+        }
+        let folder = self.folder.clone();
+        window.on_next_frame(move |_window, cx| {
+            let Some(g) = cx.try_global::<crate::exthost::ExtHostGlobal>() else {
+                return;
+            };
+            let svc = g.0.clone();
+            svc.update(cx, |s, cx| s.fire("*", cx));
+
+            let svc_finished = svc.clone();
+            cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                cx.update(|cx| {
+                    svc_finished.update(cx, |s, cx| s.fire("onStartupFinished", cx));
+                });
+            })
+            .detach();
+
+            if let Some(root) = folder {
+                let svc_ws = svc.clone();
+                cx.spawn(async move |cx| {
+                    let files = cx
+                        .background_spawn(async move {
+                            let cancel = std::sync::atomic::AtomicBool::new(false);
+                            let mut list = edoctsur_search::list_files(
+                                &root,
+                                &edoctsur_search::SearchOptions::default(),
+                                &cancel,
+                            );
+                            list.truncate(20_000);
+                            list
+                        })
+                        .await;
+                    cx.update(|cx| {
+                        svc_ws.update(cx, |s, cx| s.fire_workspace_contains(&files, cx));
+                    });
+                })
+                .detach();
+            }
+        });
+    }
+
     /// Runs a command by its VS Code id; false when nothing here handles it.
     pub fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match id {
+            "workbench.action.restartExtensionHost" => {
+                if let Some(g) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+                    let svc = g.0.clone();
+                    svc.update(cx, |s, cx| s.restart(cx));
+                }
+            }
             "workbench.action.toggleSidebarVisibility" => self.layout.sidebar_visible = !self.layout.sidebar_visible,
             "workbench.action.togglePanel" => self.layout.panel_visible = !self.layout.panel_visible,
             // Code-OSS `panelActions.ts:307-316`.
@@ -914,6 +1005,11 @@ impl Workbench {
                         let lsp = lsp.0.clone();
                         let f = wb.folder.clone();
                         lsp.update(cx, |s, _| s.set_folder(f));
+                    }
+                    if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+                        let eh = eh.0.clone();
+                        let f = wb.folder.clone();
+                        eh.update(cx, |s, _| s.set_folder(f));
                     }
                     cx.notify();
                 })
@@ -1928,6 +2024,10 @@ pub(crate) fn install_icons(cx: &mut App, contribs: &edoctsur_extensions::Contri
 }
 
 pub(crate) fn quit_with_lsp_shutdown(cx: &mut App) {
+    if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
+        let entity = eh.0.clone();
+        entity.update(cx, |s, _| s.terminate());
+    }
     if let Some(lsp) = cx.try_global::<crate::lsp::LanguageServersGlobal>() {
         let entity = lsp.0.clone();
         let fut = entity.update(cx, |s, _| s.shutdown());
@@ -1993,6 +2093,7 @@ pub fn run(folder: Option<PathBuf>) {
             eprintln!("edoctsur: {w}");
         }
         let contribs = edoctsur_extensions::contributions(&exts);
+        cx.set_global(crate::exthost::ExtensionsGlobal(exts));
         cx.set_global(ContributionsGlobal(contribs.clone()));
         let wb_settings = crate::settings::load_workbench_settings();
         cx.set_global(CommandPaletteHistoryLimit(wb_settings.command_palette_history));
@@ -2028,6 +2129,10 @@ pub fn run(folder: Option<PathBuf>) {
             servers
         });
         cx.set_global(crate::lsp::LanguageServersGlobal(lsp));
+        let output_channels = cx.new(|_| crate::exthost::OutputChannels::new());
+        cx.set_global(crate::exthost::OutputChannelsGlobal(output_channels));
+        let exthost = cx.new(|_| crate::exthost::ExtHostService::new());
+        cx.set_global(crate::exthost::ExtHostGlobal(exthost));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 quit_with_lsp_shutdown(cx);
@@ -2043,7 +2148,10 @@ pub fn run(folder: Option<PathBuf>) {
             },
             move |window, cx| {
                 let wb = cx.new(|cx| Workbench::new(folder, window, cx));
-                wb.update(cx, |wb, cx| wb.maybe_offer_first_run_import(window, cx));
+                wb.update(cx, |wb, cx| {
+                    wb.maybe_offer_first_run_import(window, cx);
+                    wb.start_exthost_hooks(window, cx);
+                });
                 let closing = wb.clone();
                 window.on_window_should_close(cx, move |window, cx| closing.update(cx, |wb, cx| wb.should_close(window, cx)));
                 wb

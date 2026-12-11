@@ -7,6 +7,7 @@ pub mod context_menu;
 pub mod controls;
 pub mod editor_area;
 pub mod editor_view;
+pub mod exthost;
 pub mod explorer;
 pub mod file_icons;
 pub mod find_widget;

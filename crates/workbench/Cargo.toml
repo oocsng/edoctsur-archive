@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 edoctsur-editor = { version = "0.0.0", path = "../editor" }
+edoctsur-exthost = { version = "0.0.0", path = "../exthost" }
 edoctsur-extensions = { version = "0.0.0", path = "../extensions" }
 edoctsur-import = { version = "0.0.0", path = "../import" }
 edoctsur-lsp = { version = "0.0.0", path = "../lsp" }

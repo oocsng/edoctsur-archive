@@ -100,9 +100,22 @@ impl Workbench {
                                 this.run_command("workbench.actions.view.problems", window, cx);
                             })),
                     )
-                    .children(self.chord_message.clone().map(|m| {
-                        div().h_full().flex().items_center().mx(px(ITEM_MARGIN_X * s)).px(px(ITEM_PADDING_X * s)).child(m)
-                    })),
+                    .children(
+                        self.chord_message
+                            .as_ref()
+                            .or(self.status_message.as_ref())
+                            .cloned()
+                            .map(|m| {
+                                div()
+                                    .debug_selector(|| "status-bar-message".into())
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .mx(px(ITEM_MARGIN_X * s))
+                                    .px(px(ITEM_PADDING_X * s))
+                                    .child(m)
+                            }),
+                    ),
             )
             .child(
                 div()

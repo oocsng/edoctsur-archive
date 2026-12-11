@@ -1,0 +1,54 @@
+//! Routes incoming `MainThread*` RPC requests to their owning service module.
+
+use edoctsur_exthost::host::{Reply, Request};
+use gpui::{Context, Window};
+use serde_json::json;
+
+use crate::app::Workbench;
+use crate::exthost::{lifecycle, output, storage};
+
+pub enum Routed {
+    Now(Result<Reply, String>),
+    Later,
+}
+
+pub fn route(
+    req: Request,
+    wb: &mut Workbench,
+    window: &mut Window,
+    cx: &mut Context<Workbench>,
+) -> Routed {
+    match (req.actor, req.method.as_str()) {
+        ("MainThreadWindow", "$getInitialState") => lifecycle::window_get_initial_state(window),
+        ("MainThreadChatSkills", "$getTools") => Routed::Now(Ok(Reply::Json(json!([])))),
+        ("MainThreadLogger", _) => lifecycle::handle_logger(&req, cx),
+        ("MainThreadTelemetry", _) => Routed::Now(Ok(Reply::Empty)),
+        (
+            "MainThreadExtensionService",
+            "$onWillActivateExtension"
+            | "$onDidActivateExtension"
+            | "$onExtensionActivationError"
+            | "$onExtensionRuntimeError"
+            | "$setPerformanceMarks",
+        ) => lifecycle::handle_extension_service(&req, cx),
+        ("MainThreadConsole", "$logExtensionHostMessage") => lifecycle::handle_console(&req, cx),
+        ("MainThreadErrors", "$onUnexpectedError") => lifecycle::handle_errors(&req, cx),
+        ("MainThreadFileSystem", "$ensureActivation") => Routed::Now(Ok(Reply::Empty)),
+        ("MainThreadCommands", "$fireCommandActivationEvent") => {
+            lifecycle::handle_fire_command_activation(&req, cx)
+        }
+        (
+            "MainThreadStorage",
+            "$initializeExtensionStorage" | "$setValue" | "$registerExtensionStorageKeysToSync",
+        ) => storage::handle(&req, wb, cx),
+        (
+            "MainThreadOutputService",
+            "$register" | "$update" | "$reveal" | "$close" | "$dispose",
+        ) => output::handle(&req, wb, cx),
+        _ => {
+            let msg = format!("not implemented: {}.{}", req.actor, req.method);
+            output::append_exthost(cx, &msg);
+            Routed::Now(Err(msg))
+        }
+    }
+}

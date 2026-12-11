@@ -1,0 +1,1330 @@
+//! Lazy extension host service, request router, lifecycle actors, storage, and output channels.
+
+pub mod lifecycle;
+pub mod output;
+pub mod router;
+pub mod storage;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use edoctsur_exthost::activation::{self, is_code_extension};
+use edoctsur_exthost::host::{self, Call, HostConfig, HostEvent, HostHandle, StartError};
+use edoctsur_exthost::init_data::{ExtDesc, InitParams, WorkspaceDesc, init_data, workspace_dto};
+use edoctsur_exthost::locate::locate_code_oss;
+use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, WeakEntity};
+use serde_json::{Value, json};
+
+use crate::app::Workbench;
+use crate::notifications::{NotificationAction, Severity};
+use crate::settings::user_settings_path;
+
+pub use output::{ChannelId, ChannelSource, OutputChannels, OutputChannelsGlobal};
+
+const CRASH_WINDOW: Duration = Duration::from_secs(5 * 60);
+const CRASH_LIMIT: usize = 3;
+const AUTO_RESTART_STATUS_DURATION: Duration = Duration::from_secs(5);
+
+pub struct ExtensionsGlobal(pub Vec<edoctsur_extensions::Extension>);
+impl gpui::Global for ExtensionsGlobal {}
+
+pub struct ExtHostGlobal(pub Entity<ExtHostService>);
+impl gpui::Global for ExtHostGlobal {}
+
+type Starter = Box<
+    dyn Fn(HostConfig) -> Result<(HostHandle, async_channel::Receiver<HostEvent>), StartError>,
+>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostState {
+    Stopped,
+    Starting,
+    Running,
+}
+
+struct CrashTracker {
+    crashes: VecDeque<Instant>,
+}
+
+impl CrashTracker {
+    fn new() -> Self {
+        Self {
+            crashes: VecDeque::new(),
+        }
+    }
+
+    fn prune(&mut self, now: Instant) {
+        while let Some(&ts) = self.crashes.front() {
+            if now.saturating_duration_since(ts) > CRASH_WINDOW {
+                self.crashes.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn register_crash(&mut self, now: Instant) {
+        self.prune(now);
+        self.crashes.push_back(now);
+    }
+
+    fn should_automatically_restart(&mut self, now: Instant) -> bool {
+        self.prune(now);
+        self.crashes.len() < CRASH_LIMIT
+    }
+}
+
+/// Returns all scanned code extensions (have `main` and are not in `BUILTIN_COVERED`).
+pub fn code_extensions(cx: &App) -> Vec<ExtDesc> {
+    let Some(g) = cx.try_global::<ExtensionsGlobal>() else {
+        return Vec::new();
+    };
+    g.0.iter()
+        .filter(|ext| is_code_extension(&ext.manifest, &ext.id))
+        .map(|ext| ExtDesc {
+            id: ext.id.clone(),
+            dir: ext.dir.clone(),
+            manifest: ext.manifest.clone(),
+            builtin: ext.builtin,
+        })
+        .collect()
+}
+
+/// Stable FNV-1a 64-bit lowercase hex hash of the case-folded absolute folder path.
+pub fn workspace_id(folder: &Path) -> String {
+    let abs = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let folded = abs.to_string_lossy().to_lowercase();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in folded.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Base data directory under `%APPDATA%\edoctsur` (parent of `User`).
+pub fn data_dir() -> PathBuf {
+    user_settings_path()
+        .and_then(|p| p.parent()?.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| std::env::temp_dir().join("edoctsur"))
+}
+
+fn default_starter(
+    cfg: HostConfig,
+) -> Result<(HostHandle, async_channel::Receiver<HostEvent>), StartError> {
+    let env_dir = std::env::var_os("EDOCTSUR_CODE_OSS").map(PathBuf::from);
+    let resources = crate::resources::resources_dir();
+    let dev_cache = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.cache/code-oss");
+    let Some(code_oss) = locate_code_oss(env_dir, &resources, &dev_cache) else {
+        return Err(StartError::CodeOssNotFound);
+    };
+    host::start(HostConfig {
+        node: cfg.node,
+        code_oss,
+        init_data: cfg.init_data,
+    })
+}
+
+fn empty_config_model() -> Value {
+    json!({
+        "contents": {},
+        "keys": [],
+        "overrides": [],
+    })
+}
+
+fn empty_configuration_init_data() -> Value {
+    json!({
+        "defaults": empty_config_model(),
+        "policy": empty_config_model(),
+        "application": empty_config_model(),
+        "userLocal": empty_config_model(),
+        "userRemote": empty_config_model(),
+        "workspace": empty_config_model(),
+        "folders": [],
+        "configurationScopes": [],
+    })
+}
+
+pub struct ExtHostService {
+    starter: Starter,
+    data_dir: PathBuf,
+    folder: Option<PathBuf>,
+    state: HostState,
+    handle: Option<HostHandle>,
+    generation: u64,
+    queued_events: Vec<String>,
+    crash_tracker: CrashTracker,
+    missing_notified: bool,
+    storage: storage::ExtensionStorage,
+    workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
+    _event_task: Option<gpui::Task<()>>,
+}
+
+impl ExtHostService {
+    pub fn new() -> Self {
+        let base = data_dir();
+        let storage = storage::ExtensionStorage::new(base.join("globalStorage"), None);
+        Self {
+            starter: Box::new(default_starter),
+            data_dir: base,
+            folder: None,
+            state: HostState::Stopped,
+            handle: None,
+            generation: 0,
+            queued_events: Vec::new(),
+            crash_tracker: CrashTracker::new(),
+            missing_notified: false,
+            storage,
+            workbench: None,
+            _event_task: None,
+        }
+    }
+
+    /// Test-only constructor injecting a custom host starter (never spawns Node).
+    #[cfg(test)]
+    pub fn with_starter(
+        starter: impl Fn(HostConfig) -> Result<(HostHandle, async_channel::Receiver<HostEvent>), StartError>
+            + 'static,
+    ) -> Self {
+        let base = std::env::temp_dir().join(format!(
+            "edoctsur-exthost-svc-{}",
+            std::process::id()
+        ));
+        let storage = storage::ExtensionStorage::new(base.join("globalStorage"), None);
+        Self {
+            starter: Box::new(starter),
+            data_dir: base,
+            folder: None,
+            state: HostState::Stopped,
+            handle: None,
+            generation: 0,
+            queued_events: Vec::new(),
+            crash_tracker: CrashTracker::new(),
+            missing_notified: false,
+            storage,
+            workbench: None,
+            _event_task: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_data_dir(mut self, dir: PathBuf) -> Self {
+        let ws_dir = self
+            .folder
+            .as_deref()
+            .map(|f| dir.join("workspaceStorage").join(workspace_id(f)));
+        self.storage = storage::ExtensionStorage::new(dir.join("globalStorage"), ws_dir);
+        self.data_dir = dir;
+        self
+    }
+
+    pub fn attach_workbench(
+        &mut self,
+        window: AnyWindowHandle,
+        wb: WeakEntity<Workbench>,
+        folder: Option<PathBuf>,
+    ) {
+        self.workbench = Some((window, wb));
+        self.set_folder(folder);
+    }
+
+    pub fn attach_workbench_if_unset(
+        &mut self,
+        window: AnyWindowHandle,
+        wb: WeakEntity<Workbench>,
+        folder: Option<PathBuf>,
+    ) {
+        if self.workbench.is_none() {
+            self.attach_workbench(window, wb, folder);
+        }
+    }
+
+    pub fn set_folder(&mut self, folder: Option<PathBuf>) {
+        if self.folder == folder {
+            return;
+        }
+        let ws_dir = folder
+            .as_deref()
+            .map(|f| self.data_dir.join("workspaceStorage").join(workspace_id(f)));
+        self.storage.set_workspace_dir(ws_dir);
+        self.folder = folder;
+    }
+
+    pub fn storage(&self) -> &storage::ExtensionStorage {
+        &self.storage
+    }
+
+    pub fn storage_mut(&mut self) -> &mut storage::ExtensionStorage {
+        &mut self.storage
+    }
+
+    pub fn schedule_storage_flush(&mut self, cx: &mut Context<Self>) {
+        self.storage.schedule_flush(cx);
+    }
+
+    pub fn flush_storage(&mut self) {
+        self.storage.flush_now();
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.state == HostState::Running
+    }
+
+    pub fn call(&self, actor: &str, method: &str, args: Vec<Value>) -> Option<Call> {
+        if self.state != HostState::Running {
+            return None;
+        }
+        self.handle
+            .as_ref()
+            .map(|h| h.call(actor, method, args))
+    }
+
+    /// Sends a fire-and-forget RPC call without dropping `Call` (which would send `Cancel`).
+    pub fn call_detached(
+        &self,
+        actor: &str,
+        method: &str,
+        args: Vec<Value>,
+        cx: &App,
+    ) {
+        if let Some(call) = self.call(actor, method, args) {
+            cx.background_spawn(async move {
+                let _ = call.await;
+            })
+            .detach();
+        }
+    }
+
+    /// Fires an activation event. Starts the host lazily if any code extension listens to it.
+    pub fn fire(&mut self, event: &str, cx: &mut Context<Self>) {
+        let exts = code_extensions(cx);
+        if activation::matching(&exts, event).is_empty() {
+            return;
+        }
+        match self.state {
+            HostState::Running => {
+                self.send_activate_by_event(event, cx);
+            }
+            HostState::Starting => {
+                self.queued_events.push(event.to_owned());
+            }
+            HostState::Stopped => {
+                self.queued_events.push(event.to_owned());
+                self.start_host(cx);
+            }
+        }
+    }
+
+    /// Evaluates `workspaceContains:` patterns against folder-relative file paths and fires matching events.
+    pub fn fire_workspace_contains(&mut self, files: &[PathBuf], cx: &mut Context<Self>) {
+        if files.is_empty() {
+            return;
+        }
+        let exts = code_extensions(cx);
+        let matched_ids = activation::workspace_contains(&exts, files);
+        if matched_ids.is_empty() {
+            return;
+        }
+        let mut events = Vec::new();
+        for ext in &exts {
+            if !matched_ids.contains(&ext.id) {
+                continue;
+            }
+            for ev in activation::activation_events(&ext.manifest) {
+                if ev.starts_with("workspaceContains:") && !events.contains(&ev) {
+                    // Verify this specific pattern matched.
+                    let probe = ExtDesc {
+                        id: ext.id.clone(),
+                        dir: ext.dir.clone(),
+                        manifest: json!({
+                            "main": "./x.js",
+                            "activationEvents": [ev],
+                        }),
+                        builtin: ext.builtin,
+                    };
+                    if !activation::workspace_contains(&[probe], files).is_empty() {
+                        events.push(ev);
+                    }
+                }
+            }
+        }
+        for ev in events {
+            self.fire(&ev, cx);
+        }
+    }
+
+    pub fn on_window_focus_changed(&self, focused: bool, cx: &App) {
+        self.call_detached(
+            "ExtHostWindow",
+            "$onDidChangeWindowFocus",
+            vec![json!(focused)],
+            cx,
+        );
+    }
+
+    pub fn restart(&mut self, cx: &mut Context<Self>) {
+        self.stop_current();
+        self.missing_notified = false;
+        self.start_host(cx);
+    }
+
+    pub fn terminate(&mut self) {
+        self.stop_current();
+        self.storage.flush_now();
+    }
+
+    fn stop_current(&mut self) {
+        self.generation += 1;
+        self.state = HostState::Stopped;
+        self._event_task = None;
+        if let Some(handle) = self.handle.take() {
+            handle.terminate();
+        }
+    }
+
+    fn workspace_desc(&self) -> Option<WorkspaceDesc> {
+        self.folder.as_ref().map(|folder| {
+            let name = folder
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("workspace")
+                .to_owned();
+            WorkspaceDesc {
+                id: workspace_id(folder),
+                name,
+                folder: folder.clone(),
+            }
+        })
+    }
+
+    fn start_host(&mut self, cx: &mut Context<Self>) {
+        let exts = code_extensions(cx);
+        let ws = self.workspace_desc();
+        let global_storage = self.data_dir.join("globalStorage");
+        let workspace_storage = ws
+            .as_ref()
+            .map(|w| self.data_dir.join("workspaceStorage").join(&w.id));
+        let logs = self.data_dir.join("logs").join("exthost");
+        let _ = std::fs::create_dir_all(&global_storage);
+        if let Some(ref ws_dir) = workspace_storage {
+            let _ = std::fs::create_dir_all(ws_dir);
+        }
+        let _ = std::fs::create_dir_all(&logs);
+
+        let data = init_data(&InitParams {
+            extensions: exts,
+            workspace: ws,
+            global_storage,
+            workspace_storage,
+            logs,
+            parent_pid: std::process::id(),
+        });
+
+        let cfg = HostConfig {
+            node: PathBuf::from("node"),
+            code_oss: PathBuf::new(),
+            init_data: data,
+        };
+
+        match (self.starter)(cfg) {
+            Ok((handle, rx)) => {
+                self.generation += 1;
+                let gen_id = self.generation;
+                self.state = HostState::Starting;
+                self.handle = Some(handle);
+                self._event_task = Some(cx.spawn(async move |this, cx| {
+                    while let Ok(ev) = rx.recv().await {
+                        if let HostEvent::Request(req) = ev {
+                            // Route outside `this.update` so MainThread services (storage, commands,
+                            // output, etc.) can freely read/update `ExtHostService` without re-entrancy.
+                            let info = this.read_with(cx, |svc, _| {
+                                if svc.generation != gen_id {
+                                    None
+                                } else {
+                                    Some((svc.handle.clone(), svc.workbench.clone()))
+                                }
+                            });
+                            let Ok(Some((handle, workbench))) = info else {
+                                break;
+                            };
+                            let req_id = req.req;
+                            let routed = if let Some((win, weak_wb)) = workbench {
+                                win.update(cx, |_, window, cx| {
+                                    weak_wb
+                                        .update(cx, |wb, cx| router::route(req, wb, window, cx))
+                                        .ok()
+                                })
+                                .ok()
+                                .flatten()
+                                .unwrap_or_else(|| {
+                                    router::Routed::Now(Err("workbench unavailable".to_owned()))
+                                })
+                            } else {
+                                router::Routed::Now(Err("workbench unavailable".to_owned()))
+                            };
+                            if let (Some(handle), router::Routed::Now(res)) = (handle, routed) {
+                                handle.reply(req_id, res);
+                            }
+                            continue;
+                        }
+                        let cont = this.update(cx, |svc, cx| {
+                            if svc.generation != gen_id {
+                                return false;
+                            }
+                            svc.handle_event(ev, cx);
+                            svc.generation == gen_id
+                        });
+                        if !matches!(cont, Ok(true)) {
+                            break;
+                        }
+                    }
+                }));
+            }
+            Err(err) => {
+                self.state = HostState::Stopped;
+                self.queued_events.clear();
+                self.handle_start_error(err, cx);
+            }
+        }
+    }
+
+    fn handle_start_error(&mut self, err: StartError, cx: &mut Context<Self>) {
+        let msg = match err {
+            StartError::NodeNotFound => {
+                "Extensions that run code need Node.js on PATH. Install Node.js, then restart edoctsur."
+                    .to_owned()
+            }
+            StartError::CodeOssNotFound => {
+                "The extension host isn't built. Run tools/exthost/fetch-code-oss.sh, or set EDOCTSUR_CODE_OSS."
+                    .to_owned()
+            }
+            StartError::Io(e) => format!("Failed to start extension host: {e}"),
+        };
+        output::append_exthost(cx, &msg);
+        if !self.missing_notified {
+            self.missing_notified = true;
+            self.notify_workbench(Severity::Warning, msg, Vec::new(), cx);
+        }
+    }
+
+    fn handle_event(&mut self, ev: HostEvent, cx: &mut Context<Self>) {
+        match ev {
+            HostEvent::Ready => {
+                self.state = HostState::Running;
+                self.run_startup_sequence(cx);
+            }
+            HostEvent::Request(_) | HostEvent::Cancel { .. } => {}
+            HostEvent::Exited { code, stderr_tail } => {
+                self.handle_exited(code, stderr_tail, cx);
+            }
+        }
+    }
+
+    fn run_startup_sequence(&mut self, cx: &mut Context<Self>) {
+        let ws_val = self
+            .workspace_desc()
+            .as_ref()
+            .map(workspace_dto)
+            .unwrap_or(Value::Null);
+        // 1. ExtHostWorkspace.$initializeWorkspace(workspace_dto(folder) | null, true)
+        self.call_detached(
+            "ExtHostWorkspace",
+            "$initializeWorkspace",
+            vec![ws_val, json!(true)],
+            cx,
+        );
+        // 2. ExtHostConfiguration.$initializeConfiguration (empty models until Task 5)
+        self.call_detached(
+            "ExtHostConfiguration",
+            "$initializeConfiguration",
+            vec![empty_configuration_init_data()],
+            cx,
+        );
+        // 3. ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta (empty until Task 6)
+        self.call_detached(
+            "ExtHostDocumentsAndEditors",
+            "$acceptDocumentsAndEditorsDelta",
+            vec![json!({})],
+            cx,
+        );
+        // 4. Queued activation events in order
+        let queued = std::mem::take(&mut self.queued_events);
+        for ev in queued {
+            self.send_activate_by_event(&ev, cx);
+        }
+    }
+
+    fn send_activate_by_event(&self, event: &str, cx: &App) {
+        self.call_detached(
+            "ExtHostExtensionService",
+            "$activateByEvent",
+            vec![json!(event), json!(0)],
+            cx,
+        );
+    }
+
+    fn handle_exited(&mut self, code: Option<i32>, stderr_tail: String, cx: &mut Context<Self>) {
+        self.state = HostState::Stopped;
+        self.handle = None;
+        self._event_task = None;
+
+        let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
+        output::append_exthost(
+            cx,
+            &format!("Extension host terminated unexpectedly. Code: {code_str}"),
+        );
+        let trimmed_stderr = stderr_tail.trim();
+        if !trimmed_stderr.is_empty() {
+            output::append_exthost(cx, trimmed_stderr);
+        }
+
+        if code == Some(55) {
+            self.notify_workbench(
+                Severity::Error,
+                "Extension host cannot start: version mismatch.".to_owned(),
+                Vec::new(),
+                cx,
+            );
+            return;
+        }
+
+        let now = Instant::now();
+        self.crash_tracker.register_crash(now);
+        if self.crash_tracker.should_automatically_restart(now) {
+            self.status_message_workbench(
+                "The extension host terminated unexpectedly. Restarting...".to_owned(),
+                AUTO_RESTART_STATUS_DURATION,
+                cx,
+            );
+            self.start_host(cx);
+        } else {
+            let restart_action = NotificationAction {
+                id: "workbench.action.restartExtensionHost",
+                label: "Restart Extension Host".to_owned(),
+                run: Rc::new(|wb, window, cx| {
+                    wb.run_command("workbench.action.restartExtensionHost", window, cx);
+                }),
+            };
+            self.notify_workbench(
+                Severity::Error,
+                "Extension host terminated unexpectedly 3 times within the last 5 minutes."
+                    .to_owned(),
+                vec![restart_action],
+                cx,
+            );
+        }
+    }
+
+    fn notify_workbench(
+        &self,
+        severity: Severity,
+        message: String,
+        actions: Vec<NotificationAction>,
+        cx: &mut App,
+    ) {
+        if let Some((win, weak_wb)) = self.workbench.clone() {
+            let _ = win.update(cx, |_, window, cx| {
+                let _ = weak_wb.update(cx, |wb, cx| {
+                    wb.notify(severity, message, actions, window, cx);
+                });
+            });
+        }
+    }
+
+    fn status_message_workbench(&self, message: String, hide_after: Duration, cx: &mut App) {
+        if let Some((win, weak_wb)) = self.workbench.clone() {
+            let _ = win.update(cx, |_, _window, cx| {
+                let _ = weak_wb.update(cx, |wb, cx| {
+                    wb.status_message(message, hide_after, cx);
+                });
+            });
+        }
+    }
+}
+
+impl Default for ExtHostService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colors::ThemeGlobal;
+    use crate::exthost::output::EXTENSION_HOST_CHANNEL;
+    use crate::scale::UiScale;
+    use edoctsur_exthost::host::{FakeHost, FakeHostCmd, Reply, Request};
+    use edoctsur_exthost::uri::file_uri;
+    use edoctsur_extensions::Extension;
+    use edoctsur_theme::Theme;
+    use gpui::{TestAppContext, VisualTestContext};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    fn load_dark_2026() -> Theme {
+        Theme::load(
+            &crate::resources::resources_dir()
+                .join("extensions/theme-defaults/themes/2026-dark.json"),
+            "vs-dark",
+        )
+        .unwrap()
+    }
+
+    fn ext(id: &str, manifest: Value) -> Extension {
+        Extension {
+            id: id.to_owned(),
+            dir: PathBuf::from(format!("C:/fixture/ext/{id}")),
+            builtin: false,
+            manifest,
+        }
+    }
+
+    fn code_ext(id: &str, events: &[&str]) -> Extension {
+        ext(
+            id,
+            json!({
+                "name": id,
+                "publisher": "acme",
+                "version": "1.0.0",
+                "main": "./out/ext.js",
+                "activationEvents": events,
+            }),
+        )
+    }
+
+    fn setup(
+        cx: &mut TestAppContext,
+        exts: Vec<Extension>,
+        folder: Option<PathBuf>,
+        svc: ExtHostService,
+    ) -> (
+        Entity<ExtHostService>,
+        Entity<OutputChannels>,
+        Entity<Workbench>,
+        &mut VisualTestContext,
+    ) {
+        let oc = cx.new(|_| OutputChannels::new());
+        let eh = cx.new(|_| svc);
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(load_dark_2026()));
+            cx.set_global(UiScale(1.0));
+            cx.set_global(ExtensionsGlobal(exts));
+            cx.set_global(OutputChannelsGlobal(oc.clone()));
+            cx.set_global(ExtHostGlobal(eh.clone()));
+        });
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(folder, window, cx));
+        vcx.run_until_parked();
+        (eh, oc, wb, vcx)
+    }
+
+    fn drain_calls(host: &mut FakeHost) -> Vec<(String, String, Vec<Value>)> {
+        let mut out = Vec::new();
+        while let Some(cmd) = host.try_recv() {
+            if let FakeHostCmd::Call {
+                actor,
+                method,
+                args,
+                reply,
+                ..
+            } = cmd
+            {
+                reply.send(Ok(Reply::Empty));
+                out.push((actor, method, args));
+            }
+        }
+        out
+    }
+
+    #[gpui::test]
+    fn no_code_extensions_never_starts(cx: &mut TestAppContext) {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let starts_c = starts.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            starts_c.fetch_add(1, Ordering::SeqCst);
+            let (h, rx, _fake) = HostHandle::fake();
+            Ok((h, rx))
+        });
+
+        let declarative = vec![ext(
+            "acme.theme",
+            json!({
+                "name": "theme",
+                "publisher": "acme",
+                "contributes": { "themes": [{ "label": "Warm", "path": "./t.json" }] }
+            }),
+        )];
+
+        let (eh, _, _, vcx) = setup(cx, declarative, None, svc);
+        eh.update(vcx, |s, cx| {
+            s.fire("*", cx);
+            s.fire("onStartupFinished", cx);
+            s.fire("onLanguage:rust", cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+        assert!(!eh.read_with(vcx, |s, _| s.is_running()));
+    }
+
+    #[gpui::test]
+    fn first_matching_event_starts_once(cx: &mut TestAppContext) {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let starts_c = starts.clone();
+        let fakes: Rc<RefCell<Vec<FakeHost>>> = Rc::new(RefCell::new(Vec::new()));
+        let fakes_c = fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            starts_c.fetch_add(1, Ordering::SeqCst);
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.borrow_mut().push(fake);
+            Ok((h, rx))
+        });
+
+        let exts = vec![
+            code_ext("acme.one", &["onLanguage:rust"]),
+            code_ext("acme.two", &["onCommand:acme.run"]),
+        ];
+        let (eh, _, _, vcx) = setup(cx, exts, None, svc);
+
+        eh.update(vcx, |s, cx| {
+            s.fire("onLanguage:rust", cx);
+            s.fire("onCommand:acme.run", cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+
+        fakes.borrow()[0].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+        assert!(eh.read_with(vcx, |s, _| s.is_running()));
+
+        let calls = drain_calls(&mut fakes.borrow_mut()[0]);
+        let activations: Vec<_> = calls
+            .iter()
+            .filter(|(a, m, _)| a == "ExtHostExtensionService" && m == "$activateByEvent")
+            .map(|(_, _, args)| args.clone())
+            .collect();
+        assert_eq!(
+            activations,
+            vec![
+                vec![json!("onLanguage:rust"), json!(0)],
+                vec![json!("onCommand:acme.run"), json!(0)],
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn startup_sequence(cx: &mut TestAppContext) {
+        let fakes: Rc<RefCell<Vec<FakeHost>>> = Rc::new(RefCell::new(Vec::new()));
+        let fakes_c = fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.borrow_mut().push(fake);
+            Ok((h, rx))
+        });
+
+        let folder = PathBuf::from("C:/fixture/demo");
+        let exts = vec![code_ext("acme.eager", &["*"])];
+        let (eh, _, _, vcx) = setup(cx, exts, Some(folder.clone()), svc);
+
+        eh.update(vcx, |s, cx| s.fire("*", cx));
+        vcx.run_until_parked();
+        fakes.borrow()[0].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+
+        let calls = drain_calls(&mut fakes.borrow_mut()[0]);
+        assert_eq!(calls.len(), 4);
+        assert_eq!(calls[0].0, "ExtHostWorkspace");
+        assert_eq!(calls[0].1, "$initializeWorkspace");
+        assert_eq!(calls[0].2[0]["name"], "demo");
+        assert_eq!(calls[0].2[1], json!(true));
+
+        assert_eq!(calls[1].0, "ExtHostConfiguration");
+        assert_eq!(calls[1].1, "$initializeConfiguration");
+        for key in [
+            "defaults",
+            "policy",
+            "application",
+            "userLocal",
+            "userRemote",
+            "workspace",
+        ] {
+            assert!(calls[1].2[0].get(key).is_some(), "missing config model {key}");
+        }
+
+        assert_eq!(calls[2].0, "ExtHostDocumentsAndEditors");
+        assert_eq!(calls[2].1, "$acceptDocumentsAndEditorsDelta");
+
+        assert_eq!(calls[3].0, "ExtHostExtensionService");
+        assert_eq!(calls[3].1, "$activateByEvent");
+        assert_eq!(calls[3].2, vec![json!("*"), json!(0)]);
+    }
+
+    #[gpui::test]
+    fn unknown_actor_gets_not_implemented(cx: &mut TestAppContext) {
+        let fakes: Rc<RefCell<Vec<FakeHost>>> = Rc::new(RefCell::new(Vec::new()));
+        let fakes_c = fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.borrow_mut().push(fake);
+            Ok((h, rx))
+        });
+
+        let exts = vec![code_ext("acme.eager", &["*"])];
+        let (eh, oc, _, vcx) = setup(cx, exts, None, svc);
+        eh.update(vcx, |s, cx| s.fire("*", cx));
+        vcx.run_until_parked();
+
+        fakes.borrow()[0].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+        let _ = drain_calls(&mut fakes.borrow_mut()[0]);
+
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 42,
+            actor: "MainThreadTreeViews",
+            method: "$registerTreeViewDataProvider".into(),
+            args: vec![],
+            buffers: vec![],
+        }));
+        vcx.run_until_parked();
+
+        let expected = "not implemented: MainThreadTreeViews.$registerTreeViewDataProvider";
+        let cmd = fakes.borrow_mut()[0]
+            .try_recv()
+            .expect("expected reply command");
+        match cmd {
+            FakeHostCmd::Reply { req, res } => {
+                assert_eq!(req, 42);
+                assert_eq!(res, Err(expected.to_owned()));
+            }
+            _ => panic!("expected FakeHostCmd::Reply"),
+        }
+
+        let lines = oc.read_with(vcx, |c, _| c.lines(EXTENSION_HOST_CHANNEL).to_vec());
+        assert!(
+            lines.iter().any(|l| l == expected),
+            "expected {expected:?} in Extension Host channel, got {lines:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn crash_auto_restarts_below_limit(cx: &mut TestAppContext) {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let starts_c = starts.clone();
+        let fakes: Rc<RefCell<Vec<FakeHost>>> = Rc::new(RefCell::new(Vec::new()));
+        let fakes_c = fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            starts_c.fetch_add(1, Ordering::SeqCst);
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.borrow_mut().push(fake);
+            Ok((h, rx))
+        });
+
+        let exts = vec![code_ext("acme.eager", &["*"])];
+        let (eh, oc, wb, vcx) = setup(cx, exts, None, svc);
+        eh.update(vcx, |s, cx| s.fire("*", cx));
+        vcx.run_until_parked();
+        fakes.borrow()[0].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+        let _ = drain_calls(&mut fakes.borrow_mut()[0]);
+
+        // Crash 1 -> auto-restarts with 5s status message and no notification.
+        fakes.borrow()[0].send_event(HostEvent::Exited {
+            code: Some(1),
+            stderr_tail: "fatal error line".into(),
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.status_message.clone()).as_deref(),
+            Some("The extension host terminated unexpectedly. Restarting...")
+        );
+        assert!(wb.read_with(vcx, |wb, _| wb.notifications.items.is_empty()));
+
+        // Extension Host output channel shows exit code and stderr tail.
+        let lines = oc.read_with(vcx, |c, _| c.lines(EXTENSION_HOST_CHANNEL).to_vec());
+        assert!(lines.iter().any(|l| l.contains('1')));
+        assert!(lines.iter().any(|l| l.contains("fatal error line")));
+
+        // Second host reaches Ready -> startup sequence runs again.
+        fakes.borrow()[1].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+        let calls = drain_calls(&mut fakes.borrow_mut()[1]);
+        assert!(calls.len() >= 3);
+        assert_eq!(calls[0].0, "ExtHostWorkspace");
+        assert_eq!(calls[1].0, "ExtHostConfiguration");
+        assert_eq!(calls[2].0, "ExtHostDocumentsAndEditors");
+
+        // Status message clears after 5 s.
+        vcx.background_executor.advance_clock(Duration::from_secs(5));
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.status_message.is_none()));
+    }
+
+    #[gpui::test]
+    fn third_crash_in_5_minutes_prompts(cx: &mut TestAppContext) {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let starts_c = starts.clone();
+        let fakes: Rc<RefCell<Vec<FakeHost>>> = Rc::new(RefCell::new(Vec::new()));
+        let fakes_c = fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            starts_c.fetch_add(1, Ordering::SeqCst);
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.borrow_mut().push(fake);
+            Ok((h, rx))
+        });
+
+        let exts = vec![code_ext("acme.eager", &["*"])];
+        let (eh, _, wb, vcx) = setup(cx, exts, None, svc);
+        eh.update(vcx, |s, cx| s.fire("*", cx));
+        vcx.run_until_parked();
+
+        // Crash 1 & 2 auto-restart.
+        for i in 0..2 {
+            fakes.borrow()[i].send_event(HostEvent::Exited {
+                code: Some(1),
+                stderr_tail: String::new(),
+            });
+            vcx.run_until_parked();
+        }
+        assert_eq!(starts.load(Ordering::SeqCst), 3);
+        assert!(wb.read_with(vcx, |wb, _| wb.notifications.items.is_empty()));
+
+        // Crash 3 does NOT auto-restart and shows one Error notification with "Restart Extension Host".
+        fakes.borrow()[2].send_event(HostEvent::Exited {
+            code: Some(1),
+            stderr_tail: String::new(),
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(starts.load(Ordering::SeqCst), 3);
+        assert!(!eh.read_with(vcx, |s, _| s.is_running()));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.notifications.items.len(), 1);
+            let n = &wb.notifications.items[0];
+            assert_eq!(n.severity, Severity::Error);
+            assert_eq!(
+                n.message,
+                "Extension host terminated unexpectedly 3 times within the last 5 minutes."
+            );
+            assert_eq!(n.actions.len(), 1);
+            assert_eq!(n.actions[0].label, "Restart Extension Host");
+        });
+    }
+
+    #[gpui::test]
+    fn missing_node_or_code_oss_notifies_once(cx: &mut TestAppContext) {
+        // Case 1: NodeNotFound
+        {
+            let svc = ExtHostService::with_starter(|_| Err(StartError::NodeNotFound));
+            let exts = vec![code_ext("acme.eager", &["*", "onStartupFinished"])];
+            let (eh, _, wb, vcx) = setup(cx, exts, None, svc);
+
+            eh.update(vcx, |s, cx| {
+                s.fire("*", cx);
+                s.fire("onStartupFinished", cx);
+            });
+            vcx.run_until_parked();
+
+            wb.read_with(vcx, |wb, _| {
+                assert_eq!(wb.notifications.items.len(), 1);
+                let n = &wb.notifications.items[0];
+                assert_eq!(n.severity, Severity::Warning);
+                assert_eq!(
+                    n.message,
+                    "Extensions that run code need Node.js on PATH. Install Node.js, then restart edoctsur."
+                );
+            });
+        }
+
+        // Case 2: CodeOssNotFound
+        {
+            let svc = ExtHostService::with_starter(|_| Err(StartError::CodeOssNotFound));
+            let exts = vec![code_ext("acme.eager", &["*", "onStartupFinished"])];
+            let (eh, _, wb, vcx) = setup(cx, exts, None, svc);
+
+            eh.update(vcx, |s, cx| {
+                s.fire("*", cx);
+                s.fire("onStartupFinished", cx);
+            });
+            vcx.run_until_parked();
+
+            wb.read_with(vcx, |wb, _| {
+                assert_eq!(wb.notifications.items.len(), 1);
+                let n = &wb.notifications.items[0];
+                assert_eq!(n.severity, Severity::Warning);
+                assert_eq!(
+                    n.message,
+                    "The extension host isn't built. Run tools/exthost/fetch-code-oss.sh, or set EDOCTSUR_CODE_OSS."
+                );
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn storage_roundtrip(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_path_buf();
+        let folder = PathBuf::from("C:/fixture/ws-storage");
+        let ws_id = workspace_id(&folder);
+
+        let fakes: Rc<RefCell<Vec<FakeHost>>> = Rc::new(RefCell::new(Vec::new()));
+        let fakes_c = fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.borrow_mut().push(fake);
+            Ok((h, rx))
+        })
+        .with_data_dir(data_dir.clone());
+
+        let exts = vec![code_ext("acme.eager", &["*"])];
+        let (eh, _, _, vcx) = setup(cx, exts, Some(folder), svc);
+        eh.update(vcx, |s, cx| s.fire("*", cx));
+        vcx.run_until_parked();
+        fakes.borrow()[0].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+        let _ = drain_calls(&mut fakes.borrow_mut()[0]);
+
+        // Set global (shared=true) and workspace (shared=false) values.
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 1,
+            actor: "MainThreadStorage",
+            method: "$setValue".into(),
+            args: vec![json!(true), json!("a.b"), json!({"x": 1})],
+            buffers: vec![],
+        }));
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 2,
+            actor: "MainThreadStorage",
+            method: "$setValue".into(),
+            args: vec![json!(false), json!("a.b"), json!({"w": 2})],
+            buffers: vec![],
+        }));
+        vcx.run_until_parked();
+
+        // Advance clock by 500ms debounce so atomic writes land on disk.
+        vcx.background_executor
+            .advance_clock(Duration::from_millis(500));
+        vcx.run_until_parked();
+
+        // Read back via $initializeExtensionStorage.
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 3,
+            actor: "MainThreadStorage",
+            method: "$initializeExtensionStorage".into(),
+            args: vec![json!(true), json!("a.b")],
+            buffers: vec![],
+        }));
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 4,
+            actor: "MainThreadStorage",
+            method: "$initializeExtensionStorage".into(),
+            args: vec![json!(false), json!("a.b")],
+            buffers: vec![],
+        }));
+        vcx.run_until_parked();
+
+        let mut replies = Vec::new();
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Reply { req, res } = cmd {
+                replies.push((req, res));
+            }
+        }
+        let r3 = replies.iter().find(|(r, _)| *r == 3).unwrap();
+        let r4 = replies.iter().find(|(r, _)| *r == 4).unwrap();
+        match &r3.1 {
+            Ok(Reply::Json(Value::String(raw))) => {
+                assert_eq!(serde_json::from_str::<Value>(raw).unwrap(), json!({"x": 1}));
+            }
+            other => panic!("unexpected global reply: {other:?}"),
+        }
+        match &r4.1 {
+            Ok(Reply::Json(Value::String(raw))) => {
+                assert_eq!(serde_json::from_str::<Value>(raw).unwrap(), json!({"w": 2}));
+            }
+            other => panic!("unexpected workspace reply: {other:?}"),
+        }
+
+        // Verify separate files on disk.
+        let global_file = data_dir.join("globalStorage").join("state.json");
+        let ws_file = data_dir
+            .join("workspaceStorage")
+            .join(&ws_id)
+            .join("state.json");
+        let global_json: Value =
+            serde_json::from_str(&std::fs::read_to_string(&global_file).unwrap()).unwrap();
+        let ws_json: Value =
+            serde_json::from_str(&std::fs::read_to_string(&ws_file).unwrap()).unwrap();
+        assert_eq!(global_json["a.b"], json!({"x": 1}));
+        assert_eq!(ws_json["a.b"], json!({"w": 2}));
+    }
+
+    #[gpui::test]
+    fn output_channel_and_lifecycle_actors(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("ext.log");
+        std::fs::write(&log_path, "first line\nsecond line\n").unwrap();
+
+        let captured_fakes: Arc<Mutex<Vec<FakeHost>>> = Arc::new(Mutex::new(Vec::new()));
+        let fakes_c = captured_fakes.clone();
+        let svc = ExtHostService::with_starter(move |_| {
+            let (h, rx, fake) = HostHandle::fake();
+            fakes_c.lock().unwrap().push(fake);
+            Ok((h, rx))
+        });
+
+        let exts = vec![code_ext("acme.eager", &["*"])];
+        let (eh, oc, wb, vcx) = setup(cx, exts, None, svc);
+        eh.update(vcx, |s, cx| s.fire("*", cx));
+        vcx.run_until_parked();
+        captured_fakes.lock().unwrap()[0].send_event(HostEvent::Ready);
+        vcx.run_until_parked();
+        let _ = drain_calls(&mut captured_fakes.lock().unwrap()[0]);
+
+        // 1. $getInitialState & $getTools & $onExtensionActivationError
+        {
+            let guard = captured_fakes.lock().unwrap();
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 10,
+                actor: "MainThreadWindow",
+                method: "$getInitialState".into(),
+                args: vec![],
+                buffers: vec![],
+            }));
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 11,
+                actor: "MainThreadChatSkills",
+                method: "$getTools".into(),
+                args: vec![],
+                buffers: vec![],
+            }));
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 12,
+                actor: "MainThreadExtensionService",
+                method: "$onExtensionActivationError".into(),
+                args: vec![
+                    json!({"value": "acme.broken"}),
+                    json!({"message": "boom"}),
+                    Value::Null,
+                ],
+                buffers: vec![],
+            }));
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 13,
+                actor: "MainThreadOutputService",
+                method: "$register".into(),
+                args: vec![
+                    json!("My Ext"),
+                    file_uri(&log_path),
+                    Value::Null,
+                    json!("acme.eager"),
+                ],
+                buffers: vec![],
+            }));
+        }
+        vcx.run_until_parked();
+
+        let mut ch_id = String::new();
+        while let Some(cmd) = captured_fakes.lock().unwrap()[0].try_recv() {
+            if let FakeHostCmd::Reply { req, res } = cmd {
+                match req {
+                    10 => {
+                        let Ok(Reply::Json(v)) = res else {
+                            panic!("expected json");
+                        };
+                        assert!(v.get("isFocused").is_some());
+                        assert_eq!(v["isActive"], json!(true));
+                    }
+                    11 => assert_eq!(res, Ok(Reply::Json(json!([])))),
+                    12 => assert_eq!(res, Ok(Reply::Empty)),
+                    13 => {
+                        let Ok(Reply::Json(Value::String(id))) = res else {
+                            panic!("expected channel id");
+                        };
+                        ch_id = id;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(!ch_id.is_empty());
+
+        let eh_lines = oc.read_with(vcx, |c, _| c.lines(EXTENSION_HOST_CHANNEL).to_vec());
+        assert!(
+            eh_lines
+                .iter()
+                .any(|l| l == "Activating extension 'acme.broken' failed: boom")
+        );
+
+        // 2. $update (Append=1), $reveal, $close, $dispose
+        {
+            let guard = captured_fakes.lock().unwrap();
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 14,
+                actor: "MainThreadOutputService",
+                method: "$update".into(),
+                args: vec![json!(ch_id), json!(1)],
+                buffers: vec![],
+            }));
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 15,
+                actor: "MainThreadOutputService",
+                method: "$reveal".into(),
+                args: vec![json!(ch_id), json!(true)],
+                buffers: vec![],
+            }));
+        }
+        vcx.run_until_parked();
+
+        assert_eq!(
+            oc.read_with(vcx, |c, _| c.lines(&ch_id).to_vec()),
+            vec!["first line", "second line"]
+        );
+        assert_eq!(oc.read_with(vcx, |c, _| c.active_id().to_owned()), ch_id);
+        assert!(wb.read_with(vcx, |wb, _| wb.layout.panel_visible && wb.panel_tab == 1));
+
+        // Append more to log file and re-update.
+        std::fs::write(&log_path, "first line\nsecond line\nthird line\n").unwrap();
+        captured_fakes.lock().unwrap()[0].send_event(HostEvent::Request(Request {
+            req: 16,
+            actor: "MainThreadOutputService",
+            method: "$update".into(),
+            args: vec![json!(ch_id), json!(1)],
+            buffers: vec![],
+        }));
+        vcx.run_until_parked();
+        assert_eq!(
+            oc.read_with(vcx, |c, _| c.lines(&ch_id).to_vec()),
+            vec!["first line", "second line", "third line"]
+        );
+
+        // $close hides panel; $dispose removes channel.
+        {
+            let guard = captured_fakes.lock().unwrap();
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 17,
+                actor: "MainThreadOutputService",
+                method: "$close".into(),
+                args: vec![json!(ch_id)],
+                buffers: vec![],
+            }));
+            guard[0].send_event(HostEvent::Request(Request {
+                req: 18,
+                actor: "MainThreadOutputService",
+                method: "$dispose".into(),
+                args: vec![json!(ch_id)],
+                buffers: vec![],
+            }));
+        }
+        vcx.run_until_parked();
+        assert!(!wb.read_with(vcx, |wb, _| wb.layout.panel_visible));
+        assert_eq!(
+            oc.read_with(vcx, |c, _| c.active_id().to_owned()),
+            EXTENSION_HOST_CHANNEL
+        );
+    }
+}
