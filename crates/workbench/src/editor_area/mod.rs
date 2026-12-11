@@ -172,7 +172,7 @@ impl Workbench {
                 wb.edit_setting_in_json(key, window, cx);
             }
             SettingsEditorEvent::OpenGearMenu { key, at } => {
-                wb.open_setting_gear_menu(ed.clone(), key, *at, cx);
+                wb.open_setting_gear_menu(ed.clone(), key.clone(), *at, cx);
             }
         })
         .detach();
@@ -241,7 +241,7 @@ impl Workbench {
         }
         for ed in removed_settings {
             if let Some(pending) = ed.update(cx, |ed, _| ed.take_pending_write()) {
-                self.write_setting(None, pending.key, pending.value.as_ref(), window, cx);
+                self.write_setting(None, &pending.key, pending.value.as_ref(), window, cx);
             }
         }
         // Code-OSS `terminalEditorInput.ts:168-176`: closing a non-detached terminal editor kills its PTY.

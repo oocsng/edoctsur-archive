@@ -1059,14 +1059,14 @@ impl Workbench {
         }
     }
 
-    fn find_open_text_tab(&self, target: &std::path::Path, cx: &App) -> Option<(u64, gpui::Entity<crate::editor_view::EditorView>)> {
+    pub(crate) fn find_open_text_tab(&self, target: &std::path::Path, cx: &App) -> Option<(u64, gpui::Entity<crate::editor_view::EditorView>)> {
         self.area.content.iter().find_map(|(&id, c)| match c {
             crate::editor_area::TabContent::Text(v) if v.read(cx).path.as_deref() == Some(target) => Some((id, v.clone())),
             _ => None,
         })
     }
 
-    fn read_user_file_text(&self, file: UserFile, cx: &App) -> Option<String> {
+    pub(crate) fn read_user_file_text(&self, file: UserFile, cx: &App) -> Option<String> {
         let target = self.user_file_path(file)?;
         if let Some((_, view)) = self.find_open_text_tab(&target, cx) {
             let buf = &view.read(cx).state.buffer;
@@ -1198,7 +1198,7 @@ impl Workbench {
     pub(crate) fn write_setting(
         &mut self,
         editor: Option<gpui::Entity<crate::settings_editor::SettingsEditor>>,
-        key: &'static str,
+        key: &str,
         value: Option<&serde_json::Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1223,17 +1223,30 @@ impl Workbench {
         }
     }
 
-    pub(crate) fn edit_setting_in_json(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn edit_setting_in_json(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let already_present = self
             .read_user_file_text(UserFile::Settings, cx)
             .and_then(|t| crate::settings::parse_settings_json(&t).as_object().map(|m| m.contains_key(key)))
             .unwrap_or(false);
+        let default_val = crate::settings_schema::def(key)
+            .map(|d| d.default.clone())
+            .or_else(|| {
+                cx.try_global::<ContributionsGlobal>().and_then(|c| {
+                    c.0.configuration.iter().find_map(|cfg| {
+                        cfg.properties.iter().find(|(k, _)| k == key).map(|(_, prop)| {
+                            prop.get("default")
+                                .cloned()
+                                .unwrap_or_else(|| crate::exthost::configuration::default_for_type(prop.get("type")))
+                        })
+                    })
+                })
+            });
         if !already_present
-            && let Some(sdef) = crate::settings_schema::def(key)
+            && let Some(default_val) = default_val
             && let Err(err) = self.edit_user_file(
                 UserFile::Settings,
                 &[crate::json_edit::Seg::Key(key)],
-                Some(&sdef.default),
+                Some(&default_val),
                 window,
                 cx,
             )
@@ -1260,24 +1273,27 @@ impl Workbench {
     pub(crate) fn open_setting_gear_menu(
         &mut self,
         editor: gpui::Entity<crate::settings_editor::SettingsEditor>,
-        key: &'static str,
+        key: String,
         at: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(sdef) = crate::settings_schema::def(key) else {
+        let Some(default_val) = editor.read_with(cx, |ed, _| ed.setting_def(&key).map(|d| d.default.clone())) else {
             return;
         };
-        let effective_val = editor.read_with(cx, |ed, _| ed.user.get(key).unwrap_or(&sdef.default).clone());
+        let effective_val = editor.read_with(cx, |ed, _| ed.user.get(&key).cloned().unwrap_or(default_val));
         let editor_for_reset = editor.clone();
+        let key_reset = key.clone();
+        let key_copy_id = key.clone();
+        let key_copy_json = key;
         let entries = vec![
             crate::context_menu::MenuEntry::Action {
                 label: "Reset Setting".to_string(),
                 keys: None,
                 enabled: true,
                 run: std::rc::Rc::new(move |wb, window, cx| {
-                    editor_for_reset.update(cx, |ed, _| ed.cancel_pending_for(key));
-                    if wb.write_setting(Some(editor_for_reset.clone()), key, None, window, cx) {
-                        editor_for_reset.update(cx, |ed, cx| ed.apply_reset_local(key, cx));
+                    editor_for_reset.update(cx, |ed, _| ed.cancel_pending_for(&key_reset));
+                    if wb.write_setting(Some(editor_for_reset.clone()), &key_reset, None, window, cx) {
+                        editor_for_reset.update(cx, |ed, cx| ed.apply_reset_local(&key_reset, cx));
                     }
                 }),
             },
@@ -1287,7 +1303,7 @@ impl Workbench {
                 keys: None,
                 enabled: true,
                 run: std::rc::Rc::new(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(key.to_string()));
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(key_copy_id.clone()));
                 }),
             },
             crate::context_menu::MenuEntry::Action {
@@ -1296,7 +1312,7 @@ impl Workbench {
                 enabled: true,
                 run: std::rc::Rc::new(move |_, _, cx| {
                     let json = serde_json::to_string_pretty(&effective_val).unwrap_or_else(|_| effective_val.to_string());
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("\"{key}\": {json}")));
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("\"{key_copy_json}\": {json}")));
                 }),
             },
         ];

@@ -1623,9 +1623,9 @@ fn select_default_profile_writes_setting_and_configure_filters_settings(cx: &mut
     });
     assert!(!visible.is_empty());
     assert!(visible.iter().all(|k| k.starts_with("terminal.integrated.")), "{visible:?}");
-    assert!(visible.contains(&"terminal.integrated.useWslProfiles"), "{visible:?}");
-    assert!(visible.contains(&"terminal.integrated.defaultProfile.windows"), "{visible:?}");
-    assert!(visible.contains(&"terminal.integrated.profiles.windows"), "{visible:?}");
+    assert!(visible.iter().any(|k| k == "terminal.integrated.useWslProfiles"), "{visible:?}");
+    assert!(visible.iter().any(|k| k == "terminal.integrated.defaultProfile.windows"), "{visible:?}");
+    assert!(visible.iter().any(|k| k == "terminal.integrated.profiles.windows"), "{visible:?}");
 }
 
 #[gpui::test]

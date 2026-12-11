@@ -27,6 +27,8 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
     cx.spawn(async move |cx| {
         let mut last = path.as_deref().and_then(stamp);
         let mut last_kb = kb_path.as_deref().and_then(stamp);
+        let mut last_ws_path: Option<std::path::PathBuf> = None;
+        let mut last_ws_stamp: Option<(SystemTime, u64)> = None;
         loop {
             cx.background_executor().timer(POLL).await;
             let scale_now = system_scale();
@@ -38,7 +40,17 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
             let file_changed = now != last;
             let kb_now = kb_path.as_deref().and_then(stamp);
             let kb_changed = kb_now != last_kb;
-            if !scale_changed && !file_changed && !kb_changed {
+            let ws_path = cx.update(|cx| {
+                cx.try_global::<crate::exthost::ExtHostGlobal>()
+                    .and_then(|g| g.0.read(cx).folder().map(|f| f.join(".vscode").join("settings.json")))
+            });
+            let ws_now = ws_path.as_deref().and_then(stamp);
+            let ws_changed = ws_path != last_ws_path || ws_now != last_ws_stamp;
+            if ws_changed {
+                last_ws_path = ws_path;
+                last_ws_stamp = ws_now;
+            }
+            if !scale_changed && !file_changed && !kb_changed && !ws_changed {
                 continue;
             }
             let mut reloaded = None;
@@ -120,6 +132,13 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                     }
                     cx.set_global(next_term);
                     cx.set_global(crate::app::UserSettingsJson(user_json));
+                    if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>().map(|g| g.0.clone()) {
+                        eh.update(cx, |svc, cx| svc.notify_configuration_changed(cx));
+                    }
+                } else if ws_changed
+                    && let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>().map(|g| g.0.clone())
+                {
+                    eh.update(cx, |svc, cx| svc.notify_configuration_changed(cx));
                 }
                 if let Some(km) = reloaded_keymap {
                     cx.set_global(km);

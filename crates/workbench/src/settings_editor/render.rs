@@ -399,10 +399,11 @@ impl SettingsEditor {
             .into_any_element()
     }
 
-    fn render_setting_item(&self, row_idx: usize, key: &'static str, commonly_used: bool, cx: &mut Context<Self>) -> AnyElement {
-        let Some(sdef) = def(key) else {
+    fn render_setting_item(&self, row_idx: usize, key: &str, commonly_used: bool, cx: &mut Context<Self>) -> AnyElement {
+        let Some(sdef) = self.setting_def(key) else {
             return div().into_any_element();
         };
+        let key_owned = key.to_owned();
         let s = ui_scale(cx);
         let is_bool = matches!(sdef.control, Control::Bool);
         let is_modified = self.user.contains_key(key);
@@ -438,10 +439,12 @@ impl SettingsEditor {
         // under the control at its width, over the rows below but clipped to the list
         // (Code-OSS: absolute, z-index 1 inside the tree's scroll container)
         let render_error = |msg: String| {
+            let err_sel = format!("setting-error-{key_owned}");
             canvas(
                 move |bounds, window, cx| {
+                    let err_sel = err_sel.clone();
                     let mut el = div()
-                        .debug_selector(move || format!("setting-error-{key}"))
+                        .debug_selector(move || err_sel.clone())
                         .w(bounds.size.width)
                         .p(px(5.0 * s))
                         .bg(err_bg)
@@ -472,6 +475,7 @@ impl SettingsEditor {
             Control::Bool => {
                 let checked = effective_value(sdef, &self.user).as_bool().unwrap_or(false);
                 let bool_sel = if commonly_used { format!("setting-bool-cu-{key}") } else { format!("setting-bool-{key}") };
+                let toggle_key = key_owned.clone();
                 div()
                     .w_full()
                     .min_w_0()
@@ -483,7 +487,7 @@ impl SettingsEditor {
                             .debug_selector(move || bool_sel.clone())
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_bool(key, cx);
+                                this.toggle_bool(&toggle_key, cx);
                             })),
                     )
                     .child(
@@ -498,7 +502,7 @@ impl SettingsEditor {
                     .into_any_element()
             }
             Control::Number { .. } => {
-                let control = self.text_inputs.get(&(commonly_used, key)).cloned();
+                let control = self.text_inputs.get(&(commonly_used, key_owned.clone())).cloned();
                 div()
                     .w_full()
                     .min_w_0()
@@ -526,7 +530,7 @@ impl SettingsEditor {
                     .into_any_element()
             }
             Control::Text => {
-                let control = self.text_inputs.get(&(commonly_used, key)).cloned();
+                let control = self.text_inputs.get(&(commonly_used, key_owned.clone())).cloned();
                 div()
                     .w_full()
                     .min_w_0()
@@ -553,7 +557,7 @@ impl SettingsEditor {
                     .into_any_element()
             }
             Control::Enum { .. } | Control::ColorTheme | Control::IconTheme | Control::DefaultProfile => {
-                let control = self.select_boxes.get(&(commonly_used, key)).cloned();
+                let control = self.select_boxes.get(&(commonly_used, key_owned.clone())).cloned();
                 div()
                     .w_full()
                     .min_w_0()
@@ -578,6 +582,7 @@ impl SettingsEditor {
                 } else {
                     format!("setting-edit-json-{key}")
                 };
+                let edit_key = key_owned.clone();
                 div()
                     .w_full()
                     .min_w_0()
@@ -604,7 +609,7 @@ impl SettingsEditor {
                             .hover(move |st| st.text_color(link_active).underline())
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(SettingsEditorEvent::EditInSettingsJson { key });
+                                cx.emit(SettingsEditorEvent::EditInSettingsJson { key: edit_key.clone() });
                             }))
                             .child("Edit in settings.json"),
                     )
@@ -614,8 +619,9 @@ impl SettingsEditor {
 
         let mod_bar = is_modified.then(|| {
             let bottom = if is_bool { MOD_BAR_BOOL_BOTTOM } else { MOD_BAR_BOTTOM };
+            let mod_sel = format!("setting-modified-{key_owned}");
             div()
-                .debug_selector(move || format!("setting-modified-{key}"))
+                .debug_selector(move || mod_sel.clone())
                 .absolute()
                 .left(px(MOD_BAR_LEFT * s))
                 .top(px(MOD_BAR_TOP * s))
@@ -625,6 +631,7 @@ impl SettingsEditor {
         });
 
         let gear_sel = if commonly_used { format!("setting-gear-cu-{key}") } else { format!("setting-gear-{key}") };
+        let gear_key = key_owned.clone();
         let gear = div()
             .id(("setting-gear", row_idx))
             .debug_selector(move || gear_sel.clone())
@@ -642,7 +649,7 @@ impl SettingsEditor {
             .hover(move |st| st.bg(toolbar_hover))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |_, ev: &gpui::ClickEvent, _, cx| {
-                cx.emit(SettingsEditorEvent::OpenGearMenu { key, at: ev.position() });
+                cx.emit(SettingsEditorEvent::OpenGearMenu { key: gear_key.clone(), at: ev.position() });
             }))
             .child(icon("gear", GEAR_ICON_SIZE * s, fg));
 

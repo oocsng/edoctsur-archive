@@ -8,8 +8,8 @@ mod nls;
 mod scan;
 
 pub use contributions::{
-    Contributions, GrammarContribution, IconThemeContribution, LanguageContribution,
-    ThemeContribution, contributions,
+    ConfigurationContribution, Contributions, GrammarContribution, IconThemeContribution,
+    LanguageContribution, ThemeContribution, contributions,
 };
 pub use icon_theme::{Icon, IconTheme};
 pub use languages::LanguageRegistry;
