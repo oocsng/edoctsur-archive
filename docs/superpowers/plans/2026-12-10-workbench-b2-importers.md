@@ -265,13 +265,13 @@ Checked against Zed's `assets/keymaps/default-windows.json`, `assets/settings/de
 
 **Files:** Create `docs/look/workbench-b2-importers.md`.
 
-- [ ] **Step 1: Copy, don't point.** Copy the owner's VS Code User folder (without `globalStorage`, `workspaceStorage` and `History`), `.vscode/extensions/extensions.json`, and the Zed folder's `settings.json`/`keymap.json` into a scratch `APPDATA`/`USERPROFILE` pair. Launch the release build with that environment. Nothing reads or writes the owner's real folders.
-- [ ] **Step 2: Import from VS Code.**
+- [x] **Step 1: Copy, don't point.** Copy the owner's VS Code User folder (without `globalStorage`, `workspaceStorage` and `History`), `.vscode/extensions/extensions.json`, and the Zed folder's `settings.json`/`keymap.json` into a scratch `APPDATA`/`USERPROFILE` pair. Launch the release build with that environment. Nothing reads or writes the owner's real folders.
+- [x] **Step 2: Import from VS Code.**
   - The resulting `settings.json` has every key of the source with the same values (compare parsed JSON).
   - `keybindings.json` has every source entry.
   - Every extension is either installed, or in the report with a reason. For each "Not found on Open VSX", check by hand on open-vsx.org that it really isn't there.
   - Restart: themes and icon themes from installed extensions (Material Icon Theme, if listed) load.
-- [ ] **Step 3: Import from Zed.** Every key of the Zed settings is either mapped (per the table) or in the report.
-- [ ] **Step 4: Check the copies of the sources are byte-for-byte unchanged.**
-- [ ] **Step 5: Fix what's wrong.** Re-run the gates and commit each fix.
-- [ ] **Step 6: Write `docs/look/workbench-b2-importers.md`:** the gates, what was checked, what was fixed, and what is left. Describe the profiles generically (counts, not names); no owner data goes in the repo.
+- [x] **Step 3: Import from Zed.** Every key of the Zed settings is either mapped (per the table) or in the report.
+- [x] **Step 4: Check the copies of the sources are byte-for-byte unchanged.**
+- [x] **Step 5: Fix what's wrong.** Re-run the gates and commit each fix.
+- [x] **Step 6: Write `docs/look/workbench-b2-importers.md`:** the gates, what was checked, what was fixed, and what is left. Describe the profiles generically (counts, not names); no owner data goes in the repo.
