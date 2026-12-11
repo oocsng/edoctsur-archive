@@ -1,14 +1,18 @@
 use crate::app::{Workbench, at};
-use crate::colors::color;
+use crate::colors::{color, color_or};
+use crate::context_menu::{ContextMenu, MenuAnchor};
 use crate::icons::icon;
 use crate::keybinding_rows::effective_keys;
 use crate::keymap::{Keymap, key_label};
 use crate::layout::*;
+use crate::panel::{build_terminal_dropdown_entries, build_terminal_overflow_entries};
 use crate::scale::ui_scale;
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
-    WindowControlArea, div, prelude::*, px, rgba,
+    Bounds, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Stateful,
+    StatefulInteractiveElement, Styled, Window, WindowControlArea, canvas, div, prelude::*, px, rgba,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 enum Item {
@@ -251,20 +255,153 @@ impl Workbench {
             )
     }
 
-    /// Compact title bar for auxiliary editor windows (Code-OSS `auxiliaryEditorPart.ts:209-236`).
+    /// Compact title bar for auxiliary editor windows.
+    /// Source: Code-OSS `auxiliaryEditorPart.ts:67-107,209-236`, `titlebarPart.ts:477-480,619-627,733-777`,
+    /// `terminalMenus.ts:746-761`, `windowActions.ts:517-575`.
     pub(crate) fn render_auxiliary_title_bar(&self, r: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let hover = color(cx, "menubar.selectionBackground");
+        let action_hover = color_or(cx, &["toolbar.hoverBackground", "menubar.selectionBackground"]);
+        let action_active = color_or(cx, &["toolbar.activeBackground", "menubar.selectionBackground"]);
         let close_hover = rgba(0xe81123e6).into();
         let ctl = color(cx, "titleBar.activeForeground");
         let maximize = if window.is_maximized() { "chrome-restore" } else { "chrome-maximize" };
-        let title = self
-            .area
-            .model
-            .active()
-            .and_then(|id| self.area.model.get(id))
-            .map(|t| t.title.clone())
-            .unwrap_or_else(|| "Terminal".to_string());
+        let title = self.title();
+        let is_terminal = self.area.active_terminal().is_some();
+        let open_menu_owner = self.context_menu.as_ref().and_then(|m| m.anchor.as_ref()).map(|a| a.owner);
+        let dropdown_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let more_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let compact_glyph = if self.auxiliary_compact { "screen-normal" } else { "screen-full" };
+        let pin_glyph = if self.auxiliary_always_on_top { "pinned" } else { "pin" };
+        let sep_color = color_or(cx, &["editorGroup.border", "titleBar.border"]);
+
+        let icon_btn = |id: &'static str, glyph: &'static str, cmd: &'static str, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .w(px(22. * s))
+                .h(px(22. * s))
+                .rounded(px(4. * s))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |st| st.bg(action_hover))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.run_command(cmd, window, cx);
+                }))
+                .child(icon(glyph, 16. * s, ctl))
+        };
+
+        let probe = |cell: Rc<Cell<Bounds<Pixels>>>| {
+            canvas(move |bounds, _, _| cell.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+        };
+
+        let mut actions = div().h_full().flex().items_center().gap(px(2. * s)).pr(px(6. * s));
+        if is_terminal {
+            let db = dropdown_bounds.clone();
+            actions = actions
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(icon_btn("aux-action-new-terminal", "plus", "workbench.action.createTerminalEditor", cx))
+                        .child(
+                            div()
+                                .id("aux-action-launch-profile")
+                                .debug_selector(|| "aux-action-launch-profile".into())
+                                .relative()
+                                .w(px(14. * s))
+                                .h(px(22. * s))
+                                .rounded(px(4. * s))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .map(|d| match open_menu_owner {
+                                    Some("aux-action-launch-profile") => d.bg(action_active),
+                                    _ => d.hover(move |st| st.bg(action_hover)),
+                                })
+                                .child(probe(db))
+                                .child(icon("chevron-down", 12. * s, ctl))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        #[cfg(not(test))]
+                                        if this.terminal_settings(cx).use_wsl_profiles {
+                                            edoctsur_terminal::refresh_wsl_distros();
+                                        }
+                                        let (profiles, default_name) = this.terminal_profiles(cx);
+                                        let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
+                                        let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref(), cx);
+                                        this.show_context_menu(
+                                            ContextMenu {
+                                                at: ev.position,
+                                                entries,
+                                                above: false,
+                                                open_submenu: None,
+                                                anchor: Some(MenuAnchor {
+                                                    owner: "aux-action-launch-profile",
+                                                    bounds: dropdown_bounds.get(),
+                                                    align_right: true,
+                                                }),
+                                            },
+                                            cx,
+                                        );
+                                    }),
+                                ),
+                        ),
+                )
+                .child(div().w(px(1.0)).h(px(14. * s)).mx(px(4. * s)).bg(sep_color));
+        }
+
+        let mb = more_bounds.clone();
+        actions = actions
+            .child(icon_btn("aux-action-compact", compact_glyph, "workbench.action.toggleCompactAuxiliaryWindow", cx))
+            .child(icon_btn("aux-action-pin", pin_glyph, "workbench.action.toggleWindowAlwaysOnTop", cx))
+            .child(
+                div()
+                    .id("aux-action-more")
+                    .debug_selector(|| "aux-action-more".into())
+                    .relative()
+                    .w(px(22. * s))
+                    .h(px(22. * s))
+                    .rounded(px(4. * s))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .map(|d| match open_menu_owner {
+                        Some("aux-action-more") => d.bg(action_active),
+                        _ => d.hover(move |st| st.bg(action_hover)),
+                    })
+                    .child(probe(mb))
+                    .child(icon("more", 16. * s, ctl))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let entries = build_terminal_overflow_entries(cx, this.terminal_voice.is_some());
+                            this.show_context_menu(
+                                ContextMenu {
+                                    at: ev.position,
+                                    entries,
+                                    above: false,
+                                    open_submenu: None,
+                                    anchor: Some(MenuAnchor {
+                                        owner: "aux-action-more",
+                                        bounds: more_bounds.get(),
+                                        align_right: true,
+                                    }),
+                                },
+                                cx,
+                            );
+                        }),
+                    ),
+            );
+
         at(r)
             .debug_selector(|| "aux-title-bar".into())
             .bg(color(cx, "titleBar.activeBackground"))
@@ -275,15 +412,30 @@ impl Workbench {
             .items_center()
             .child(
                 div()
-                    .flex_1()
+                    .debug_selector(|| "aux-app-icon".into())
+                    .w(px(35. * s))
                     .h_full()
-                    .pl(px(12. * s))
+                    .flex_none()
                     .flex()
                     .items_center()
+                    .justify_center()
+                    .child(icon("vscode", 16. * s, color_or(cx, &["textLink.foreground", "titleBar.activeForeground"]))),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "aux-title-text".into())
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
                     .text_size(px(12. * s))
                     .window_control_area(WindowControlArea::Drag)
                     .child(title),
             )
+            .child(actions)
             .child(
                 div()
                     .h_full()

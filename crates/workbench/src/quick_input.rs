@@ -682,6 +682,14 @@ impl Workbench {
         self.quick.as_ref().map(|q| q.focus)
     }
 
+    #[cfg(test)]
+    pub(crate) fn quick_placeholder(&self) -> Option<&str> {
+        self.quick
+            .as_ref()
+            .and_then(|q| q.custom_pick.as_ref())
+            .map(|(p, _)| p.as_str())
+    }
+
     fn quick_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(q) = &self.quick else { return };
         let raw = q.input.read(cx).text();

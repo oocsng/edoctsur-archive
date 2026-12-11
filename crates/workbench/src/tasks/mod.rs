@@ -431,13 +431,14 @@ impl Workbench {
         let (mut items, ordered) = build_run_task_items(&all_tasks, &self.tasks.recent_keys);
         self.tasks.picker_tasks = ordered;
         if items.is_empty() {
+            // Code-OSS `abstractTaskService.ts:3210-3223` (`TaskService.noEntryToRun`).
             items.push(QuickItem {
-                label: "Configure Tasks...".to_string(),
+                label: "Configure a Task".to_string(),
                 label_hits: Vec::new(),
-                description: Some("Create or open .vscode/tasks.json".to_string()),
+                description: None,
                 description_hits: Vec::new(),
                 keybinding: None,
-                icon: Some("gear".into()),
+                icon: Some("plus".into()),
                 action: QuickAction::ConfigureOpenTasksJson,
                 separator: None,
             });
@@ -471,14 +472,24 @@ impl Workbench {
             return;
         }
         if matching.is_empty() {
-            let label = if kind == TaskGroupKind::Build { "build" } else { "test" };
-            self.notify(
-                Severity::Info,
-                format!("No {label} task to run found. Configure {label} task..."),
-                Vec::new(),
-                window,
-                cx,
-            );
+            // Code-OSS `abstractTaskService.ts:3298-3314,3417-3430`: open quick pick with configure entry.
+            let not_found_label = if kind == TaskGroupKind::Build {
+                "No build task to run found. Configure Build Task..."
+            } else {
+                "No test task to run found. Configure Tasks..."
+            };
+            self.tasks.picker_tasks.clear();
+            let items = vec![QuickItem {
+                label: not_found_label.to_string(),
+                label_hits: Vec::new(),
+                description: None,
+                description_hits: Vec::new(),
+                keybinding: None,
+                icon: None,
+                action: QuickAction::ConfigureOpenTasksJson,
+                separator: None,
+            }];
+            self.open_quick_pick(placeholder, items, window, cx);
             return;
         }
         let (items, ordered) = build_run_task_items(&matching, &self.tasks.recent_keys);

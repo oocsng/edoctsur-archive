@@ -3122,3 +3122,118 @@ fn new_terminal_window_opens_second_window_and_lifecycle(cx: &mut TestAppContext
     let _ = main_win.update(cx, |wb, _, cx| wb.kill_all_terminals(cx));
     cx.run_until_parked();
 }
+
+#[test]
+fn auxiliary_window_bounds_follow_code_oss_rules() {
+    use gpui::{Bounds, point, px, size};
+
+    // Centered over a larger main window (`auxiliaryWindowService.ts:349-354`).
+    let b = Workbench::auxiliary_window_bounds(Bounds::new(point(px(100.0), px(50.0)), size(px(1440.0), px(900.0))));
+    assert_eq!(f32::from(b.origin.x), 100.0 + 720.0 - 512.0);
+    assert_eq!(f32::from(b.origin.y), 50.0 + 450.0 - 384.0);
+    assert_eq!(f32::from(b.size.width), 1024.0);
+    assert_eq!(f32::from(b.size.height), 768.0);
+
+    // Clamped to (0, 0) when main window is smaller than 1024x768.
+    let b = Workbench::auxiliary_window_bounds(Bounds::new(point(px(20.0), px(10.0)), size(px(1000.0), px(750.0))));
+    assert_eq!(f32::from(b.origin.x), 8.0);
+    assert_eq!(f32::from(b.origin.y), 1.0);
+
+    // Offset by +30/+30 when computed origin matches active window origin (`auxiliaryWindowService.ts:356-364`).
+    let b = Workbench::auxiliary_window_bounds(Bounds::new(point(px(0.0), px(0.0)), size(px(1000.0), px(750.0))));
+    assert_eq!(f32::from(b.origin.x), 30.0);
+    assert_eq!(f32::from(b.origin.y), 30.0);
+}
+
+#[gpui::test]
+fn auxiliary_terminal_window_compact_chrome_title_and_actions(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    write_settings(dir.path(), &fake_cmd_settings(None));
+    cx.update(|cx| {
+        cx.set_global(ThemeGlobal(load_dark_2026()));
+        cx.set_global(UiScale(1.0));
+    });
+    let main_win = cx.add_window(|window, cx| {
+        let mut wb = Workbench::new(None, window, cx);
+        wb.user_dir_override = Some(dir.path().to_path_buf());
+        wb
+    });
+    cx.run_until_parked();
+
+    let _ = main_win.update(cx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.terminal.newInNewWindow", window, cx));
+    });
+    cx.run_until_parked();
+
+    let aux_handle = cx
+        .windows()
+        .into_iter()
+        .find(|w| *w != gpui::AnyWindowHandle::from(main_win))
+        .expect("auxiliary window handle")
+        .downcast::<Workbench>()
+        .expect("auxiliary window root is Workbench");
+
+    let mut aux_vcx = gpui::VisualTestContext::from_window(aux_handle.into(), cx);
+    aux_vcx.run_until_parked();
+
+    // Compact mode: no tab strip; custom titlebar has app icon, "<term> - edoctsur" title, and editor/layout actions.
+    assert!(aux_vcx.debug_bounds("tab-strip").is_none(), "compact aux window must hide editor tab strip");
+    assert!(aux_vcx.debug_bounds("aux-title-bar").is_some(), "aux window must render custom title bar");
+    assert!(aux_vcx.debug_bounds("aux-app-icon").is_some(), "aux title bar must show app icon at left");
+    assert!(aux_vcx.debug_bounds("aux-title-text").is_some(), "aux title bar must show centered window title");
+    assert!(aux_vcx.debug_bounds("aux-action-new-terminal").is_some(), "aux title bar must show '+' new terminal button");
+    assert!(aux_vcx.debug_bounds("aux-action-launch-profile").is_some(), "aux title bar must show 'v' profile dropdown");
+    assert!(aux_vcx.debug_bounds("aux-action-compact").is_some(), "aux title bar must show compact mode toggle");
+    assert!(aux_vcx.debug_bounds("aux-action-pin").is_some(), "aux title bar must show always-on-top pin toggle");
+    assert!(aux_vcx.debug_bounds("aux-action-more").is_some(), "aux title bar must show '...' more actions");
+
+    let _ = aux_handle.read_with(&aux_vcx, |wb, _| {
+        assert!(wb.auxiliary);
+        assert!(wb.auxiliary_compact);
+        assert!(!wb.auxiliary_always_on_top);
+        let term_title = wb.area.model.tabs()[0].title.clone();
+        assert_eq!(wb.title(), format!("{term_title} - edoctsur"));
+    });
+
+    // Toggling Always on Top updates per-window state (and calls Win32 SetWindowPos on Windows).
+    let _ = aux_handle.update(&mut aux_vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.toggleWindowAlwaysOnTop", window, cx));
+        assert!(wb.auxiliary_always_on_top);
+        assert!(wb.run_command("workbench.action.disableWindowAlwaysOnTop", window, cx));
+        assert!(!wb.auxiliary_always_on_top);
+        assert!(wb.run_command("workbench.action.enableWindowAlwaysOnTop", window, cx));
+        assert!(wb.auxiliary_always_on_top);
+        assert!(wb.run_command("workbench.action.toggleWindowAlwaysOnTop", window, cx));
+        assert!(!wb.auxiliary_always_on_top);
+    });
+    let _ = main_win.read_with(cx, |wb, _| {
+        assert!(!wb.auxiliary_always_on_top, "always-on-top state must remain per-window");
+    });
+
+    // Toggling compact mode off reveals the editor tab strip; toggling back hides it.
+    let _ = aux_handle.update(&mut aux_vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.toggleCompactAuxiliaryWindow", window, cx));
+    });
+    aux_vcx.run_until_parked();
+    assert!(aux_vcx.debug_bounds("tab-strip").is_some(), "turning off compact mode must show tab strip");
+
+    let _ = aux_handle.update(&mut aux_vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.toggleCompactAuxiliaryWindow", window, cx));
+    });
+    aux_vcx.run_until_parked();
+    assert!(aux_vcx.debug_bounds("tab-strip").is_none(), "turning compact mode back on must hide tab strip");
+
+    // Opening a second terminal editor in the aux window exits compact mode and reveals the tab strip.
+    let _ = aux_handle.update(&mut aux_vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.createTerminalEditor", window, cx));
+    });
+    aux_vcx.run_until_parked();
+    assert!(aux_vcx.debug_bounds("tab-strip").is_some(), "second editor in aux window must exit compact mode");
+
+    let _ = aux_handle.update(&mut aux_vcx, |wb, window, cx| {
+        wb.kill_all_terminals(cx);
+        window.remove_window();
+    });
+    cx.run_until_parked();
+}

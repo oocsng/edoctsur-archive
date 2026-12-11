@@ -275,7 +275,9 @@ impl Workbench {
             let is_last = i + 1 == tabs.len();
             tab_els.push(self.render_tab(t, i, prev_active, is_last, geom, palette, active_bounds.clone(), cx));
         }
-        let strip = (!tabs.is_empty()).then(|| {
+        // Code-OSS `auxiliaryEditorPart.ts:378-382`: compact auxiliary windows enforce `showTabs: 'none'`.
+        let show_tabs = !tabs.is_empty() && !(self.auxiliary && self.auxiliary_compact);
+        let strip = show_tabs.then(|| {
             let shoulder_overlay = {
                 let active_bounds = active_bounds.clone();
                 canvas(
@@ -333,9 +335,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(CARD_RADIUS * s))
-            .border_1()
-            .border_color(color(cx, "editor.border"))
+            .when(!self.auxiliary, |d| d.rounded(px(CARD_RADIUS * s)).border_1().border_color(color(cx, "editor.border")))
             .bg(color(cx, "editor.background"))
             .children(strip)
             .child(div().flex_1().min_h_0().child(body))

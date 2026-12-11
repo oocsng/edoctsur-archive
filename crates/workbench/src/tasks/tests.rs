@@ -749,3 +749,52 @@ fn command_type_input_runs_registered_command_and_substitutes_result(cx: &mut Te
     });
     assert!(has_error, "expected error notification for non-string command input result");
 }
+
+#[gpui::test]
+fn empty_build_test_and_run_task_open_quick_pick_with_code_oss_strings(cx: &mut TestAppContext) {
+    init_test_globals(cx);
+    let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+    vcx.run_until_parked();
+
+    // 1. Run Build Task (Ctrl+Shift+B) with no build task -> quick pick, not a notification.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.tasks.build", window, cx));
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert!(wb.notifications.items.is_empty(), "empty build task must not show a notification");
+        assert_eq!(wb.quick_placeholder(), Some("Select the build task to run"));
+        let items = wb.quick_items();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].label, "No build task to run found. Configure Build Task...");
+        assert_eq!(items[0].action, crate::quick_input::QuickAction::ConfigureOpenTasksJson);
+    });
+
+    // 2. Run Test Task with no test task -> quick pick with Code-OSS string.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.tasks.test", window, cx));
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert!(wb.notifications.items.is_empty(), "empty test task must not show a notification");
+        assert_eq!(wb.quick_placeholder(), Some("Select the test task to run"));
+        let items = wb.quick_items();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].label, "No test task to run found. Configure Tasks...");
+        assert_eq!(items[0].action, crate::quick_input::QuickAction::ConfigureOpenTasksJson);
+    });
+
+    // 3. Run Task with no tasks -> quick pick with Code-OSS "Configure a Task" + plus icon.
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.run_command("workbench.action.tasks.runTask", window, cx));
+    });
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert_eq!(wb.quick_placeholder(), Some("Select the task to run"));
+        let items = wb.quick_items();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].label, "Configure a Task");
+        assert_eq!(items[0].icon.as_deref(), Some("plus"));
+        assert_eq!(items[0].action, crate::quick_input::QuickAction::ConfigureOpenTasksJson);
+    });
+}

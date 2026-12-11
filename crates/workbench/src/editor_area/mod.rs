@@ -236,6 +236,10 @@ impl Workbench {
             window.remove_window();
             return;
         }
+        // Code-OSS `auxiliaryEditorPart.ts:319-323`: leave compact mode when more than 1 editor is open.
+        if self.auxiliary && self.area.model.tabs().len() > 1 {
+            self.auxiliary_compact = false;
+        }
         if let Some(path) = self.area.model.active().and_then(|id| self.area.model.get(id)).and_then(|t| t.path.clone()) {
             self.area.record_history(path);
         }

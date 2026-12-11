@@ -9,7 +9,8 @@ use crate::when::ContextKeys;
 use edoctsur_theme::Theme;
 use gpui::{
     App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
-    Render, Stateful, Styled, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+    Pixels, Render, Stateful, Styled, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, point,
+    prelude::*, px, size,
 };
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -85,6 +86,10 @@ pub struct Workbench {
     pub(crate) dragging_terminal_tab: Option<DraggingTerminalTab>,
     /// True for compact auxiliary windows opened via `New Terminal Window` (`auxiliaryEditorPart.ts`).
     pub auxiliary: bool,
+    /// True while an auxiliary window is in compact mode: hides editor tab strip and status bar (`auxiliaryEditorPart.ts:130,373-387`).
+    pub auxiliary_compact: bool,
+    /// Per-window Always-on-Top state for auxiliary windows (`windowActions.ts:492-575`).
+    pub auxiliary_always_on_top: bool,
     main_workbench: Option<(gpui::AnyWindowHandle, gpui::WeakEntity<Workbench>)>,
     pub(crate) focus: FocusHandle,
     /// The first keystroke of a chord, waiting for the second.
@@ -210,6 +215,8 @@ impl Workbench {
             sash: None,
             dragging_terminal_tab: None,
             auxiliary: false,
+            auxiliary_compact: false,
+            auxiliary_always_on_top: false,
             main_workbench: None,
             focus,
             chord: None,
@@ -241,6 +248,7 @@ impl Workbench {
     ) -> Self {
         let mut wb = Self::new(folder, window, cx);
         wb.auxiliary = true;
+        wb.auxiliary_compact = true;
         wb.main_workbench = Some(main_workbench);
         wb.layout.sidebar_visible = false;
         wb.layout.panel_visible = false;
@@ -421,6 +429,10 @@ impl Workbench {
         let Some(view) = self.spawn_terminal_view(profile, cwd, &settings, window, cx) else {
             return;
         };
+        if self.auxiliary {
+            self.open_terminal_in_editor(view, window, cx);
+            return;
+        }
         window.focus(&view.focus_handle(cx), cx);
         self.terminals.push_group(view);
         cx.notify();
@@ -585,8 +597,48 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Sets the per-window always-on-top state and applies OS z-order on Windows (`windowActions.ts:492-575`,
+    /// `auxiliaryWindow.ts` `setAlwaysOnTop`).
+    fn set_window_always_on_top(&mut self, always_on_top: bool, window: &Window) {
+        self.auxiliary_always_on_top = always_on_top;
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+            };
+            if let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+                let hwnd = HWND(h.hwnd.get() as *mut _);
+                let insert_after = if always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                // SAFETY: `hwnd` is the live Win32 handle of `window`; `SetWindowPos` with NOMOVE|NOSIZE|NOACTIVATE only updates z-order.
+                unsafe {
+                    let _ = SetWindowPos(hwnd, Some(insert_after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+        }
+    }
+
+    /// Computes default bounds for a new auxiliary window relative to the active window.
+    /// Source: Code-OSS `auxiliaryWindowService.ts:333-364`, `window.ts:579` (`DEFAULT_AUX_WINDOW_SIZE` = 1024x768).
+    pub(crate) fn auxiliary_window_bounds(active: Bounds<Pixels>) -> Bounds<Pixels> {
+        let width = 1024.0_f32;
+        let height = 768.0_f32;
+        let ax = f32::from(active.origin.x);
+        let ay = f32::from(active.origin.y);
+        let aw = f32::from(active.size.width);
+        let ah = f32::from(active.size.height);
+        let mut x = (ax + aw / 2.0 - width / 2.0).max(0.0);
+        let mut y = (ay + ah / 2.0 - height / 2.0).max(0.0);
+        if (x - ax).abs() < 0.5 && (y - ay).abs() < 0.5 {
+            x += 30.0;
+            y += 30.0;
+        }
+        Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
+    }
+
     /// Opens a compact auxiliary window whose editor area hosts a new terminal editor.
-    /// Source: Code-OSS `terminalActions.ts:356-374`, `auxiliaryWindowService.ts:100`, `auxiliaryEditorPart.ts:126-265`.
+    /// Source: Code-OSS `terminalActions.ts:356-374`, `auxiliaryWindowService.ts:331-364`, `auxiliaryEditorPart.ts:126-265`.
     pub(crate) fn open_new_terminal_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let main_target = self
             .main_workbench
@@ -595,8 +647,7 @@ impl Workbench {
         let folder = self.folder.clone();
         #[cfg(test)]
         let user_dir_override = self.user_dir_override.clone();
-        // Code-OSS `window.ts:579`: `DEFAULT_AUX_WINDOW_SIZE = { width: 1024, height: 768 }`.
-        let bounds = Bounds::centered(None, size(px(1024.0), px(768.0)), cx);
+        let bounds = Self::auxiliary_window_bounds(window.bounds());
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -806,6 +857,26 @@ impl Workbench {
             "workbench.action.terminal.launchHelp" => {
                 // terminalActions.ts:124-135
                 cx.open_url("https://aka.ms/vscode-troubleshoot-terminal-launch");
+            }
+            // Code-OSS `auxiliaryEditorPart.ts:50-107`: compact mode commands for auxiliary windows.
+            "workbench.action.toggleCompactAuxiliaryWindow" if self.auxiliary => {
+                self.auxiliary_compact = !self.auxiliary_compact;
+            }
+            "workbench.action.enableCompactAuxiliaryWindow" if self.auxiliary => {
+                self.auxiliary_compact = true;
+            }
+            "workbench.action.disableCompactAuxiliaryWindow" if self.auxiliary => {
+                self.auxiliary_compact = false;
+            }
+            // Code-OSS `windowActions.ts:492-575`: always-on-top commands for auxiliary windows.
+            "workbench.action.toggleWindowAlwaysOnTop" if self.auxiliary => {
+                self.set_window_always_on_top(!self.auxiliary_always_on_top, window);
+            }
+            "workbench.action.enableWindowAlwaysOnTop" if self.auxiliary => {
+                self.set_window_always_on_top(true, window);
+            }
+            "workbench.action.disableWindowAlwaysOnTop" if self.auxiliary => {
+                self.set_window_always_on_top(false, window);
             }
             "workbench.action.editorDictation.start" => {
                 self.start_editor_dictation(window, cx);
@@ -1675,22 +1746,29 @@ impl Render for Workbench {
         let view = window.viewport_size();
         let (w, h) = (f32::from(view.width), f32::from(view.height));
         if self.auxiliary {
-            // Code-OSS `auxiliaryEditorPart.ts:130,191-251`: compact auxiliary window hosts title bar + editor area only.
-            let gap = CARD_GAP * s;
+            // Code-OSS `auxiliaryEditorPart.ts:130,184-188,285-293`: compact auxiliary window hosts
+            // full-bleed title bar + editor area (and status bar when compact mode is off).
             let title_h = (TITLE_BAR_HEIGHT * s).min(h);
             let title_rect = Rect { x: 0.0, y: 0.0, w, h: title_h };
+            let status_h = if self.auxiliary_compact { 0.0 } else { (STATUS_BAR_HEIGHT * s).min((h - title_h).max(0.0)) };
             let editor_rect = Rect {
-                x: gap.min(w),
+                x: 0.0,
                 y: title_h,
-                w: (w - 2.0 * gap).max(0.0),
-                h: (h - title_h - gap).max(0.0),
+                w,
+                h: (h - title_h - status_h).max(0.0),
             };
+            let status_rect = (!self.auxiliary_compact).then_some(Rect {
+                x: 0.0,
+                y: h - status_h,
+                w,
+                h: status_h,
+            });
             return div()
                 .id("workbench")
                 .track_focus(&self.focus)
                 .size_full()
                 .relative()
-                .bg(color(cx, "modernUI.shellBackground"))
+                .bg(color(cx, "editor.background"))
                 .text_color(color(cx, "foreground"))
                 .font_family("Segoe UI")
                 .text_size(px(13. * s))
@@ -1698,7 +1776,8 @@ impl Render for Workbench {
                 .on_key_down(cx.listener(Self::on_key_down))
                 .child(self.render_editor_area(editor_rect, cx))
                 .child(self.render_auxiliary_title_bar(title_rect, window, cx))
-                .children(self.render_notifications(view, 0.0, window, cx))
+                .children(status_rect.map(|sr| self.render_status_bar(sr, cx)))
+                .children(self.render_notifications(view, status_h, window, cx))
                 .children(self.render_quick_input(view, cx))
                 .children(self.render_context_menu(view, window, cx));
         }
