@@ -2,15 +2,21 @@
 use crate::app::Workbench;
 use crate::colors::{color, color_or};
 use crate::commands::{COMMANDS, palette_label};
+use crate::controls::checkbox;
 use crate::editor_view::EditorView;
+use crate::exthost::quick_open::{self, ExtPickItem, QuickSession};
 use crate::file_icons;
 use crate::icons::icon;
 use crate::keybinding_rows::effective_keys;
 use crate::keymap::{Keymap, key_label};
 use crate::layout::LIST_ROW_HEIGHT;
+use crate::notifications::Severity;
 use crate::scale::ui_scale;
 use crate::settings::SearchSettings;
 use crate::text_input::{TextInput, TextInputEvent};
+use edoctsur_exthost::host::{HostHandle, Reply};
+use serde_json::{Value, json};
+use std::time::Duration;
 use edoctsur_editor::{
     col_from_visible, col_len, col_to_byte,
     filters::matches_words_or_substring,
@@ -64,6 +70,7 @@ pub enum QuickAction {
     RestartTask(u64),
     FocusTaskTerminal(u64),
     PickTaskInput(String),
+    ExtPick(u32),
     None,
 }
 
@@ -417,6 +424,86 @@ impl QuickMode {
     }
 }
 
+struct ExtItemsProvider<'a> {
+    items: &'a [ExtPickItem],
+    match_on_description: bool,
+    match_on_detail: bool,
+}
+
+impl QuickProvider for ExtItemsProvider<'_> {
+    fn items(&mut self, filter: &str, _cx: &mut App) -> Vec<QuickItem> {
+        let query = filter.trim();
+        let mut out = Vec::new();
+        for item in self.items {
+            if query.is_empty() {
+                out.push(QuickItem {
+                    label: item.label.clone(),
+                    label_hits: Vec::new(),
+                    description: item.description.clone().or_else(|| item.detail.clone()),
+                    description_hits: Vec::new(),
+                    keybinding: None,
+                    icon: None,
+                    action: QuickAction::ExtPick(item.handle),
+                    separator: item.separator.as_deref().map(|s| SharedString::from(s.to_owned())),
+                });
+                continue;
+            }
+            let label_hits = matches_words_or_substring(query, &item.label);
+            let desc_hits = if self.match_on_description {
+                item.description
+                    .as_deref()
+                    .and_then(|d| matches_words_or_substring(query, d))
+            } else {
+                None
+            };
+            let detail_match = self.match_on_detail
+                && item
+                    .detail
+                    .as_deref()
+                    .is_some_and(|d| matches_words_or_substring(query, d).is_some());
+            if label_hits.is_some() || desc_hits.is_some() || detail_match || item.always_show {
+                out.push(QuickItem {
+                    label: item.label.clone(),
+                    label_hits: label_hits.unwrap_or_default(),
+                    description: item.description.clone().or_else(|| item.detail.clone()),
+                    description_hits: desc_hits.unwrap_or_default(),
+                    keybinding: None,
+                    icon: None,
+                    action: QuickAction::ExtPick(item.handle),
+                    separator: item.separator.as_deref().map(|s| SharedString::from(s.to_owned())),
+                });
+            }
+        }
+        out
+    }
+}
+
+pub(crate) enum ExtQuickMode {
+    ShowPick {
+        instance: u32,
+        req_id: u32,
+        handle: HostHandle,
+        can_pick_many: bool,
+        match_on_description: bool,
+        match_on_detail: bool,
+        items: Vec<ExtPickItem>,
+    },
+    ShowInput {
+        req_id: u32,
+        handle: HostHandle,
+        validate_input: bool,
+        _validate_task: Option<Task<()>>,
+    },
+    Session {
+        session_id: u32,
+        is_input_box: bool,
+        can_pick_many: bool,
+        match_on_description: bool,
+        match_on_detail: bool,
+        items: Vec<ExtPickItem>,
+    },
+}
+
 pub(crate) struct QuickInput {
     pub(crate) input: Entity<TextInput>,
     pub(crate) items: Vec<QuickItem>,
@@ -427,6 +514,13 @@ pub(crate) struct QuickInput {
     prev_focus: Option<FocusHandle>,
     custom_pick: Option<(String, Vec<QuickItem>)>,
     prompt_box: Option<String>,
+    title: Option<String>,
+    prompt: Option<String>,
+    pub(crate) validation: Option<(Severity, String)>,
+    pub(crate) checked: HashSet<u32>,
+    ignore_focus_out: bool,
+    last_emitted_value: Option<String>,
+    ext: Option<ExtQuickMode>,
     files: Vec<FileCandidate>,
     files_cancel: Arc<AtomicBool>,
     _files_task: Option<Task<()>>,
@@ -508,6 +602,16 @@ fn render_keybinding_chips(label: &str, focused: bool, s: f32, cx: &App) -> AnyE
 }
 
 impl QuickInput {
+    fn can_pick_many(&self) -> bool {
+        matches!(
+            self.ext,
+            Some(
+                ExtQuickMode::ShowPick { can_pick_many: true, .. }
+                    | ExtQuickMode::Session { can_pick_many: true, is_input_box: false, .. }
+            )
+        )
+    }
+
     fn move_focus(&mut self, to: usize) {
         if self.items.is_empty() {
             self.focus = 0;
@@ -524,14 +628,383 @@ impl QuickInput {
     }
 }
 
+fn cancel_ext_mode(ext: ExtQuickMode, cx: &App) {
+    match ext {
+        ExtQuickMode::ShowPick { req_id, handle, .. }
+        | ExtQuickMode::ShowInput { req_id, handle, .. } => {
+            handle.reply(req_id, Ok(Reply::Json(Value::Null)));
+        }
+        ExtQuickMode::Session { session_id, .. } => {
+            quick_open::notify_did_hide(session_id, cx);
+        }
+    }
+}
+
 impl Workbench {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn open_ext_quick_pick(
+        &mut self,
+        instance: u32,
+        req_id: u32,
+        handle: HostHandle,
+        title: Option<String>,
+        placeholder: String,
+        prompt: Option<String>,
+        can_pick_many: bool,
+        ignore_focus_out: bool,
+        match_on_description: bool,
+        match_on_detail: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu = None;
+        if let Some(prev) = self.quick.take()
+            && let Some(prev_ext) = prev.ext
+        {
+            cancel_ext_mode(prev_ext, cx);
+        }
+        let prev_focus = window.focused(cx);
+        let input = cx.new(|cx| TextInput::new(placeholder, cx));
+        let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
+        window.focus(&input.focus_handle(cx), cx);
+        self.quick = Some(QuickInput {
+            input,
+            items: Vec::new(),
+            empty_message: None,
+            focus: 0,
+            scroll: 0,
+            visible_rows: 16,
+            prev_focus,
+            custom_pick: None,
+            prompt_box: None,
+            title,
+            prompt,
+            validation: None,
+            checked: HashSet::new(),
+            ignore_focus_out,
+            last_emitted_value: None,
+            ext: Some(ExtQuickMode::ShowPick {
+                instance,
+                req_id,
+                handle,
+                can_pick_many,
+                match_on_description,
+                match_on_detail,
+                items: Vec::new(),
+            }),
+            files: Vec::new(),
+            files_cancel: Arc::new(AtomicBool::new(false)),
+            _files_task: None,
+            _sub: sub,
+        });
+        self.quick_refresh(cx);
+    }
+
+    pub(crate) fn set_ext_quick_pick_items(
+        &mut self,
+        instance: u32,
+        items: Vec<ExtPickItem>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(q) = &mut self.quick else { return };
+        if let Some(ExtQuickMode::ShowPick {
+            instance: inst,
+            items: slot,
+            ..
+        }) = &mut q.ext
+            && *inst == instance
+        {
+            q.checked = items
+                .iter()
+                .filter(|i| i.picked)
+                .map(|i| i.handle)
+                .collect();
+            *slot = items;
+            self.quick_refresh(cx);
+        }
+    }
+
+    pub(crate) fn fail_ext_quick_pick(
+        &mut self,
+        instance: u32,
+        error: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let matches = matches!(
+            self.quick.as_ref().and_then(|q| q.ext.as_ref()),
+            Some(ExtQuickMode::ShowPick { instance: inst, .. }) if *inst == instance
+        );
+        if matches && let Some(mut q) = self.quick.take() {
+            q.files_cancel.store(true, Ordering::Relaxed);
+            if let Some(ExtQuickMode::ShowPick { req_id, handle, .. }) = q.ext.take() {
+                handle.reply(req_id, Err(error));
+            }
+            if let Some(prev) = q.prev_focus {
+                window.focus(&prev, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn open_ext_input_box(
+        &mut self,
+        req_id: u32,
+        handle: HostHandle,
+        title: Option<String>,
+        placeholder: String,
+        prompt: Option<String>,
+        value: String,
+        validate_input: bool,
+        ignore_focus_out: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu = None;
+        if let Some(prev) = self.quick.take()
+            && let Some(prev_ext) = prev.ext
+        {
+            cancel_ext_mode(prev_ext, cx);
+        }
+        let prev_focus = window.focused(cx);
+        let input = cx.new(|cx| {
+            let mut ti = TextInput::new(placeholder, cx);
+            if !value.is_empty() {
+                ti.set_text_at_end(&value, cx);
+            }
+            ti
+        });
+        let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
+        window.focus(&input.focus_handle(cx), cx);
+        self.quick = Some(QuickInput {
+            input,
+            items: Vec::new(),
+            empty_message: None,
+            focus: 0,
+            scroll: 0,
+            visible_rows: 16,
+            prev_focus,
+            custom_pick: None,
+            prompt_box: None,
+            title,
+            prompt,
+            validation: None,
+            checked: HashSet::new(),
+            ignore_focus_out,
+            last_emitted_value: None,
+            ext: Some(ExtQuickMode::ShowInput {
+                req_id,
+                handle,
+                validate_input,
+                _validate_task: None,
+            }),
+            files: Vec::new(),
+            files_cancel: Arc::new(AtomicBool::new(false)),
+            _files_task: None,
+            _sub: sub,
+        });
+        self.quick_refresh(cx);
+    }
+
+    pub(crate) fn apply_ext_quick_session(
+        &mut self,
+        session: &QuickSession,
+        force_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let same_session = matches!(
+            self.quick.as_ref().and_then(|q| q.ext.as_ref()),
+            Some(ExtQuickMode::Session { session_id, .. }) if *session_id == session.id
+        );
+        if !same_session {
+            if !force_open {
+                return;
+            }
+            self.open_menu = None;
+            if let Some(prev) = self.quick.take()
+                && let Some(prev_ext) = prev.ext
+            {
+                cancel_ext_mode(prev_ext, cx);
+            }
+            let prev_focus = window.focused(cx);
+            let placeholder = session.placeholder.clone().unwrap_or_default();
+            let initial_val = session.value.clone();
+            let input = cx.new(|cx| {
+                let mut ti = TextInput::new(placeholder, cx);
+                if !initial_val.is_empty() {
+                    ti.set_text_at_end(&initial_val, cx);
+                }
+                ti
+            });
+            let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
+            window.focus(&input.focus_handle(cx), cx);
+            self.quick = Some(QuickInput {
+                input,
+                items: Vec::new(),
+                empty_message: None,
+                focus: 0,
+                scroll: 0,
+                visible_rows: 16,
+                prev_focus,
+                custom_pick: None,
+                prompt_box: None,
+                title: session.title.clone(),
+                prompt: session.prompt.clone(),
+                validation: session.validation.clone(),
+                checked: session.selected_handles.clone(),
+                ignore_focus_out: session.ignore_focus_out,
+                last_emitted_value: Some(session.value.clone()),
+                ext: Some(ExtQuickMode::Session {
+                    session_id: session.id,
+                    is_input_box: session.is_input_box,
+                    can_pick_many: session.can_select_many,
+                    match_on_description: session.match_on_description,
+                    match_on_detail: session.match_on_detail,
+                    items: session.items.clone(),
+                }),
+                files: Vec::new(),
+                files_cancel: Arc::new(AtomicBool::new(false)),
+                _files_task: None,
+                _sub: sub,
+            });
+            self.quick_refresh(cx);
+            return;
+        }
+
+        if let Some(q) = &mut self.quick {
+            q.title = session.title.clone();
+            q.prompt = session.prompt.clone();
+            q.validation = session.validation.clone();
+            q.ignore_focus_out = session.ignore_focus_out;
+            if !session.selected_handles.is_empty() {
+                q.checked = session.selected_handles.clone();
+            }
+            let input = q.input.clone();
+            let current_text = input.read(cx).text();
+            let placeholder = session.placeholder.clone().unwrap_or_default();
+            input.update(cx, |i, cx| {
+                i.set_placeholder(placeholder, cx);
+                if current_text != session.value && !session.value.is_empty() {
+                    i.set_text_at_end(&session.value, cx);
+                }
+            });
+            if current_text != session.value && !session.value.is_empty() {
+                q.last_emitted_value = Some(session.value.clone());
+            }
+            q.ext = Some(ExtQuickMode::Session {
+                session_id: session.id,
+                is_input_box: session.is_input_box,
+                can_pick_many: session.can_select_many,
+                match_on_description: session.match_on_description,
+                match_on_detail: session.match_on_detail,
+                items: session.items.clone(),
+            });
+        }
+        self.quick_refresh(cx);
+    }
+
+    pub(crate) fn hide_ext_quick_session(
+        &mut self,
+        session_id: u32,
+        emit_hide: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let matches = matches!(
+            self.quick.as_ref().and_then(|q| q.ext.as_ref()),
+            Some(ExtQuickMode::Session { session_id: sid, .. }) if *sid == session_id
+        );
+        if matches && let Some(q) = self.quick.take() {
+            q.files_cancel.store(true, Ordering::Relaxed);
+            if let Some(prev) = q.prev_focus {
+                window.focus(&prev, cx);
+            }
+            if emit_hide {
+                quick_open::notify_did_hide(session_id, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn quick_toggle_checked(&mut self, handle: u32, cx: &mut Context<Self>) {
+        let Some(q) = &mut self.quick else { return };
+        if !q.checked.remove(&handle) {
+            q.checked.insert(handle);
+        }
+        if let Some(ExtQuickMode::Session {
+            session_id, items, ..
+        }) = &q.ext
+        {
+            let selected: Vec<u32> = items
+                .iter()
+                .filter(|i| q.checked.contains(&i.handle))
+                .map(|i| i.handle)
+                .collect();
+            quick_open::notify_did_change_selection(*session_id, selected, cx);
+        }
+        cx.notify();
+    }
+
+    fn quick_accept_multi(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(q) = &self.quick else { return };
+        match &q.ext {
+            Some(ExtQuickMode::ShowPick { items, .. }) => {
+                let handles: Vec<u32> = items
+                    .iter()
+                    .filter(|i| q.checked.contains(&i.handle))
+                    .map(|i| i.handle)
+                    .collect();
+                if let Some(mut closed) = self.quick.take() {
+                    closed.files_cancel.store(true, Ordering::Relaxed);
+                    if let Some(ExtQuickMode::ShowPick { req_id, handle, .. }) = closed.ext.take() {
+                        handle.reply(req_id, Ok(Reply::Json(json!(handles))));
+                    }
+                    if let Some(prev) = closed.prev_focus {
+                        window.focus(&prev, cx);
+                    }
+                }
+                cx.notify();
+            }
+            Some(ExtQuickMode::Session { session_id, .. }) => {
+                let sid = *session_id;
+                quick_open::notify_did_accept(sid, cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn quick_notify_focus(&self, cx: &App) {
+        let Some(q) = &self.quick else { return };
+        let Some(QuickAction::ExtPick(handle)) = q.items.get(q.focus).map(|i| &i.action) else {
+            return;
+        };
+        match &q.ext {
+            Some(ExtQuickMode::ShowPick { .. }) => quick_open::notify_item_selected(*handle, cx),
+            Some(ExtQuickMode::Session { session_id, .. }) => {
+                quick_open::notify_did_change_active(*session_id, vec![*handle], cx);
+            }
+            _ => {}
+        }
+    }
+
     /// Opens the Quick Input overlay with `prefix` (`">"` commands, `":"` go to line, `""` files).
     pub fn open_quick(&mut self, prefix: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let (mode, _) = QuickMode::parse(prefix);
         if let Some(q) = &mut self.quick {
+            if let Some(prev_ext) = q.ext.take() {
+                cancel_ext_mode(prev_ext, cx);
+            }
             q.custom_pick = None;
             q.prompt_box = None;
+            q.title = None;
+            q.prompt = None;
+            q.validation = None;
+            q.checked.clear();
+            q.ignore_focus_out = false;
+            q.last_emitted_value = None;
             let input = q.input.clone();
             input.update(cx, |i, cx| {
                 i.set_placeholder(mode.placeholder(), cx);
@@ -560,6 +1033,13 @@ impl Workbench {
             prev_focus,
             custom_pick: None,
             prompt_box: None,
+            title: None,
+            prompt: None,
+            validation: None,
+            checked: HashSet::new(),
+            ignore_focus_out: false,
+            last_emitted_value: None,
+            ext: None,
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
@@ -601,6 +1081,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_menu = None;
+        if let Some(prev) = self.quick.take()
+            && let Some(prev_ext) = prev.ext
+        {
+            cancel_ext_mode(prev_ext, cx);
+        }
         let prev_focus = window.focused(cx);
         let input = cx.new(|cx| TextInput::new(placeholder.clone(), cx));
         let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
@@ -615,6 +1100,13 @@ impl Workbench {
             prev_focus,
             custom_pick: Some((placeholder, items)),
             prompt_box: None,
+            title: None,
+            prompt: None,
+            validation: None,
+            checked: HashSet::new(),
+            ignore_focus_out: false,
+            last_emitted_value: None,
+            ext: None,
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
@@ -632,6 +1124,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_menu = None;
+        if let Some(prev) = self.quick.take()
+            && let Some(prev_ext) = prev.ext
+        {
+            cancel_ext_mode(prev_ext, cx);
+        }
         let prev_focus = window.focused(cx);
         let input = cx.new(|cx| {
             let mut ti = TextInput::new(placeholder.clone(), cx);
@@ -652,6 +1149,13 @@ impl Workbench {
             prev_focus,
             custom_pick: None,
             prompt_box: Some(placeholder),
+            title: None,
+            prompt: None,
+            validation: None,
+            checked: HashSet::new(),
+            ignore_focus_out: false,
+            last_emitted_value: None,
+            ext: None,
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
@@ -705,6 +1209,118 @@ impl Workbench {
     fn quick_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(q) = &self.quick else { return };
         let raw = q.input.read(cx).text();
+        if let Some(ext) = &q.ext {
+            match ext {
+                ExtQuickMode::ShowPick {
+                    items,
+                    match_on_description,
+                    match_on_detail,
+                    ..
+                } => {
+                    let mut provider = ExtItemsProvider {
+                        items,
+                        match_on_description: *match_on_description,
+                        match_on_detail: *match_on_detail,
+                    };
+                    let filtered = provider.items(&raw, cx);
+                    let empty_message = (filtered.is_empty() && !raw.trim().is_empty())
+                        .then(|| "No matching results".to_string());
+                    if let Some(q) = &mut self.quick {
+                        q.items = filtered;
+                        q.empty_message = empty_message;
+                        q.focus = 0;
+                        q.scroll = 0;
+                    }
+                    cx.notify();
+                    return;
+                }
+                ExtQuickMode::ShowInput {
+                    handle,
+                    validate_input,
+                    ..
+                } => {
+                    let validate = *validate_input;
+                    let handle = handle.clone();
+                    if let Some(q) = &mut self.quick {
+                        q.items.clear();
+                        q.empty_message = None;
+                        q.focus = 0;
+                        q.scroll = 0;
+                        if validate {
+                            let val_for_call = raw.clone();
+                            let task = cx.spawn(async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(150))
+                                    .await;
+                                let call = handle.call(
+                                    "ExtHostQuickOpen",
+                                    "$validateInput",
+                                    vec![json!(val_for_call)],
+                                );
+                                let res = call.await;
+                                let validation = match res {
+                                    Ok(Reply::Json(v)) => quick_open::parse_validation_message(&v),
+                                    _ => None,
+                                };
+                                let _ = this.update(cx, |wb, cx| {
+                                    if let Some(q) = &mut wb.quick
+                                        && matches!(q.ext, Some(ExtQuickMode::ShowInput { .. }))
+                                    {
+                                        q.validation = validation;
+                                        cx.notify();
+                                    }
+                                });
+                            });
+                            if let Some(ExtQuickMode::ShowInput { _validate_task, .. }) = &mut q.ext
+                            {
+                                *_validate_task = Some(task);
+                            }
+                        }
+                    }
+                    cx.notify();
+                    return;
+                }
+                ExtQuickMode::Session {
+                    session_id,
+                    is_input_box,
+                    match_on_description,
+                    match_on_detail,
+                    items,
+                    ..
+                } => {
+                    let sid = *session_id;
+                    let is_ib = *is_input_box;
+                    let emit_value = q.last_emitted_value.as_deref() != Some(raw.as_str());
+                    let (filtered, empty_message) = if is_ib {
+                        (Vec::new(), None)
+                    } else {
+                        let mut provider = ExtItemsProvider {
+                            items,
+                            match_on_description: *match_on_description,
+                            match_on_detail: *match_on_detail,
+                        };
+                        let f = provider.items(&raw, cx);
+                        let msg = (f.is_empty() && !raw.trim().is_empty())
+                            .then(|| "No matching results".to_string());
+                        (f, msg)
+                    };
+                    if let Some(q) = &mut self.quick {
+                        if emit_value {
+                            q.last_emitted_value = Some(raw.clone());
+                        }
+                        q.items = filtered;
+                        q.empty_message = empty_message;
+                        q.focus = 0;
+                        q.scroll = 0;
+                    }
+                    if emit_value {
+                        quick_open::notify_did_change_value(sid, raw, cx);
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         if let Some(placeholder) = q.prompt_box.clone() {
             q.input.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
             if let Some(q) = &mut self.quick {
@@ -776,8 +1392,11 @@ impl Workbench {
     }
 
     fn quick_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(q) = self.quick.take() {
+        if let Some(mut q) = self.quick.take() {
             q.files_cancel.store(true, Ordering::Relaxed);
+            if let Some(ext) = q.ext.take() {
+                cancel_ext_mode(ext, cx);
+            }
             if let Some(prev) = q.prev_focus {
                 window.focus(&prev, cx);
             }
@@ -791,6 +1410,31 @@ impl Workbench {
             return;
         };
         if matches!(action, QuickAction::None) {
+            return;
+        }
+        if let QuickAction::ExtPick(item_handle) = action {
+            if self.quick.as_ref().is_some_and(QuickInput::can_pick_many) {
+                self.quick_toggle_checked(item_handle, cx);
+                return;
+            }
+            if let Some(ExtQuickMode::Session { session_id, .. }) =
+                self.quick.as_ref().and_then(|q| q.ext.as_ref())
+            {
+                let sid = *session_id;
+                quick_open::notify_did_change_selection(sid, vec![item_handle], cx);
+                quick_open::notify_did_accept(sid, cx);
+                return;
+            }
+            if let Some(mut q) = self.quick.take() {
+                q.files_cancel.store(true, Ordering::Relaxed);
+                if let Some(ExtQuickMode::ShowPick { req_id, handle, .. }) = q.ext.take() {
+                    handle.reply(req_id, Ok(Reply::Json(json!(item_handle))));
+                }
+                if let Some(prev) = q.prev_focus {
+                    window.focus(&prev, cx);
+                }
+            }
+            cx.notify();
             return;
         }
         let Some(q) = self.quick.take() else { return };
@@ -855,7 +1499,7 @@ impl Workbench {
             QuickAction::PickTaskInput(val) => {
                 self.submit_task_input_value(val, window, cx);
             }
-            QuickAction::None => {}
+            QuickAction::ExtPick(_) | QuickAction::None => {}
         }
         cx.notify();
     }
@@ -868,7 +1512,52 @@ impl Workbench {
                 cx.stop_propagation();
             }
             "enter" => {
-                if q.prompt_box.is_some() {
+                if let Some(ext) = &q.ext {
+                    match ext {
+                        ExtQuickMode::ShowPick { can_pick_many: true, .. } => {
+                            self.quick_accept_multi(window, cx);
+                        }
+                        ExtQuickMode::ShowPick { can_pick_many: false, .. } => {
+                            let idx = q.focus;
+                            self.quick_accept(idx, window, cx);
+                        }
+                        ExtQuickMode::ShowInput { .. } => {
+                            let has_error = matches!(q.validation, Some((Severity::Error, _)));
+                            if !has_error {
+                                let val = q.input.read(cx).text();
+                                if let Some(mut closed) = self.quick.take() {
+                                    closed.files_cancel.store(true, Ordering::Relaxed);
+                                    if let Some(ExtQuickMode::ShowInput { req_id, handle, .. }) = closed.ext.take() {
+                                        handle.reply(req_id, Ok(Reply::Json(json!(val))));
+                                    }
+                                    if let Some(prev) = closed.prev_focus {
+                                        window.focus(&prev, cx);
+                                    }
+                                }
+                                cx.notify();
+                            }
+                        }
+                        ExtQuickMode::Session {
+                            session_id,
+                            is_input_box,
+                            can_pick_many,
+                            ..
+                        } => {
+                            let sid = *session_id;
+                            let is_ib = *is_input_box;
+                            let multi = *can_pick_many;
+                            if !is_ib
+                                && !multi
+                                && let Some(QuickAction::ExtPick(h)) =
+                                    q.items.get(q.focus).map(|i| &i.action)
+                            {
+                                let h = *h;
+                                quick_open::notify_did_change_selection(sid, vec![h], cx);
+                            }
+                            quick_open::notify_did_accept(sid, cx);
+                        }
+                    }
+                } else if q.prompt_box.is_some() {
                     let val = q.input.read(cx).text();
                     if let Some(closed) = self.quick.take() {
                         closed.files_cancel.store(true, Ordering::Relaxed);
@@ -887,6 +1576,7 @@ impl Workbench {
                 if !q.items.is_empty() {
                     let next = (q.focus + 1) % q.items.len();
                     q.move_focus(next);
+                    self.quick_notify_focus(cx);
                     cx.notify();
                 }
                 cx.stop_propagation();
@@ -895,6 +1585,7 @@ impl Workbench {
                 if !q.items.is_empty() {
                     let prev = if q.focus == 0 { q.items.len() - 1 } else { q.focus - 1 };
                     q.move_focus(prev);
+                    self.quick_notify_focus(cx);
                     cx.notify();
                 }
                 cx.stop_propagation();
@@ -904,6 +1595,7 @@ impl Workbench {
                     let step = q.visible_rows.max(1);
                     let next = (q.focus + step).min(q.items.len() - 1);
                     q.move_focus(next);
+                    self.quick_notify_focus(cx);
                     cx.notify();
                 }
                 cx.stop_propagation();
@@ -913,6 +1605,7 @@ impl Workbench {
                     let step = q.visible_rows.max(1);
                     let prev = q.focus.saturating_sub(step);
                     q.move_focus(prev);
+                    self.quick_notify_focus(cx);
                     cx.notify();
                 }
                 cx.stop_propagation();
@@ -951,6 +1644,7 @@ impl Workbench {
         let group_border = color(cx, "pickerGroup.border");
         let shadow_color = color(cx, "widget.shadow");
 
+        let can_pick_many = q.can_pick_many();
         let rows_count = q.items.len().min(max_rows);
         let end = (q.scroll + rows_count).min(q.items.len());
         let rows: Vec<AnyElement> = (q.scroll..end)
@@ -972,6 +1666,17 @@ impl Workbench {
                 } else {
                     None
                 };
+                let check_el = if can_pick_many
+                    && let QuickAction::ExtPick(h) = item.action
+                {
+                    let is_checked = q.checked.contains(&h);
+                    Some(
+                        checkbox(("quick-check", i), is_checked, cx)
+                            .debug_selector(move || format!("quick-check:{i}")),
+                    )
+                } else {
+                    None
+                };
 
                 div()
                     .id(("quick-row", i))
@@ -986,6 +1691,7 @@ impl Workbench {
                     .when(sep_border, |d| d.border_t_1().border_color(group_border))
                     .when(focused, |d| d.bg(focus_bg))
                     .when(!focused, |d| d.hover(move |st| st.bg(hover_bg)))
+                    .when_some(check_el, |d, el| d.child(el))
                     .when_some(glyph, |d, g| {
                         let ic_fg = if focused { focus_icon_fg } else { fg };
                         d.child(div().flex_none().mr(px(6.0 * s)).child(icon(&g, 16.0 * s, ic_fg)))
@@ -1016,6 +1722,47 @@ impl Workbench {
 
         let input = q.input.clone();
         let empty_msg = q.empty_message.clone();
+        let title = q.title.clone();
+        let prompt = q.prompt.clone();
+        let validation = q.validation.clone();
+        let ignore_focus_out = q.ignore_focus_out;
+        let title_bg = color_or(cx, &["quickInputTitle.background", "quickInput.background"]);
+        let ok_bg = color(cx, "button.background");
+        let ok_fg = color(cx, "button.foreground");
+        let ok_hover = color(cx, "button.hoverBackground");
+        let validation_el = validation.map(|(sev, msg)| {
+            let (v_bg, v_border, v_fg) = match sev {
+                Severity::Info => (
+                    color_or(cx, &["inputValidation.infoBackground", "quickInput.background"]),
+                    color_or(cx, &["inputValidation.infoBorder", "widget.border"]),
+                    color_or(cx, &["inputValidation.infoForeground", "quickInput.foreground"]),
+                ),
+                Severity::Warning => (
+                    color_or(cx, &["inputValidation.warningBackground", "quickInput.background"]),
+                    color_or(cx, &["inputValidation.warningBorder", "widget.border"]),
+                    color_or(cx, &["inputValidation.warningForeground", "quickInput.foreground"]),
+                ),
+                Severity::Error => (
+                    color_or(cx, &["inputValidation.errorBackground", "quickInput.background"]),
+                    color_or(cx, &["inputValidation.errorBorder", "widget.border"]),
+                    color_or(cx, &["inputValidation.errorForeground", "quickInput.foreground"]),
+                ),
+            };
+            div()
+                .debug_selector(|| "quick-input-validation".into())
+                .mx(px(HEADER_PAD_X * s))
+                .mb(px(4.0 * s))
+                .px(px(6.0 * s))
+                .py(px(4.0 * s))
+                .rounded(px(3.0 * s))
+                .bg(v_bg)
+                .border_1()
+                .border_color(v_border)
+                .text_color(v_fg)
+                .text_size(px(12.0 * s))
+                .whitespace_normal()
+                .child(msg)
+        });
         let rows = if rows.is_empty() {
             if let Some(msg) = empty_msg {
                 vec![
@@ -1065,7 +1812,25 @@ impl Workbench {
                 .flex_col()
                 .on_key_down(cx.listener(Self::quick_key_down))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down_out(cx.listener(|wb, _, window, cx| wb.quick_close(window, cx)))
+                .on_mouse_down_out(cx.listener(move |wb, _, window, cx| {
+                    if !ignore_focus_out {
+                        wb.quick_close(window, cx);
+                    }
+                }))
+                .when_some(title, |d, t| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .px(px(10.0 * s))
+                            .py(px(6.0 * s))
+                            .bg(title_bg)
+                            .text_size(px(12.0 * s))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(t),
+                    )
+                })
                 .child(
                     div()
                         .w_full()
@@ -1073,8 +1838,41 @@ impl Workbench {
                         .pr(px(HEADER_PAD_X * s))
                         .pb(px(HEADER_PAD_BOTTOM * s))
                         .pl(px(HEADER_PAD_X * s))
-                        .child(input),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0 * s))
+                        .child(div().flex_1().min_w_0().child(input))
+                        .when(can_pick_many, |d| {
+                            d.child(
+                                div()
+                                    .id("quick-input-ok")
+                                    .debug_selector(|| "quick-input-ok".into())
+                                    .px(px(10.0 * s))
+                                    .py(px(3.0 * s))
+                                    .rounded(px(3.0 * s))
+                                    .bg(ok_bg)
+                                    .text_color(ok_fg)
+                                    .text_size(px(12.0 * s))
+                                    .cursor_pointer()
+                                    .hover(move |st| st.bg(ok_hover))
+                                    .on_click(cx.listener(|wb, _, window, cx| {
+                                        wb.quick_accept_multi(window, cx);
+                                    }))
+                                    .child("OK"),
+                            )
+                        }),
                 )
+                .when_some(prompt, |d, p| {
+                    d.child(
+                        div()
+                            .px(px(HEADER_PAD_X * s))
+                            .pb(px(4.0 * s))
+                            .text_size(px(12.0 * s))
+                            .opacity(0.8)
+                            .child(p),
+                    )
+                })
+                .children(validation_el)
                 .when(has_rows, |d| {
                     d.child(
                         div()

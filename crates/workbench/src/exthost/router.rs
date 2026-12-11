@@ -5,7 +5,9 @@ use gpui::{Context, Window};
 use serde_json::json;
 
 use crate::app::Workbench;
-use crate::exthost::{configuration, documents, lifecycle, output, storage};
+use crate::exthost::{
+    configuration, documents, lifecycle, messages, output, quick_open, status, storage,
+};
 
 pub enum Routed {
     Now(Result<Reply, String>),
@@ -67,6 +69,17 @@ pub fn route(
             "MainThreadConfiguration",
             "$updateConfigurationOption" | "$removeConfigurationOption",
         ) => configuration::handle(&req, wb, window, cx),
+        ("MainThreadStatusBar", "$setEntry" | "$disposeEntry") => {
+            status::handle_status_bar(&req, cx)
+        }
+        ("MainThreadLanguages", "$setLanguageStatus" | "$removeLanguageStatus") => {
+            status::handle_language_status(&req, cx)
+        }
+        ("MainThreadMessageService", "$showMessage") => messages::handle(&req, wb, window, cx),
+        (
+            "MainThreadQuickOpen",
+            "$show" | "$setItems" | "$setError" | "$input" | "$createOrUpdate" | "$dispose",
+        ) => quick_open::handle(&req, wb, window, cx),
         _ => {
             let msg = format!("not implemented: {}.{}", req.actor, req.method);
             output::append_exthost(cx, &msg);

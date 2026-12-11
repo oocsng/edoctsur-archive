@@ -5,6 +5,7 @@ pub mod colors;
 pub mod commands;
 pub mod context_menu;
 pub mod controls;
+pub mod dialog;
 pub mod editor_area;
 pub mod editor_view;
 pub mod exthost;

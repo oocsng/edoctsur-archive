@@ -1,11 +1,14 @@
 //! Lazy extension host service, request router, lifecycle actors, storage, and output channels.
 
+pub mod configuration;
 pub mod convert;
 pub mod documents;
-pub mod configuration;
 pub mod lifecycle;
+pub mod messages;
 pub mod output;
+pub mod quick_open;
 pub mod router;
+pub mod status;
 pub mod storage;
 
 use std::collections::VecDeque;
@@ -151,6 +154,8 @@ pub struct ExtHostService {
     missing_notified: bool,
     storage: storage::ExtensionStorage,
     documents: documents::DocSync,
+    status: status::StatusState,
+    quick_open: quick_open::QuickOpenState,
     last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
@@ -172,6 +177,8 @@ impl ExtHostService {
             missing_notified: false,
             storage,
             documents: documents::DocSync::new(),
+            status: status::StatusState::default(),
+            quick_open: quick_open::QuickOpenState::default(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -201,6 +208,8 @@ impl ExtHostService {
             missing_notified: false,
             storage,
             documents: documents::DocSync::new(),
+            status: status::StatusState::default(),
+            quick_open: quick_open::QuickOpenState::default(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -268,6 +277,22 @@ impl ExtHostService {
 
     pub fn documents_mut(&mut self) -> &mut documents::DocSync {
         &mut self.documents
+    }
+
+    pub fn status(&self) -> &status::StatusState {
+        &self.status
+    }
+
+    pub fn status_mut(&mut self) -> &mut status::StatusState {
+        &mut self.status
+    }
+
+    pub fn quick_open_mut(&mut self) -> &mut quick_open::QuickOpenState {
+        &mut self.quick_open
+    }
+
+    pub fn host_handle(&self) -> Option<HostHandle> {
+        self.handle.clone()
     }
 
     pub fn reply(&self, req: u32, res: Result<host::Reply, String>) {
@@ -397,6 +422,8 @@ impl ExtHostService {
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
+        self.status.clear();
+        self.quick_open.clear();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -635,6 +662,8 @@ impl ExtHostService {
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
+        self.status.clear();
+        self.quick_open.clear();
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(
