@@ -1245,6 +1245,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "edoctsur-exthost"
+version = "0.0.0"
+dependencies = [
+ "edoctsur-extensions",
+ "globset",
+ "serde_json",
+]
+
+[[package]]
 name = "edoctsur-import"
 version = "0.0.0"
 dependencies = [
