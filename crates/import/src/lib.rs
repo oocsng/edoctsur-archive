@@ -1,11 +1,13 @@
 //! Import settings, keybindings, snippets and extensions from other editors.
 
+mod openvsx;
 mod source;
 mod vscode;
 
 use serde_json::Value;
 use std::path::PathBuf;
 
+pub use openvsx::{ExtAction, classify, http_get, install, installed};
 pub use source::{Found, Source, detect};
 pub use vscode::read_vscode;
 

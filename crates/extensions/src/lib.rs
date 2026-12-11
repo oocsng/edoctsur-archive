@@ -14,3 +14,14 @@ pub use contributions::{
 pub use icon_theme::{Icon, IconTheme};
 pub use languages::LanguageRegistry;
 pub use scan::{Extension, scan, user_extensions_dir};
+
+/// Extensions whose language support is provided by a built-in LSP server.
+/// Maps lowercased extension id (`publisher.name`) to the built-in server name.
+/// The future extension host uses the same list to skip activation.
+pub const BUILTIN_COVERED: &[(&str, &str)] = &[
+    ("rust-lang.rust-analyzer", "rust-analyzer"),
+    ("llvm-vs-code-extensions.vscode-clangd", "clangd"),
+    ("golang.go", "gopls"),
+    ("detachhead.basedpyright", "basedpyright"),
+    ("ms-vscode.powershell", "PowerShellEditorServices"),
+];

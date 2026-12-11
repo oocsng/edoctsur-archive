@@ -212,17 +212,17 @@ Checked against Zed's `assets/keymaps/default-windows.json`, `assets/settings/de
   - `GET https://open-vsx.org/api/{namespace}/{name}` → 200 JSON with `version`, `targetPlatform` (`"universal"` here) and `files.download` (the `.vsix` URL). Namespaces match case-insensitively.
   - `GET https://open-vsx.org/api/{namespace}/{name}/win32-x64` → 200 with `targetPlatform: "win32-x64"` and that build's `files.download` when a Windows build exists; **404** for a universal-only extension. So: try `win32-x64` first, and on 404 fall back to the plain URL.
   - An unknown extension → 404 on the plain URL (don't rely on the body).
-- [ ] **Step 1: Write the failing tests** (a fake `fetch` serving canned JSON and a `.vsix` built in the test with `zip`).
+- [x] **Step 1: Write the failing tests** (a fake `fetch` serving canned JSON and a `.vsix` built in the test with `zip`).
   - `classify_table`: each row above, plus `redhat.java` → `Install`.
   - `installs_into_versioned_folder`: the `.vsix` has `extension/package.json`, `extension/themes/t.json` and `[Content_Types].xml` → `<ext_dir>/a.b-1.2.3/package.json` and `themes/t.json` exist, `[Content_Types].xml` isn't copied, and `installed(ext_dir, "a.b")` is true.
   - `platform_build_preferred`: when the `win32-x64` metadata answers, its download is used and the folder is `a.b-1.2.3-win32-x64`; when it is 404, the plain metadata's download is used and the folder is `a.b-1.2.3`.
   - `zip_slip_refused`: an entry `extension/../../evil.txt` (and one with an absolute path) → `Err`, nothing outside `ext_dir` is written, and no `a.b-*` folder is left.
   - `not_on_open_vsx`: a 404 from `fetch` → `Err("Not found on Open VSX.")` and nothing written.
   - `failed_download_leaves_nothing`: `fetch` fails on the `.vsix` → `Err`, and `ext_dir` has no new entries (the temp folder is removed).
-- [ ] **Step 2: Run them to make sure they fail.**
-- [ ] **Step 3: Implement.** Extract `extension/` entries into `<ext_dir>/.import-<id>`, then rename that folder to its final name. Check every entry with `ZipFile::enclosed_name` and refuse the archive if any entry fails.
+- [x] **Step 2: Run them to make sure they fail.**
+- [x] **Step 3: Implement.** Extract `extension/` entries into `<ext_dir>/.import-<id>`, then rename that folder to its final name. Check every entry with `ZipFile::enclosed_name` and refuse the archive if any entry fails.
   - *shortcut: `extensionDependencies` and `extensionPack` are not resolved; the source's list already holds the extensions the user had installed. The Open VSX install in the extension-host plan adds resolution.*
-- [ ] **Step 4: Run the tests, then the gates.**
+- [x] **Step 4: Run the tests, then the gates.**
 - [ ] **Step 5: Commit.** `git commit -m "feat(import): install extensions from Open VSX"`
 
 ---
