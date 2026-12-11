@@ -82,6 +82,12 @@ pub struct ColorContribution {
     pub high_contrast_light: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SemanticTokenScopeContribution {
+    pub language: Option<String>,
+    pub scopes: BTreeMap<String, Vec<String>>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Contributions {
     pub languages: Vec<LanguageContribution>,
@@ -94,6 +100,7 @@ pub struct Contributions {
     pub keybindings: Vec<KeybindingContribution>,
     pub menus: HashMap<String, Vec<MenuItem>>,
     pub colors: Vec<ColorContribution>,
+    pub semantic_token_scopes: Vec<SemanticTokenScopeContribution>,
 }
 
 /// Extracts declarative contributions from scanned extensions.
@@ -117,6 +124,7 @@ pub fn contributions(exts: &[Extension]) -> Contributions {
         collect_keybindings(contributes, &mut out.keybindings);
         collect_menus(contributes, &mut out.menus);
         collect_colors(contributes, &mut out.colors);
+        collect_semantic_token_scopes(contributes, &mut out.semantic_token_scopes);
     }
 
     out
@@ -479,6 +487,41 @@ fn collect_colors(contributes: &Map<String, Value>, out: &mut Vec<ColorContribut
             high_contrast,
             high_contrast_light,
         });
+    }
+}
+
+fn collect_semantic_token_scopes(
+    contributes: &Map<String, Value>,
+    out: &mut Vec<SemanticTokenScopeContribution>,
+) {
+    let Some(items) = contributes.get("semanticTokenScopes").and_then(Value::as_array) else {
+        return;
+    };
+    for item in items.iter().filter_map(Value::as_object) {
+        let language = non_empty_str(item, "language").map(str::to_owned);
+        let Some(raw_scopes) = item.get("scopes").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut scopes = BTreeMap::new();
+        for (selector, val) in raw_scopes {
+            let Some(arr) = val.as_array() else {
+                continue;
+            };
+            if arr.iter().any(|v| !v.is_string()) {
+                continue;
+            }
+            let tm_scopes: Vec<String> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            if !tm_scopes.is_empty() {
+                scopes.insert(selector.clone(), tm_scopes);
+            }
+        }
+        if !scopes.is_empty() {
+            out.push(SemanticTokenScopeContribution { language, scopes });
+        }
     }
 }
 

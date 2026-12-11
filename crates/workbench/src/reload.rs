@@ -135,6 +135,12 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                     }
                     cx.set_global(next_term);
                     cx.set_global(crate::app::UserSettingsJson(user_json));
+                    let next_syntax = cx
+                        .try_global::<SyntaxGlobal>()
+                        .map(|s| s.0.with_theme_and_settings(&cx.global::<ThemeGlobal>().0, &val));
+                    if let Some(s) = next_syntax {
+                        cx.set_global(SyntaxGlobal(Arc::new(s)));
+                    }
                     if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>().map(|g| g.0.clone()) {
                         eh.update(cx, |svc, cx| svc.notify_configuration_changed(cx));
                     }
@@ -168,7 +174,13 @@ pub(crate) fn apply(cx: &mut App, contribs: &Contributions, r: &Reloaded) {
     let wb = &r.settings.workbench;
     if r.theme {
         let theme = load_theme(&contribs.themes, &wb.color_theme);
-        let syntax = cx.try_global::<SyntaxGlobal>().map(|s| s.0.with_theme(&theme));
+        let user_val = cx
+            .try_global::<crate::app::UserSettingsJson>()
+            .map(|u| serde_json::Value::Object(u.0.clone()))
+            .unwrap_or(serde_json::Value::Null);
+        let syntax = cx
+            .try_global::<SyntaxGlobal>()
+            .map(|s| s.0.with_theme_and_settings(&theme, &user_val));
         if let Some(s) = syntax {
             cx.set_global(SyntaxGlobal(Arc::new(s)));
         }

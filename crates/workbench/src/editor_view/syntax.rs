@@ -33,24 +33,121 @@ pub struct Syntax {
     registry: Arc<Registry>,
     languages: Arc<LanguageRegistry>,
     theme: TokenTheme,
+    semantic_scopes: Arc<semantic::ExtraSemanticScopes>,
+    default_token_customizations: Arc<Vec<serde_json::Value>>,
+    lang_semantic_enabled: Arc<HashMap<String, bool>>,
+}
+
+fn collect_default_token_customizations(contributions: &Contributions) -> Vec<serde_json::Value> {
+    contributions
+        .configuration_defaults
+        .iter()
+        .filter(|(k, _)| k == "editor.tokenColorCustomizations")
+        .map(|(_, v)| v.clone())
+        .collect()
+}
+
+fn collect_lang_semantic_enabled(contributions: &Contributions) -> HashMap<String, bool> {
+    let mut out = HashMap::new();
+    for (k, v) in &contributions.configuration_defaults {
+        if !k.starts_with('[') || !k.ends_with(']') {
+            continue;
+        }
+        let Some(enabled) = v
+            .as_object()
+            .and_then(|o| o.get("editor.semanticHighlighting.enabled"))
+            .and_then(serde_json::Value::as_bool)
+        else {
+            continue;
+        };
+        let mut rest = k.as_str();
+        while let Some(after) = rest.strip_prefix('[') {
+            let Some(close) = after.find(']') else {
+                break;
+            };
+            let lang = after[..close].trim();
+            if !lang.is_empty() {
+                out.insert(lang.to_owned(), enabled);
+            }
+            rest = &after[close + 1..];
+        }
+    }
+    out
+}
+
+fn build_token_theme(
+    theme: &Theme,
+    defaults: &[serde_json::Value],
+    user_settings: &serde_json::Value,
+) -> TokenTheme {
+    let mut extra = Vec::new();
+    for val in defaults {
+        extra.extend(edoctsur_theme::parse_token_color_customizations(val, &theme.name));
+    }
+    if let Some(user_val) = user_settings.get("editor.tokenColorCustomizations") {
+        extra.extend(edoctsur_theme::parse_token_color_customizations(user_val, &theme.name));
+    }
+    TokenTheme::with_extra_rules(theme, &extra)
 }
 
 impl Syntax {
     pub fn new(contributions: &Contributions, theme: &Theme) -> Syntax {
+        Self::new_with_settings(contributions, theme, &serde_json::Value::Null)
+    }
+
+    pub fn new_with_settings(
+        contributions: &Contributions,
+        theme: &Theme,
+        user_settings: &serde_json::Value,
+    ) -> Syntax {
+        let default_token_customizations = collect_default_token_customizations(contributions);
+        let token_theme = build_token_theme(theme, &default_token_customizations, user_settings);
         Syntax {
             registry: Arc::new(Registry::new(&contributions.grammars)),
             languages: Arc::new(LanguageRegistry::new(&contributions.languages)),
-            theme: TokenTheme::new(theme),
+            theme: token_theme,
+            semantic_scopes: Arc::new(semantic::ExtraSemanticScopes::from_contributions(
+                &contributions.semantic_token_scopes,
+            )),
+            default_token_customizations: Arc::new(default_token_customizations),
+            lang_semantic_enabled: Arc::new(collect_lang_semantic_enabled(contributions)),
         }
     }
 
     /// The same grammars and languages with the colours of another theme.
     pub fn with_theme(&self, theme: &Theme) -> Syntax {
-        Syntax { registry: self.registry.clone(), languages: self.languages.clone(), theme: TokenTheme::new(theme) }
+        self.with_theme_and_settings(theme, &serde_json::Value::Null)
     }
 
+    /// Rebuilds the compiled token theme with updated `theme` and user `settings.json` customizations.
+    pub fn with_theme_and_settings(&self, theme: &Theme, user_settings: &serde_json::Value) -> Syntax {
+        Syntax {
+            registry: self.registry.clone(),
+            languages: self.languages.clone(),
+            theme: build_token_theme(theme, &self.default_token_customizations, user_settings),
+            semantic_scopes: self.semantic_scopes.clone(),
+            default_token_customizations: self.default_token_customizations.clone(),
+            lang_semantic_enabled: self.lang_semantic_enabled.clone(),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn token_theme(&self) -> &TokenTheme {
         &self.theme
+    }
+
+    pub fn semantic_style(
+        &self,
+        theme: &Theme,
+        ty: &str,
+        modifiers: &[String],
+        language: &str,
+    ) -> Option<TokenStyle> {
+        semantic::style_with_scopes(theme, &self.theme, ty, modifiers, language, &self.semantic_scopes)
+    }
+
+    pub(crate) fn lang_semantic_enabled(&self, language: &str) -> Option<bool> {
+        self.lang_semantic_enabled.get(language).copied()
     }
 
     pub fn detect_language(&self, path: &Path, first_line: &str) -> String {
@@ -273,7 +370,8 @@ type DecodedSemanticToken = (u32, u32, u32, String, Vec<String>);
 pub(crate) struct SemanticState {
     raw: Vec<DecodedSemanticToken>,
     by_line: HashMap<u32, Vec<(Range<u32>, TokenStyle)>>,
-    requested_version: Option<(DocId, i32)>,
+    requested_lsp: Option<(DocId, i32)>,
+    requested_ext: Option<(u64, u64)>,
     request: Option<Task<()>>,
 }
 
@@ -285,7 +383,8 @@ impl SemanticState {
     pub(crate) fn clear(&mut self) {
         self.raw.clear();
         self.by_line.clear();
-        self.requested_version = None;
+        self.requested_lsp = None;
+        self.requested_ext = None;
         self.request = None;
     }
 }
@@ -302,25 +401,33 @@ fn semantic_tokens_legend(caps: &ServerCapabilities) -> Option<SemanticTokensLeg
     full.then(|| opts.legend.clone())
 }
 
-fn semantic_highlighting_enabled(cx: &App) -> bool {
+fn semantic_highlighting_enabled(language: &str, cx: &App) -> bool {
     let Some(theme) = cx.try_global::<ThemeGlobal>().map(|g| &g.0) else {
         return false;
     };
-    cx.try_global::<SemanticHighlightingSettings>()
+    let setting = cx
+        .try_global::<SemanticHighlightingSettings>()
         .copied()
-        .unwrap_or_default()
-        .is_enabled(theme)
+        .unwrap_or_default();
+    if setting.is_enabled(theme) {
+        return true;
+    }
+    matches!(setting.enabled, crate::settings::SemanticHighlightingMode::ConfiguredByTheme)
+        && cx
+            .try_global::<SyntaxGlobal>()
+            .and_then(|s| s.0.lang_semantic_enabled(language))
+            .unwrap_or(false)
 }
 
 fn resolve_semantic_lines(
     raw: &[DecodedSemanticToken],
     language: &str,
     theme: &Theme,
-    token_theme: &TokenTheme,
+    syntax: &Syntax,
 ) -> HashMap<u32, Vec<(Range<u32>, TokenStyle)>> {
     let mut by_line: HashMap<u32, Vec<(Range<u32>, TokenStyle)>> = HashMap::new();
     for (line, start, len, ty, modifiers) in raw {
-        if let Some(style) = semantic::style(theme, token_theme, ty, modifiers, language) {
+        if let Some(style) = syntax.semantic_style(theme, ty, modifiers, language) {
             by_line
                 .entry(*line)
                 .or_default()
@@ -330,32 +437,56 @@ fn resolve_semantic_lines(
     by_line
 }
 
+type ExtSemanticResult = Option<(SemanticTokensLegend, Vec<u32>)>;
+
 struct BegunSemantic {
-    stamp: Stamp,
-    legend: SemanticTokensLegend,
-    reply: Pending<Option<SemanticTokensResult>>,
+    buf_version: u64,
+    lsp: Option<(Stamp, SemanticTokensLegend, Pending<Option<SemanticTokensResult>>)>,
+    ext: Option<Task<ExtSemanticResult>>,
 }
 
 impl EditorView {
-    /// Schedules a debounced semantic tokens request when the server is ready, supports full semantic tokens,
+    fn ext_semantic_rev(cx: &App) -> u64 {
+        cx.try_global::<crate::exthost::ExtHostGlobal>()
+            .map_or(0, |g| g.0.read(cx).providers().semantic_rev())
+    }
+
+    fn full_buffer_range(&self) -> edoctsur_text::Range {
+        let last_line = self.state.buffer.line_count().saturating_sub(1);
+        let last_col = edoctsur_editor::col_len(&self.state.buffer.line(last_line));
+        edoctsur_text::Range {
+            start: Position { line: 0, column: 0 },
+            end: Position { line: last_line, column: last_col },
+        }
+    }
+
+    /// Schedules a debounced semantic tokens request when an LSP server or extension provider is ready,
     /// semantic highlighting is enabled, and we haven't already requested this document version.
     pub(crate) fn semantic_maybe_schedule(&mut self, cx: &mut Context<Self>) {
-        if !semantic_highlighting_enabled(cx) {
+        if !semantic_highlighting_enabled(&self.lang.id, cx) {
             return;
         }
-        let (Some(doc), Some(lsp)) = (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) else {
-            return;
-        };
-        let Some((_, caps, lsp_version)) = lsp.0.read(cx).server_for(doc) else {
-            return;
-        };
-        if semantic_tokens_legend(&caps).is_none() {
+        let lsp_key = self
+            .lsp_doc()
+            .zip(cx.try_global::<LanguageServersGlobal>())
+            .and_then(|(doc, lsp)| {
+                let (_, caps, ver) = lsp.0.read(cx).server_for(doc)?;
+                semantic_tokens_legend(&caps)?;
+                Some((doc, ver))
+            });
+        let (has_ext_full, has_ext_range) = crate::exthost::languages::has_semantic_tokens_provider(&self.ext_doc, cx);
+        let ext_key = (has_ext_full || has_ext_range).then(|| (self.state.buffer.version(), Self::ext_semantic_rev(cx)));
+
+        if lsp_key.is_none() && ext_key.is_none() {
             return;
         }
-        if self.semantic.requested_version == Some((doc, lsp_version)) {
+        let lsp_fresh = lsp_key.is_some() && self.semantic.requested_lsp != lsp_key;
+        let ext_fresh = ext_key.is_some() && self.semantic.requested_ext != ext_key;
+        if !lsp_fresh && !ext_fresh {
             return;
         }
-        self.semantic.requested_version = Some((doc, lsp_version));
+        self.semantic.requested_lsp = lsp_key;
+        self.semantic.requested_ext = ext_key;
         self.semantic_schedule(cx);
     }
 
@@ -363,20 +494,18 @@ impl EditorView {
     pub(crate) fn semantic_on_edit(&mut self, cx: &mut Context<Self>) {
         self.semantic.raw.clear();
         self.semantic.by_line.clear();
-        self.semantic.requested_version = None;
-        if !semantic_highlighting_enabled(cx) {
+        self.semantic.requested_lsp = None;
+        self.semantic.requested_ext = None;
+        if !semantic_highlighting_enabled(&self.lang.id, cx) {
             self.semantic.request = None;
             return;
         }
-        let Some(doc) = self.lsp_doc() else {
-            self.semantic.request = None;
-            return;
-        };
-        let has_provider = cx
-            .try_global::<LanguageServersGlobal>()
-            .and_then(|g| g.0.read(cx).server_for(doc))
+        let has_lsp = self
+            .lsp_doc()
+            .and_then(|doc| cx.try_global::<LanguageServersGlobal>()?.0.read(cx).server_for(doc))
             .is_some_and(|(_, caps, _)| semantic_tokens_legend(&caps).is_some());
-        if has_provider {
+        let (has_ext_full, has_ext_range) = crate::exthost::languages::has_semantic_tokens_provider(&self.ext_doc, cx);
+        if has_lsp || has_ext_full || has_ext_range {
             self.semantic_schedule(cx);
         } else {
             self.semantic.request = None;
@@ -389,7 +518,7 @@ impl EditorView {
 
     /// Re-resolves cached semantic tokens after a theme change, or fetches them if semantic highlighting turned on.
     pub(crate) fn semantic_restyle(&mut self, cx: &mut Context<Self>) {
-        if !semantic_highlighting_enabled(cx) {
+        if !semantic_highlighting_enabled(&self.lang.id, cx) {
             self.semantic.by_line.clear();
             self.semantic.request = None;
             cx.notify();
@@ -397,7 +526,7 @@ impl EditorView {
         }
         if !self.semantic.raw.is_empty() {
             if let (Some(theme), Some(syntax)) = (cx.try_global::<ThemeGlobal>(), cx.try_global::<SyntaxGlobal>()) {
-                self.semantic.by_line = resolve_semantic_lines(&self.semantic.raw, &self.lang.id, &theme.0, syntax.0.token_theme());
+                self.semantic.by_line = resolve_semantic_lines(&self.semantic.raw, &self.lang.id, &theme.0, &syntax.0);
             }
             cx.notify();
         } else {
@@ -410,70 +539,109 @@ impl EditorView {
             cx.background_executor()
                 .timer(Duration::from_millis(SEMANTIC_DEBOUNCE_MS))
                 .await;
-            let Ok(Some(BegunSemantic { stamp, legend, reply })) =
+            let Ok(Some(BegunSemantic { buf_version, lsp, ext })) =
                 this.update(cx, |v, cx| v.begin_semantic_tokens(cx))
             else {
                 return;
             };
-            let reply = reply.await;
-            let _ = this.update(cx, |v, cx| v.finish_semantic_tokens(stamp, &legend, reply, cx));
+            let lsp_res = match lsp {
+                Some((stamp, legend, reply)) => Some((stamp, legend, reply.await)),
+                None => None,
+            };
+            let ext_res = match ext {
+                Some(task) => task.await,
+                None => None,
+            };
+            let _ = this.update(cx, |v, cx| v.finish_semantic_tokens(buf_version, lsp_res, ext_res, cx));
         }));
     }
 
     fn begin_semantic_tokens(&mut self, cx: &mut Context<Self>) -> Option<BegunSemantic> {
-        if !semantic_highlighting_enabled(cx) {
+        if !semantic_highlighting_enabled(&self.lang.id, cx) {
             return None;
         }
-        let (doc, path, lsp) = (
-            self.lsp_doc()?,
-            self.path.as_deref()?,
-            cx.try_global::<LanguageServersGlobal>()?.0.clone(),
-        );
-        lsp.update(cx, |s, _| s.flush(doc));
-        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
-        let legend = semantic_tokens_legend(&caps)?;
-        self.semantic.requested_version = Some((doc, lsp_version));
-        let reply = client.request::<SemanticTokensFullRequest>(SemanticTokensParams {
-            text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
-            work_done_progress_params: Default::default(),
-            partial_result_params: Default::default(),
-        });
-        Some(BegunSemantic {
-            stamp: Stamp { doc, lsp_version, buf_version: self.state.buffer.version() },
-            legend,
-            reply,
-        })
+        let buf_version = self.state.buffer.version();
+
+        let lsp = if let (Some(doc), Some(path), Some(lsp_global)) = (
+            self.lsp_doc(),
+            self.path.as_deref(),
+            cx.try_global::<LanguageServersGlobal>().map(|g| g.0.clone()),
+        ) {
+            lsp_global.update(cx, |s, _| s.flush(doc));
+            if let Some((client, caps, lsp_version)) = lsp_global.read(cx).server_for(doc)
+                && let Some(legend) = semantic_tokens_legend(&caps)
+            {
+                self.semantic.requested_lsp = Some((doc, lsp_version));
+                let reply = client.request::<SemanticTokensFullRequest>(SemanticTokensParams {
+                    text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                });
+                Some((Stamp { doc, lsp_version, buf_version }, legend, reply))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let (has_ext_full, has_ext_range) = crate::exthost::languages::has_semantic_tokens_provider(&self.ext_doc, cx);
+        let ext = if has_ext_full {
+            self.semantic.requested_ext = Some((buf_version, Self::ext_semantic_rev(cx)));
+            Some(crate::exthost::languages::semantic_tokens(&self.ext_doc, None, cx))
+        } else if has_ext_range {
+            self.semantic.requested_ext = Some((buf_version, Self::ext_semantic_rev(cx)));
+            let range = self.full_buffer_range();
+            Some(crate::exthost::languages::semantic_tokens(&self.ext_doc, Some(range), cx))
+        } else {
+            None
+        };
+
+        if lsp.is_none() && ext.is_none() {
+            return None;
+        }
+        Some(BegunSemantic { buf_version, lsp, ext })
     }
 
     fn finish_semantic_tokens(
         &mut self,
-        stamp: Stamp,
-        legend: &SemanticTokensLegend,
-        reply: Result<Option<SemanticTokensResult>, RpcError>,
+        buf_version: u64,
+        lsp: Option<(Stamp, SemanticTokensLegend, Result<Option<SemanticTokensResult>, RpcError>)>,
+        ext: Option<(SemanticTokensLegend, Vec<u32>)>,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_current(stamp, cx) || !semantic_highlighting_enabled(cx) {
+        if self.state.buffer.version() != buf_version || !semantic_highlighting_enabled(&self.lang.id, cx) {
             return;
         }
-        let tokens = match reply {
-            Ok(Some(SemanticTokensResult::Tokens(t))) => t.data,
-            Ok(Some(SemanticTokensResult::Partial(p))) => p.data,
-            Ok(None) => Vec::new(),
-            Err(_) => return,
-        };
-        let mut flat = Vec::with_capacity(tokens.len() * 5);
-        for t in tokens {
-            flat.extend_from_slice(&[
-                t.delta_line,
-                t.delta_start,
-                t.length,
-                t.token_type,
-                t.token_modifiers_bitset,
-            ]);
+        let mut raw = Vec::new();
+        if let Some((stamp, legend, reply)) = lsp {
+            if !self.is_current(stamp, cx) {
+                return;
+            }
+            let tokens = match reply {
+                Ok(Some(SemanticTokensResult::Tokens(t))) => t.data,
+                Ok(Some(SemanticTokensResult::Partial(p))) => p.data,
+                Ok(None) => Vec::new(),
+                Err(_) => Vec::new(),
+            };
+            let mut flat = Vec::with_capacity(tokens.len() * 5);
+            for t in tokens {
+                flat.extend_from_slice(&[
+                    t.delta_line,
+                    t.delta_start,
+                    t.length,
+                    t.token_type,
+                    t.token_modifiers_bitset,
+                ]);
+            }
+            raw.extend(semantic::decode(&flat, &legend));
         }
-        self.semantic.raw = semantic::decode(&flat, legend);
+        if let Some((legend, flat)) = ext {
+            raw.extend(semantic::decode(&flat, &legend));
+        }
+        self.semantic.raw = raw;
         if let (Some(theme), Some(syntax)) = (cx.try_global::<ThemeGlobal>(), cx.try_global::<SyntaxGlobal>()) {
-            self.semantic.by_line = resolve_semantic_lines(&self.semantic.raw, &self.lang.id, &theme.0, syntax.0.token_theme());
+            self.semantic.by_line = resolve_semantic_lines(&self.semantic.raw, &self.lang.id, &theme.0, &syntax.0);
         } else {
             self.semantic.by_line.clear();
         }
@@ -656,5 +824,79 @@ mod tests {
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);
+    }
+
+    fn minimal_semantic_theme() -> Theme {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("theme.json");
+        std::fs::write(
+            &path,
+            r##"{ "name": "Test Dark", "semanticHighlighting": true, "tokenColors": [] }"##,
+        )
+        .unwrap();
+        Theme::load(&path, "vs-dark").unwrap()
+    }
+
+    fn rainbow_fixture_contribs() -> Contributions {
+        let ext = edoctsur_extensions::Extension {
+            id: "acme.rainbow".into(),
+            dir: std::path::PathBuf::from("C:/fixture/ext/rainbow"),
+            builtin: false,
+            manifest: serde_json::json!({
+                "contributes": {
+                    "semanticTokenScopes": [
+                        {
+                            "language": "csv",
+                            "scopes": {
+                                "rainbow1": ["rainbow1"]
+                            }
+                        }
+                    ],
+                    "configurationDefaults": {
+                        "editor.tokenColorCustomizations": {
+                            "textMateRules": [
+                                {
+                                    "scope": "rainbow1",
+                                    "settings": { "foreground": "#11aa22" }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }),
+        };
+        edoctsur_extensions::contributions(&[ext])
+    }
+
+    #[test]
+    fn token_color_customizations_rule() {
+        let theme = minimal_semantic_theme();
+        let contribs = rainbow_fixture_contribs();
+        let syntax = Syntax::new_with_settings(&contribs, &theme, &serde_json::json!({}));
+        let style = syntax
+            .semantic_style(&theme, "rainbow1", &[], "csv")
+            .expect("rainbow1 should resolve via semanticTokenScopes and configurationDefaults");
+        assert_eq!(style.foreground, Rgba { r: 0x11, g: 0xaa, b: 0x22, a: 255 });
+    }
+
+    #[test]
+    fn user_token_color_customizations_win() {
+        let theme = minimal_semantic_theme();
+        let contribs = rainbow_fixture_contribs();
+        let user_settings = serde_json::json!({
+            "editor.tokenColorCustomizations": {
+                "textMateRules": [
+                    {
+                        "scope": "rainbow1",
+                        "settings": { "foreground": "#ff0055" }
+                    }
+                ]
+            }
+        });
+        let syntax = Syntax::new_with_settings(&contribs, &theme, &user_settings);
+        let style = syntax
+            .semantic_style(&theme, "rainbow1", &[], "csv")
+            .expect("rainbow1 should resolve");
+        assert_eq!(style.foreground, Rgba { r: 0xff, g: 0x00, b: 0x55, a: 255 });
     }
 }

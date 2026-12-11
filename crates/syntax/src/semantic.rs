@@ -124,6 +124,43 @@ struct DefaultScopeRule {
     scopes: Vec<Vec<Arc<str>>>,
 }
 
+/// Extension-contributed `semanticTokenScopes` compiled into fallback scope rules.
+#[derive(Default)]
+pub struct ExtraSemanticScopes {
+    rules: Vec<DefaultScopeRule>,
+}
+
+impl ExtraSemanticScopes {
+    pub fn from_contributions(contribs: &[edoctsur_extensions::SemanticTokenScopeContribution]) -> Self {
+        let mut rules = Vec::new();
+        for c in contribs {
+            for (raw_sel, tm_scopes) in &c.scopes {
+                let Some(mut selector) = Selector::parse(raw_sel) else {
+                    continue;
+                };
+                if selector.language.is_none()
+                    && let Some(lang) = &c.language
+                {
+                    selector.language = Some(lang.clone());
+                }
+                let scopes: Vec<Vec<Arc<str>>> = tm_scopes
+                    .iter()
+                    .map(|s| {
+                        s.split_ascii_whitespace()
+                            .map(Arc::<str>::from)
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|stack| !stack.is_empty())
+                    .collect();
+                if !scopes.is_empty() {
+                    rules.push(DefaultScopeRule { selector, scopes });
+                }
+            }
+        }
+        Self { rules }
+    }
+}
+
 struct SemanticScopeMap {
     super_types: HashMap<String, String>,
     rules: Vec<DefaultScopeRule>,
@@ -190,6 +227,19 @@ pub fn style(
     modifiers: &[String],
     language: &str,
 ) -> Option<TokenStyle> {
+    static EMPTY: OnceLock<ExtraSemanticScopes> = OnceLock::new();
+    style_with_scopes(theme, token_theme, ty, modifiers, language, EMPTY.get_or_init(ExtraSemanticScopes::default))
+}
+
+/// Like [`style`], also probing extension-contributed `semanticTokenScopes` after built-in defaults.
+pub fn style_with_scopes(
+    theme: &Theme,
+    token_theme: &TokenTheme,
+    ty: &str,
+    modifiers: &[String],
+    language: &str,
+    extra: &ExtraSemanticScopes,
+) -> Option<TokenStyle> {
     let map = SemanticScopeMap::builtin();
     let mut foreground: Option<Rgba> = None;
     let mut bold: Option<bool> = None;
@@ -236,6 +286,7 @@ pub fn style(
         let mut default_matches: Vec<(i32, usize, &DefaultScopeRule)> = map
             .rules
             .iter()
+            .chain(extra.rules.iter())
             .enumerate()
             .filter_map(|(idx, rule)| {
                 let score = rule.selector.match_score(ty, modifiers, language, &map.super_types)?;

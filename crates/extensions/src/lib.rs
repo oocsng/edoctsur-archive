@@ -10,7 +10,7 @@ mod scan;
 pub use contributions::{
     ColorContribution, CommandContribution, ConfigurationContribution, Contributions,
     GrammarContribution, IconThemeContribution, KeybindingContribution, LanguageContribution,
-    MenuItem, ThemeContribution, contributions,
+    MenuItem, SemanticTokenScopeContribution, ThemeContribution, contributions,
 };
 pub use icon_theme::{Icon, IconTheme};
 pub use languages::LanguageRegistry;
