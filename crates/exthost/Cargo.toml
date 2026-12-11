@@ -10,4 +10,4 @@ async-channel = "2"
 edoctsur-extensions = { path = "../extensions" }
 globset = "0.4.22"
 serde_json = "1"
-tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "process", "time", "sync"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "process", "time", "sync"] }

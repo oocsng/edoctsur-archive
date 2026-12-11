@@ -7,15 +7,7 @@ use edoctsur_extensions::BUILTIN_COVERED;
 use globset::{GlobBuilder, GlobSetBuilder};
 use serde_json::Value;
 
-/// Extension metadata used for activation-event evaluation.
-/// Task 2 will move this to `init_data.rs` and re-export it.
-#[derive(Debug, Clone)]
-pub struct ExtDesc {
-    pub id: String,
-    pub dir: PathBuf,
-    pub manifest: Value,
-    pub builtin: bool,
-}
+pub use crate::init_data::ExtDesc;
 
 /// Returns true when the manifest declares a Node `main` entry point and `id`
 /// is not covered by a built-in language server.
