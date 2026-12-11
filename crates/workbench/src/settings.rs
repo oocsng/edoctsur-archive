@@ -42,6 +42,7 @@ pub const SUPPORTED_SETTINGS: &[&str] = &[
     "terminal.integrated.wordSeparators",
     "terminal.integrated.defaultProfile.windows",
     "terminal.integrated.profiles.windows",
+    "terminal.integrated.useWslProfiles",
     "terminal.integrated.cwd",
     "terminal.integrated.commandsToSkipShell",
 ];
@@ -366,6 +367,15 @@ pub fn search_settings_from_json(json: &Value) -> SearchSettings {
     }
 }
 
+/// `terminal.integrated.defaultLocation` (default: `"view"`).
+/// Source: Code-OSS `src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts:116-127`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalLocation {
+    #[default]
+    View,
+    Editor,
+}
+
 /// `terminal.integrated.cursorStyle` (default: `"block"`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorStyle {
@@ -540,6 +550,8 @@ pub struct TerminalSettings {
     pub initial_hint: bool,
     /// `terminal.integrated.sendKeybindingsToShell` (`terminalConfiguration.ts`, default `false`).
     pub send_keybindings_to_shell: bool,
+    /// `terminal.integrated.defaultLocation` (`terminalConfiguration.ts:116-127`, default `"view"`).
+    pub default_location: TerminalLocation,
     pub suggest: TerminalSuggestSettings,
 }
 
@@ -568,6 +580,7 @@ impl Default for TerminalSettings {
             sticky_scroll_max_line_count: 5,
             initial_hint: true,
             send_keybindings_to_shell: false,
+            default_location: TerminalLocation::View,
             suggest: TerminalSuggestSettings::default(),
         }
     }
@@ -664,6 +677,13 @@ pub fn terminal_settings_from_json(json: &Value) -> TerminalSettings {
     }
     if let Some(b) = json.get("terminal.integrated.sendKeybindingsToShell").and_then(Value::as_bool) {
         s.send_keybindings_to_shell = b;
+    }
+    if let Some(v) = json.get("terminal.integrated.defaultLocation").and_then(Value::as_str) {
+        match v {
+            "view" => s.default_location = TerminalLocation::View,
+            "editor" => s.default_location = TerminalLocation::Editor,
+            _ => {}
+        }
     }
     if let Some(b) = json.get("terminal.integrated.suggest.enabled").and_then(Value::as_bool) {
         s.suggest.enabled = b;

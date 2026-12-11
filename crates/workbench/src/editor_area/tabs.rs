@@ -224,11 +224,16 @@ fn paint_right_shoulder(bounds: Bounds<Pixels>, geom: TabGeometry, palette: TabP
     }
 }
 
-fn tab_codicon(content: &TabContent) -> Option<&'static str> {
+fn tab_codicon(content: &TabContent, cx: &App) -> Option<String> {
     match content {
         // codicons.json lacks `settings-editor-label-icon`, so fall back to `settings`.
-        TabContent::Settings(_) => Some("settings"),
-        TabContent::Keybindings(_) => Some("keyboard"),
+        TabContent::Settings(_) => Some("settings".to_string()),
+        TabContent::Keybindings(_) => Some("keyboard".to_string()),
+        // Code-OSS `terminalEditorInput.ts:198-203`: terminal editor tab uses the instance's icon.
+        TabContent::Terminal(v) => {
+            let name = v.read(cx).icon();
+            Some(if name.is_empty() { "terminal".to_string() } else { name.to_string() })
+        }
         TabContent::Text(_) | TabContent::Notice { .. } => None,
     }
 }
@@ -250,6 +255,7 @@ impl Workbench {
             Some(TabContent::Text(v)) => div().size_full().child(v.clone()).into_any_element(),
             Some(TabContent::Settings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Keybindings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
+            Some(TabContent::Terminal(v)) => div().size_full().child(v.clone()).into_any_element(),
             Some(TabContent::Notice { message, .. }) => div()
                 .size_full()
                 .flex()
@@ -369,9 +375,10 @@ impl Workbench {
             .area
             .content
             .get(&id)
-            .and_then(tab_codicon)
-            .map(|name| icon(name, file_icons::ICON_SLOT * s, fg).flex_none().into_any_element())
+            .and_then(|c| tab_codicon(c, cx))
+            .map(|name| icon(&name, file_icons::ICON_SLOT * s, fg).flex_none().into_any_element())
             .or_else(|| t.path.is_some().then(|| file_icons::file_icon(cx, &t.title, fg)).flatten());
+        let is_terminal_tab = matches!(self.area.content.get(&id), Some(TabContent::Terminal(_)));
         let show_divider = !is_first && !active && !prev_active;
         let action_hover_bg = palette.action_hover_bg;
 
@@ -454,6 +461,44 @@ impl Workbench {
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)))
+            .when(is_terminal_tab, |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        // Code-OSS `terminalMenus.ts:702-709` (`MenuId.EditorTitleContext`).
+                        let entries = vec![
+                            crate::context_menu::MenuEntry::Action {
+                                label: "Move Terminal into Panel".to_string(),
+                                keys: crate::keymap::resolved_keybinding_label(cx, "workbench.action.terminal.moveToTerminalPanel"),
+                                enabled: true,
+                                run: Rc::new(move |wb, window, cx| {
+                                    wb.move_terminal_tab_to_panel(id, window, cx);
+                                }),
+                            },
+                            crate::context_menu::MenuEntry::Separator,
+                            crate::context_menu::MenuEntry::Action {
+                                label: "Close".to_string(),
+                                keys: crate::keymap::resolved_keybinding_label(cx, "workbench.action.closeActiveEditor"),
+                                enabled: true,
+                                run: Rc::new(move |wb, window, cx| {
+                                    wb.close_tab(id, window, cx);
+                                }),
+                            },
+                        ];
+                        this.show_context_menu(
+                            crate::context_menu::ContextMenu {
+                                at: ev.position,
+                                entries,
+                                above: false,
+                                open_submenu: None,
+                                anchor: None,
+                            },
+                            cx,
+                        );
+                    }),
+                )
+            })
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.area.model.activate(id);
                 if ev.click_count() >= 2 {
@@ -571,15 +616,15 @@ mod tests {
             wb
         });
         vcx.run_until_parked();
-        wb.read_with(vcx, |wb, _| {
+        wb.read_with(vcx, |wb, cx| {
             let tabs = wb.area.model.tabs();
             assert_eq!(tabs.len(), 2);
-            let settings_icon = tab_codicon(&wb.area.content[&tabs[0].id]);
-            let kb_icon = tab_codicon(&wb.area.content[&tabs[1].id]);
-            assert_eq!(settings_icon, Some("settings"));
-            assert_eq!(kb_icon, Some("keyboard"));
-            assert!(crate::icons::codepoint(settings_icon.unwrap()).is_some());
-            assert!(crate::icons::codepoint(kb_icon.unwrap()).is_some());
+            let settings_icon = tab_codicon(&wb.area.content[&tabs[0].id], cx);
+            let kb_icon = tab_codicon(&wb.area.content[&tabs[1].id], cx);
+            assert_eq!(settings_icon.as_deref(), Some("settings"));
+            assert_eq!(kb_icon.as_deref(), Some("keyboard"));
+            assert!(crate::icons::codepoint(settings_icon.as_deref().unwrap()).is_some());
+            assert!(crate::icons::codepoint(kb_icon.as_deref().unwrap()).is_some());
         });
     }
 }

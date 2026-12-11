@@ -51,6 +51,16 @@ pub(crate) enum Sash {
     TerminalTabs { last_x: f32 },
 }
 
+/// Active pointer drag of a terminal tab from the panel tabs list towards the editor area.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct DraggingTerminalTab {
+    pub group_idx: usize,
+    pub pane_idx: usize,
+    pub start: gpui::Point<gpui::Pixels>,
+    pub current: gpui::Point<gpui::Pixels>,
+    pub active: bool,
+}
+
 pub struct Workbench {
     pub layout: LayoutState,
     pub folder: Option<PathBuf>,
@@ -72,6 +82,10 @@ pub struct Workbench {
     /// The side bar shows the References view instead of the activity's.
     pub(crate) show_references: bool,
     pub(crate) sash: Option<Sash>,
+    pub(crate) dragging_terminal_tab: Option<DraggingTerminalTab>,
+    /// True for compact auxiliary windows opened via `New Terminal Window` (`auxiliaryEditorPart.ts`).
+    pub auxiliary: bool,
+    main_workbench: Option<(gpui::AnyWindowHandle, gpui::WeakEntity<Workbench>)>,
     pub(crate) focus: FocusHandle,
     /// The first keystroke of a chord, waiting for the second.
     chord: Option<String>,
@@ -169,6 +183,10 @@ impl Workbench {
             lsp.update(cx, |s, _| s.set_folder(f));
             cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
         }
+        cx.on_release(|wb: &mut Workbench, cx| {
+            wb.kill_all_terminals(cx);
+        })
+        .detach();
         Self {
             layout: LayoutState::default(),
             explorer: folder.clone().map(|f| ExplorerState::new(f, cx)),
@@ -189,6 +207,9 @@ impl Workbench {
             search: crate::search_view::SearchViewState::new(cx),
             show_references: false,
             sash: None,
+            dragging_terminal_tab: None,
+            auxiliary: false,
+            main_workbench: None,
             focus,
             chord: None,
             chord_message: None,
@@ -207,6 +228,21 @@ impl Workbench {
             #[cfg(test)]
             user_dir_override: None,
         }
+    }
+
+    /// Creates a compact auxiliary editor window (`auxiliaryEditorPart.ts:126-265`).
+    pub(crate) fn new_auxiliary(
+        folder: Option<PathBuf>,
+        main_workbench: (gpui::AnyWindowHandle, gpui::WeakEntity<Workbench>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut wb = Self::new(folder, window, cx);
+        wb.auxiliary = true;
+        wb.main_workbench = Some(main_workbench);
+        wb.layout.sidebar_visible = false;
+        wb.layout.panel_visible = false;
+        wb
     }
 
     pub(crate) fn terminal_settings(&self, cx: &App) -> crate::settings::TerminalSettings {
@@ -229,6 +265,7 @@ impl Workbench {
             settings.profiles.as_ref(),
             &|k| std::env::var(k).ok(),
             &|p| p.exists(),
+            &edoctsur_terminal::fs_read_dir_names,
             &wsl,
         );
         (profiles, settings.default_profile)
@@ -293,6 +330,8 @@ impl Workbench {
                 }
                 if let Some((gi, pi)) = wb.terminals.find_by_id(*closed_id, cx) {
                     wb.close_terminal_pane(gi, pi, false, window, cx);
+                } else if let Some((tab_id, _)) = wb.area.find_terminal_tab(*closed_id, cx) {
+                    wb.close_tab(tab_id, window, cx);
                 }
             }
             crate::terminal::TerminalEvent::Focused(focused_id) => {
@@ -309,9 +348,12 @@ impl Workbench {
                 right_click,
                 position,
             } => {
-                if let Some((gi, pi)) = wb.terminals.find_by_id(*id, cx)
-                    && let Some(view) = wb.terminals.groups[gi].panes.get(pi).cloned()
-                {
+                let view = wb
+                    .terminals
+                    .find_by_id(*id, cx)
+                    .and_then(|(gi, pi)| wb.terminals.groups[gi].panes.get(pi).cloned())
+                    .or_else(|| wb.area.find_terminal_tab(*id, cx).map(|(_, v)| v));
+                if let Some(view) = view {
                     wb.show_terminal_command_menu(view, *command_index, *right_click, *position, cx);
                 }
             }
@@ -427,7 +469,171 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Creates a new terminal directly in the editor area (`terminalActions.ts:315-354`, `terminalEditorService.ts:140-175`).
+    pub(crate) fn create_terminal_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.terminal_settings(cx);
+        let profile = {
+            let (profiles, default_name) = self.terminal_profiles(cx);
+            edoctsur_terminal::default_profile(&profiles, default_name.as_deref()).cloned()
+        };
+        let cwd = self.default_terminal_cwd(&settings);
+        let Some(view) = self.spawn_terminal_view(profile, cwd, &settings, window, cx) else {
+            return;
+        };
+        self.open_terminal_in_editor(view, window, cx);
+    }
+
+    /// Hosts an existing `TerminalView` as a pinned tab in the editor area (`terminalEditorService.ts:140-175`).
+    pub(crate) fn open_terminal_in_editor(
+        &mut self,
+        view: gpui::Entity<crate::terminal::TerminalView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = view.read(cx).title().to_string();
+        let tab_id = self.area.model.open_custom(title);
+        self.area.content.insert(tab_id, crate::editor_area::TabContent::Terminal(view));
+        self.terminals.created = true;
+        self.tabs_changed(true, window, cx);
+    }
+
+    /// Moves a panel terminal pane into the editor area without killing its PTY (`terminalService.ts:800-811`).
+    pub(crate) fn move_terminal_to_editor(
+        &mut self,
+        group_idx: usize,
+        pane_idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if group_idx >= self.terminals.groups.len() {
+            return;
+        }
+        let Some(view) = self.terminals.groups[group_idx].remove_pane(pane_idx) else {
+            return;
+        };
+        if self.terminals.groups[group_idx].panes.is_empty() {
+            self.terminals.groups.remove(group_idx);
+            if group_idx < self.terminals.active_group {
+                self.terminals.active_group -= 1;
+            }
+            self.terminals.active_group = self.terminals.active_group.min(self.terminals.groups.len().saturating_sub(1));
+        }
+        if self.terminals.is_empty() && self.panel_tab == 3 {
+            self.layout.panel_visible = false;
+        }
+        self.open_terminal_in_editor(view, window, cx);
+    }
+
+    /// Moves a terminal editor tab back into the panel without killing its PTY (`terminalService.ts:817-855`).
+    pub(crate) fn move_terminal_tab_to_panel(
+        &mut self,
+        tab_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(crate::editor_area::TabContent::Terminal(view)) = self.area.content.remove(&tab_id) else {
+            return;
+        };
+        self.area.model.force_close(tab_id);
+        self.tabs_changed(false, window, cx);
+        if self.auxiliary {
+            if let Some((main_win, main_wb)) = self.main_workbench.clone() {
+                cx.defer(move |cx| {
+                    let _ = main_win.update(cx, |_, main_window, cx| {
+                        let _ = main_wb.update(cx, |wb, cx| {
+                            wb.attach_terminal_to_panel(view, main_window, cx);
+                        });
+                    });
+                });
+            }
+            return;
+        }
+        self.terminals.push_group(view.clone());
+        self.layout.panel_visible = true;
+        self.panel_tab = 3;
+        window.focus(&view.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn attach_terminal_to_panel(
+        &mut self,
+        view: gpui::Entity<crate::terminal::TerminalView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.subscribe_terminal_events(&view, window, cx);
+        self.terminals.push_group(view.clone());
+        self.layout.panel_visible = true;
+        self.panel_tab = 3;
+        window.focus(&view.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// Opens a compact auxiliary window whose editor area hosts a new terminal editor.
+    /// Source: Code-OSS `terminalActions.ts:356-374`, `auxiliaryWindowService.ts:100`, `auxiliaryEditorPart.ts:126-265`.
+    pub(crate) fn open_new_terminal_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let main_target = self
+            .main_workbench
+            .clone()
+            .unwrap_or_else(|| (window.window_handle(), cx.entity().downgrade()));
+        let folder = self.folder.clone();
+        #[cfg(test)]
+        let user_dir_override = self.user_dir_override.clone();
+        // Code-OSS `window.ts:579`: `DEFAULT_AUX_WINDOW_SIZE = { width: 1024, height: 768 }`.
+        let bounds = Bounds::centered(None, size(px(1024.0), px(768.0)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Terminal".into()),
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                }),
+                ..Default::default()
+            },
+            move |aux_window, cx| {
+                let wb = cx.new(|cx| {
+                    let mut wb = Workbench::new_auxiliary(folder, main_target, aux_window, cx);
+                    #[cfg(test)]
+                    {
+                        wb.user_dir_override = user_dir_override;
+                    }
+                    wb.create_terminal_editor(aux_window, cx);
+                    wb
+                });
+                let closing = wb.clone();
+                aux_window.on_window_should_close(cx, move |window, cx| {
+                    closing.update(cx, |wb, cx| wb.should_close(window, cx))
+                });
+                wb
+            },
+        )
+        .detach();
+    }
+
+    /// Kills every terminal owned by this window (panel panes and editor tabs).
+    /// Terminals that were detached/moved out before close are no longer present and stay alive.
+    pub(crate) fn kill_all_terminals(&mut self, cx: &mut gpui::App) {
+        let mut views: Vec<gpui::Entity<crate::terminal::TerminalView>> = Vec::new();
+        for group in self.terminals.groups.drain(..) {
+            views.extend(group.panes);
+        }
+        self.terminals.active_group = 0;
+        for c in self.area.content.values() {
+            if let crate::editor_area::TabContent::Terminal(v) = c {
+                views.push(v.clone());
+            }
+        }
+        for v in views {
+            v.update(cx, |v, _| v.kill());
+        }
+    }
+
     pub(crate) fn open_select_default_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(not(test))]
+        if self.terminal_settings(cx).use_wsl_profiles {
+            edoctsur_terminal::refresh_wsl_distros();
+        }
         let (profiles, default_name) = self.terminal_profiles(cx);
         let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
         let current_default = edoctsur_terminal::default_profile(&resolved, default_name.as_deref())
@@ -446,13 +652,57 @@ impl Workbench {
                     }),
                     description_hits: Vec::new(),
                     keybinding: None,
-                    icon: Some(p.icon.into()),
-                    action: crate::quick_input::QuickAction::SetDefaultProfile(p.name),
+                    icon: Some(p.icon.clone().into()),
+                    action: crate::quick_input::QuickAction::SetDefaultProfile(p),
                     separator: None,
                 }
             })
             .collect();
         self.open_quick_pick("Select your default terminal profile", items, window, cx);
+    }
+
+    /// Writes `terminal.integrated.defaultProfile.windows`, and when `profile` is auto-detected,
+    /// persists it into `terminal.integrated.profiles.windows` first so it stays configured
+    /// (Code-OSS `terminalProfileQuickpick.ts:62-77,225-234`).
+    pub(crate) fn set_default_terminal_profile(
+        &mut self,
+        profile: &edoctsur_terminal::Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if profile.auto_detected {
+            let profile_val = profile_to_setting_value(profile);
+            let default_val = serde_json::Value::String(profile.name.clone());
+            let name = profile.name.as_str();
+            if let Err(err) = self.edit_user_file_with(
+                UserFile::Settings,
+                |text| {
+                    let fmt = crate::json_edit::detect_format(text);
+                    let with_profile = crate::json_edit::set_property(
+                        text,
+                        &[
+                            crate::json_edit::Seg::Key("terminal.integrated.profiles.windows"),
+                            crate::json_edit::Seg::Key(name),
+                        ],
+                        Some(&profile_val),
+                        fmt,
+                    )?;
+                    crate::json_edit::set_property(
+                        &with_profile,
+                        &[crate::json_edit::Seg::Key("terminal.integrated.defaultProfile.windows")],
+                        Some(&default_val),
+                        fmt,
+                    )
+                },
+                window,
+                cx,
+            ) {
+                self.show_error(err, String::new(), window, cx);
+            }
+        } else {
+            let val = serde_json::Value::String(profile.name.clone());
+            self.write_setting(None, "terminal.integrated.defaultProfile.windows", Some(&val), window, cx);
+        }
     }
 
     pub fn folder_name(&self) -> Option<String> {
@@ -1032,12 +1282,15 @@ impl Workbench {
 
         ctx.set_bool("terminalProcessSupported", cfg!(windows));
         ctx.set_bool("terminalHasBeenCreated", self.terminals.created);
-        let active_terminal = self.terminals.active_view();
+        let active_editor_terminal = self.area.active_terminal().map(|(_, v)| v);
+        let active_terminal = self.active_terminal(window, cx);
+        let active_terminal_visible = active_terminal
+            .is_some_and(|v| active_editor_terminal.is_some_and(|ev| ev == v) || self.terminal_shown());
         let terminal_focus = self.focused_terminal(window, cx).is_some();
         let terminal_find_visible = active_terminal.is_some_and(|v| v.read(cx).find_is_visible());
-        let terminal_find_input_focused = self.terminal_shown()
+        let terminal_find_input_focused = active_terminal_visible
             && active_terminal.is_some_and(|v| v.read(cx).find_input_focused(window, cx));
-        let terminal_find_focused = self.terminal_shown()
+        let terminal_find_focused = active_terminal_visible
             && active_terminal.is_some_and(|v| v.read(cx).find_widget_focused(window, cx));
         let terminal_focus_in_any = terminal_focus || terminal_find_focused;
         let any_input = editor_text_focus
@@ -1050,7 +1303,9 @@ impl Workbench {
         ctx.set_bool("inputFocus", any_input);
         let terminal_text_selected = active_terminal.is_some_and(|v| v.read(cx).has_selection());
         let terminal_alt_buffer = active_terminal.is_some_and(|v| v.read(cx).instance.screen.modes().alt_screen);
-        ctx.set_bool("terminalIsOpen", !self.terminals.is_empty());
+        // Code-OSS `terminalEditorService.ts:56,66-67`.
+        ctx.set_bool("terminalEditorActive", active_editor_terminal.is_some());
+        ctx.set_bool("terminalIsOpen", !self.terminals.is_empty() || self.area.has_terminal_tabs());
         ctx.set_bool("terminalFocus", terminal_focus);
         ctx.set_bool("terminalFocusInAny", terminal_focus_in_any);
         ctx.set_bool("terminalFindVisible", terminal_find_visible);
@@ -1111,11 +1366,31 @@ impl Workbench {
         self.layout.panel_visible && self.panel_tab == 3
     }
 
-    /// The terminal that has the keyboard, if one does.
-    pub(crate) fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
+    pub(crate) fn focused_panel_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
         self.terminals
             .active_view()
             .filter(|v| self.terminal_shown() && v.focus_handle(cx).is_focused(window))
+    }
+
+    /// The terminal that has the keyboard, whether in the editor area or the panel.
+    pub(crate) fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
+        if let Some((_, v)) = self.area.active_terminal()
+            && v.focus_handle(cx).is_focused(window)
+        {
+            return Some(v);
+        }
+        self.focused_panel_terminal(window, cx)
+    }
+
+    /// The terminal targeted by terminal commands: focused terminal, else active terminal editor, else active panel terminal.
+    pub(crate) fn active_terminal(&self, window: &Window, cx: &App) -> Option<&gpui::Entity<crate::terminal::TerminalView>> {
+        if let Some(v) = self.focused_terminal(window, cx) {
+            return Some(v);
+        }
+        if let Some((_, v)) = self.area.active_terminal() {
+            return Some(v);
+        }
+        self.terminals.active_view()
     }
 
     fn dispatch_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -1245,6 +1520,21 @@ impl Workbench {
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(drag) = &mut self.dragging_terminal_tab {
+            if ev.pressed_button != Some(MouseButton::Left) {
+                self.dragging_terminal_tab = None;
+                cx.notify();
+                return;
+            }
+            drag.current = ev.position;
+            let dx = f32::from(ev.position.x - drag.start.x);
+            let dy = f32::from(ev.position.y - drag.start.y);
+            if !drag.active && (dx * dx + dy * dy) >= 16.0 {
+                drag.active = true;
+            }
+            cx.notify();
+            return;
+        }
         let Some(sash) = self.sash else { return };
         if ev.pressed_button != Some(MouseButton::Left) {
             self.sash = None;
@@ -1367,8 +1657,44 @@ impl Render for Workbench {
         let s = ui_scale(cx);
         let view = window.viewport_size();
         let (w, h) = (f32::from(view.width), f32::from(view.height));
+        if self.auxiliary {
+            // Code-OSS `auxiliaryEditorPart.ts:130,191-251`: compact auxiliary window hosts title bar + editor area only.
+            let gap = CARD_GAP * s;
+            let title_h = (TITLE_BAR_HEIGHT * s).min(h);
+            let title_rect = Rect { x: 0.0, y: 0.0, w, h: title_h };
+            let editor_rect = Rect {
+                x: gap.min(w),
+                y: title_h,
+                w: (w - 2.0 * gap).max(0.0),
+                h: (h - title_h - gap).max(0.0),
+            };
+            return div()
+                .id("workbench")
+                .track_focus(&self.focus)
+                .size_full()
+                .relative()
+                .bg(color(cx, "modernUI.shellBackground"))
+                .text_color(color(cx, "foreground"))
+                .font_family("Segoe UI")
+                .text_size(px(13. * s))
+                .capture_key_down(cx.listener(Self::on_key_capture))
+                .on_key_down(cx.listener(Self::on_key_down))
+                .child(self.render_editor_area(editor_rect, cx))
+                .child(self.render_auxiliary_title_bar(title_rect, window, cx))
+                .children(self.render_notifications(view, 0.0, window, cx))
+                .children(self.render_quick_input(view, cx))
+                .children(self.render_context_menu(view, window, cx));
+        }
         self.layout.init_defaults(w, h, s);
         let parts = compute(w, h, &self.layout, s);
+        let drop_over_editor = self.dragging_terminal_tab.is_some_and(|d| {
+            d.active && {
+                let x = f32::from(d.current.x);
+                let y = f32::from(d.current.y);
+                let r = parts.editor;
+                x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
+            }
+        });
         let sash_w = 4.0 * s;
         // Code-OSS `sashHandles.css:81-86`: primary side bar reveal sash sits in the gap
         // beside the activity bar even when the side bar is hidden.
@@ -1384,6 +1710,12 @@ impl Render for Workbench {
         let panel_sash = parts.panel.map(|r| {
             self.sash("panel-sash", "panel-sash-grip", Rect { x: r.x, y: r.y - CARD_GAP * s, w: r.w, h: sash_w }, Sash::Panel, cx)
         });
+        let drop_overlay = drop_over_editor.then(|| {
+            at(parts.editor)
+                .debug_selector(|| "editor-drop-overlay".into())
+                .rounded(px(CARD_RADIUS * s))
+                .bg(crate::colors::color_or(cx, &["editorGroup.dropBackground", "list.dropBackground"]))
+        });
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -1398,7 +1730,22 @@ impl Render for Workbench {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, ev: &gpui::MouseUpEvent, window, cx| {
+                    if let Some(drag) = this.dragging_terminal_tab.take() {
+                        if drag.active {
+                            let view = window.viewport_size();
+                            let (w, h) = (f32::from(view.width), f32::from(view.height));
+                            let s = ui_scale(cx);
+                            this.layout.init_defaults(w, h, s);
+                            let r = compute(w, h, &this.layout, s).editor;
+                            let x = f32::from(ev.position.x);
+                            let y = f32::from(ev.position.y);
+                            if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h {
+                                this.move_terminal_to_editor(drag.group_idx, drag.pane_idx, window, cx);
+                            }
+                        }
+                        cx.notify();
+                    }
                     if this.sash.take().is_some() {
                         cx.notify();
                     }
@@ -1407,6 +1754,7 @@ impl Render for Workbench {
             .child(self.render_activity_bar(parts.activity_bar, cx))
             .children(parts.side_bar.map(|r| self.render_side_bar(r, cx)))
             .child(self.render_editor_area(parts.editor, cx))
+            .children(drop_overlay)
             .children(parts.panel.map(|r| self.render_panel(r, window, cx)))
             .child(self.render_status_bar(parts.status_bar, cx))
             .child(side_sash)
@@ -1486,8 +1834,39 @@ pub(crate) fn quit_with_lsp_shutdown(cx: &mut App) {
     }
 }
 
+/// Code-OSS `terminalProfileQuickpick.ts:225-234` (`_createNewProfileConfig`).
+fn profile_to_setting_value(profile: &edoctsur_terminal::Profile) -> serde_json::Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "path".to_string(),
+        serde_json::Value::String(profile.path.to_string_lossy().into_owned()),
+    );
+    if !profile.args.is_empty() {
+        obj.insert(
+            "args".to_string(),
+            serde_json::Value::Array(
+                profile.args.iter().cloned().map(serde_json::Value::String).collect(),
+            ),
+        );
+    }
+    if !profile.env.is_empty() {
+        let env_map: serde_json::Map<String, serde_json::Value> = profile
+            .env
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.as_ref()
+                        .map_or(serde_json::Value::Null, |s| serde_json::Value::String(s.clone())),
+                )
+            })
+            .collect();
+        obj.insert("env".to_string(), serde_json::Value::Object(env_map));
+    }
+    serde_json::Value::Object(obj)
+}
+
 pub fn run(folder: Option<PathBuf>) {
-    edoctsur_terminal::refresh_wsl_distros();
     // "edoctsur ." should show the folder's name, not "."; Windows' \\?\ prefix is dropped again.
     let folder = folder.map(|p| match p.canonicalize() {
         Ok(c) => PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\")),
@@ -1529,7 +1908,12 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(crate::settings::semantic_highlighting_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::find_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::search_settings_from_json(&lsp_settings));
-        cx.set_global(crate::settings::terminal_settings_from_json(&lsp_settings));
+        let term_settings = crate::settings::terminal_settings_from_json(&lsp_settings);
+        if term_settings.use_wsl_profiles {
+            // Code-OSS `terminalProfileService.ts:89`: refresh profiles on startup.
+            edoctsur_terminal::refresh_wsl_distros();
+        }
+        cx.set_global(term_settings);
         let lsp_folder = folder.clone();
         let lsp = cx.new(|_| {
             let mut servers = crate::lsp::LanguageServers::new(lsp_settings);

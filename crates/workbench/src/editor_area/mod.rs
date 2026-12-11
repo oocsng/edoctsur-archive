@@ -18,6 +18,8 @@ pub enum TabContent {
     Text(Entity<EditorView>),
     Settings(Entity<SettingsEditor>),
     Keybindings(Entity<KeybindingsEditor>),
+    /// Terminal hosted in the editor area (Code-OSS `terminalEditorInput.ts`).
+    Terminal(Entity<crate::terminal::TerminalView>),
     /// A file we do not show: binary, another encoding, or too large.
     Notice { path: PathBuf, message: String },
 }
@@ -39,6 +41,25 @@ impl EditorArea {
             Some(TabContent::Text(v)) => Some(v),
             _ => None,
         }
+    }
+
+    pub fn active_terminal(&self) -> Option<(u64, &Entity<crate::terminal::TerminalView>)> {
+        let id = self.model.active()?;
+        match self.content.get(&id) {
+            Some(TabContent::Terminal(v)) => Some((id, v)),
+            _ => None,
+        }
+    }
+
+    pub fn find_terminal_tab(&self, terminal_id: u64, cx: &gpui::App) -> Option<(u64, Entity<crate::terminal::TerminalView>)> {
+        self.content.iter().find_map(|(&id, c)| match c {
+            TabContent::Terminal(v) if v.read(cx).instance.id == terminal_id => Some((id, v.clone())),
+            _ => None,
+        })
+    }
+
+    pub fn has_terminal_tabs(&self) -> bool {
+        self.content.values().any(|c| matches!(c, TabContent::Terminal(_)))
     }
 
     pub fn history(&self) -> &[PathBuf] {
@@ -186,11 +207,13 @@ impl Workbench {
         let model = &self.area.model;
         let mut removed_views: Vec<gpui::Entity<EditorView>> = Vec::new();
         let mut removed_settings: Vec<gpui::Entity<SettingsEditor>> = Vec::new();
+        let mut removed_terminals: Vec<gpui::Entity<crate::terminal::TerminalView>> = Vec::new();
         for (id, c) in &self.area.content {
             if model.get(*id).is_none() {
                 match c {
                     TabContent::Text(v) => removed_views.push(v.clone()),
                     TabContent::Settings(ed) => removed_settings.push(ed.clone()),
+                    TabContent::Terminal(v) => removed_terminals.push(v.clone()),
                     TabContent::Keybindings(_) | TabContent::Notice { .. } => {}
                 }
             }
@@ -203,6 +226,15 @@ impl Workbench {
             if let Some(pending) = ed.update(cx, |ed, _| ed.take_pending_write()) {
                 self.write_setting(None, pending.key, pending.value.as_ref(), window, cx);
             }
+        }
+        // Code-OSS `terminalEditorInput.ts:168-176`: closing a non-detached terminal editor kills its PTY.
+        for v in removed_terminals {
+            v.update(cx, |v, _| v.kill());
+        }
+        // Code-OSS `auxiliaryEditorPart.ts:254`: closing the last editor in an auxiliary window closes the window.
+        if self.auxiliary && self.area.model.tabs().is_empty() {
+            window.remove_window();
+            return;
         }
         if let Some(path) = self.area.model.active().and_then(|id| self.area.model.get(id)).and_then(|t| t.path.clone()) {
             self.area.record_history(path);
@@ -219,6 +251,7 @@ impl Workbench {
             Some(TabContent::Text(v)) => window.focus(&v.focus_handle(cx), cx),
             Some(TabContent::Settings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
             Some(TabContent::Keybindings(ed)) => window.focus(&ed.read(cx).query.focus_handle(cx), cx),
+            Some(TabContent::Terminal(v)) => window.focus(&v.focus_handle(cx), cx),
             _ => window.focus(&self.focus, cx),
         }
     }
@@ -227,8 +260,11 @@ impl Workbench {
     /// Render calls it, and so does every action that reads the flag, because input can arrive before the next frame.
     pub(crate) fn sync_dirty(&mut self, cx: &Context<Self>) {
         for (id, c) in &self.area.content {
-            if let TabContent::Text(v) = c {
-                self.area.model.set_dirty(*id, v.read(cx).state.buffer.is_dirty());
+            match c {
+                TabContent::Text(v) => self.area.model.set_dirty(*id, v.read(cx).state.buffer.is_dirty()),
+                // Code-OSS `terminalEditorInput.ts:161,194-196`: keep editor tab title synced with live terminal title.
+                TabContent::Terminal(v) => self.area.model.set_title(*id, v.read(cx).title()),
+                _ => {}
             }
         }
     }
@@ -264,6 +300,7 @@ impl Workbench {
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.sync_dirty(cx);
         if self.area.exit_confirmed || self.area.model.dirty_tabs().is_empty() {
+            self.kill_all_terminals(cx);
             return true;
         }
         self.confirm_exit(false, window, cx);
@@ -286,6 +323,7 @@ impl Workbench {
             if settle_all(&ids, async |id| ask_about(&this, id, cx).await).await {
                 this.update_in(cx, |wb, window, cx| {
                     wb.area.exit_confirmed = true;
+                    wb.kill_all_terminals(cx);
                     if quit { crate::app::quit_with_lsp_shutdown(cx) } else { window.remove_window() }
                 })
                 .ok();

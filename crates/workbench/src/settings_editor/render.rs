@@ -552,7 +552,7 @@ impl SettingsEditor {
                     )
                     .into_any_element()
             }
-            Control::Enum { .. } | Control::ColorTheme | Control::IconTheme => {
+            Control::Enum { .. } | Control::ColorTheme | Control::IconTheme | Control::DefaultProfile => {
                 let control = self.select_boxes.get(&(commonly_used, key)).cloned();
                 div()
                     .w_full()

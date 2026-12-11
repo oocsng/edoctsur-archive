@@ -88,6 +88,8 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-,", "workbench.action.openSettings"),
     ("ctrl-`", "workbench.action.terminal.toggleTerminal"),
     ("ctrl-shift-`", "workbench.action.terminal.new"),
+    // Code-OSS `terminalActions.ts:356-364`: Ctrl+Shift+Alt+`.
+    ("ctrl-alt-shift-`", "workbench.action.terminal.newInNewWindow"),
     ("ctrl-k ctrl-s", "workbench.action.openGlobalKeybindings"),
     ("left", "cursorLeft"),
     ("shift-left", "cursorLeftSelect"),

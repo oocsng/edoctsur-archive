@@ -64,14 +64,45 @@ impl Workbench {
     }
 
     pub(crate) fn run_terminal_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match id {
+            // Code-OSS `terminalActions.ts:315-354`.
+            // shortcut: edoctsur has a single editor group, so createTerminalEditorSide opens in the active group.
+            "workbench.action.createTerminalEditor" | "workbench.action.createTerminalEditorSide" => {
+                self.create_terminal_editor(window, cx);
+                return true;
+            }
+            _ => {}
+        }
         let Some(name) = id.strip_prefix("workbench.action.terminal.") else { return false };
         match name {
-            "toggleTerminal" if self.focused_terminal(window, cx).is_some() => self.layout.panel_visible = false,
+            "toggleTerminal" if self.focused_panel_terminal(window, cx).is_some() => self.layout.panel_visible = false,
             "toggleTerminal" | "focus" => self.focus_terminal(window, cx),
             "new" => {
-                self.layout.panel_visible = true;
-                self.panel_tab = 3;
-                self.new_terminal(window, cx);
+                // Code-OSS `terminalActions.ts:302`, `terminalConfigurationService.ts:30-35`.
+                if self.auxiliary || self.terminal_settings(cx).default_location == crate::settings::TerminalLocation::Editor {
+                    self.create_terminal_editor(window, cx);
+                } else {
+                    self.layout.panel_visible = true;
+                    self.panel_tab = 3;
+                    self.new_terminal(window, cx);
+                }
+            }
+            "newInNewWindow" => {
+                // Code-OSS `terminalActions.ts:356-374`.
+                self.open_new_terminal_window(window, cx);
+            }
+            "moveToEditor" => {
+                // Code-OSS `terminalActions.ts:376-383`, `terminalService.ts:800-811`.
+                let gi = self.terminals.active_group;
+                if let Some(pi) = self.terminals.groups.get(gi).map(|g| g.active_pane) {
+                    self.move_terminal_to_editor(gi, pi, window, cx);
+                }
+            }
+            "moveToTerminalPanel" => {
+                // Code-OSS `terminalActions.ts:393-403`, `terminalService.ts:817-855`.
+                if let Some((tab_id, _)) = self.area.active_terminal() {
+                    self.move_terminal_tab_to_panel(tab_id, window, cx);
+                }
             }
             "split" => {
                 self.layout.panel_visible = true;
@@ -79,9 +110,15 @@ impl Workbench {
                 self.split_terminal_with_profile(None, None, window, cx);
             }
             "kill" => {
-                let gi = self.terminals.active_group;
-                if let Some(pi) = self.terminals.groups.get(gi).map(|g| g.active_pane) {
-                    self.close_terminal_pane(gi, pi, true, window, cx);
+                if let Some((tab_id, v)) = self.area.active_terminal()
+                    && (v.focus_handle(cx).is_focused(window) || self.terminals.is_empty())
+                {
+                    self.close_tab(tab_id, window, cx);
+                } else {
+                    let gi = self.terminals.active_group;
+                    if let Some(pi) = self.terminals.groups.get(gi).map(|g| g.active_pane) {
+                        self.close_terminal_pane(gi, pi, true, window, cx);
+                    }
                 }
             }
             "focusNext" | "focusPrevious" => {
@@ -127,52 +164,52 @@ impl Workbench {
                 self.open_run_recent_command(window, cx);
             }
             "focusFind" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| v.find_reveal(window, cx));
                 }
             }
             "hideFind" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| {
                         v.find_hide(window, cx);
                     });
                 }
             }
             "findNext" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| v.find_next(window, cx));
                 }
             }
             "findPrevious" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| v.find_previous(window, cx));
                 }
             }
             "toggleFindCaseSensitive" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| {
                         v.find_toggle_case(cx);
                     });
                 }
             }
             "toggleFindWholeWord" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| {
                         v.find_toggle_whole_word(cx);
                     });
                 }
             }
             "toggleFindRegex" => {
-                if let Some(v) = self.terminals.active_view().cloned() {
+                if let Some(v) = self.active_terminal(window, cx).cloned() {
                     v.update(cx, |v, cx| {
                         v.find_toggle_regex(cx);
                     });
                 }
             }
-            "startVoice" => self.start_terminal_voice(cx),
+            "startVoice" => self.start_terminal_voice(window, cx),
             "stopVoice" => self.stop_terminal_voice(true, cx),
             _ => {
-                return match self.terminals.active_view() {
+                return match self.active_terminal(window, cx) {
                     Some(v) => v.clone().update(cx, |v, cx| v.run_command(name, cx)),
                     None => false,
                 };
@@ -183,8 +220,7 @@ impl Workbench {
 
     pub(crate) fn open_go_to_recent_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dirs: Vec<String> = self
-            .terminals
-            .active_view()
+            .active_terminal(window, cx)
             .map(|v| {
                 let screen = &v.read(cx).instance.screen;
                 screen.command_detection().recent_cwds.iter().rev().cloned().collect()
@@ -212,8 +248,7 @@ impl Workbench {
     pub(crate) fn open_run_recent_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut seen = std::collections::HashSet::new();
         let cmds: Vec<String> = self
-            .terminals
-            .active_view()
+            .active_terminal(window, cx)
             .map(|v| {
                 let screen = &v.read(cx).instance.screen;
                 screen

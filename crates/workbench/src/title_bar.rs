@@ -251,6 +251,49 @@ impl Workbench {
             )
     }
 
+    /// Compact title bar for auxiliary editor windows (Code-OSS `auxiliaryEditorPart.ts:209-236`).
+    pub(crate) fn render_auxiliary_title_bar(&self, r: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = ui_scale(cx);
+        let hover = color(cx, "menubar.selectionBackground");
+        let close_hover = rgba(0xe81123e6).into();
+        let ctl = color(cx, "titleBar.activeForeground");
+        let maximize = if window.is_maximized() { "chrome-restore" } else { "chrome-maximize" };
+        let title = self
+            .area
+            .model
+            .active()
+            .and_then(|id| self.area.model.get(id))
+            .map(|t| t.title.clone())
+            .unwrap_or_else(|| "Terminal".to_string());
+        at(r)
+            .debug_selector(|| "aux-title-bar".into())
+            .bg(color(cx, "titleBar.activeBackground"))
+            .text_color(ctl)
+            .border_b_1()
+            .border_color(color(cx, "titleBar.border"))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .pl(px(12. * s))
+                    .flex()
+                    .items_center()
+                    .text_size(px(12. * s))
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .h_full()
+                    .flex()
+                    .child(control("win-min", WindowControlArea::Min, "chrome-minimize", ctl, hover, s))
+                    .child(control("win-max", WindowControlArea::Max, maximize, ctl, hover, s))
+                    .child(control("win-close", WindowControlArea::Close, "chrome-close", ctl, close_hover, s)),
+            )
+    }
+
     fn render_menu(&self, items: &[Item], cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let (fg, sel_bg, sel_fg, border) =

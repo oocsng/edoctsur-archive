@@ -176,7 +176,7 @@ impl Workbench {
     }
 
     /// Toggles or starts terminal dictation (`terminalVoiceActions.ts:40-59`, `terminalVoice.ts:133-216`).
-    pub(crate) fn start_terminal_voice(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn start_terminal_voice(&mut self, window: &Window, cx: &mut Context<Self>) {
         // Toggle: invoking again while active stops and sends staged text (`terminalVoiceActions.ts:44-47`).
         if self.terminal_dictation_in_progress() {
             self.stop_terminal_voice(true, cx);
@@ -184,7 +184,7 @@ impl Workbench {
         }
         self.stop_terminal_voice(false, cx);
 
-        let Some(view) = self.terminals.active_view().cloned() else {
+        let Some(view) = self.active_terminal(window, cx).cloned() else {
             return;
         };
         let terminal_id = view.read(cx).instance.id;
