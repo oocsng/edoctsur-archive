@@ -1213,6 +1213,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "edoctsur-import"
+version = "0.0.0"
+dependencies = [
+ "jsonc-parser",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "edoctsur-lsp"
 version = "0.0.0"
 dependencies = [

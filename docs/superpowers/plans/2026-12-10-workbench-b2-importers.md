@@ -69,7 +69,7 @@ How an import merges into edoctsur's existing files (my call; nothing in the spe
   - `pub fn read_vscode(found: &Found) -> Import`
   - `pub fn parse_jsonc(text: &str) -> Result<Value, String>` (shared with Task 2)
 
-- [ ] **Step 1: Write the failing tests** (fixtures built in a temp dir; fake `env` and `exists`).
+- [x] **Step 1: Write the failing tests** (fixtures built in a temp dir; fake `env` and `exists`).
   - `detects_each_family_member`: with `APPDATA=C:\A` and `USERPROFILE=C:\U`, a source is found when its User folder has `settings.json` or `keybindings.json`, or its extensions folder has `extensions.json`:
 
 | Source | User folder | Extensions folder |
@@ -88,9 +88,9 @@ How an import merges into edoctsur's existing files (my call; nothing in the spe
   - `broken_file_is_reported`: a `settings.json` that doesn't parse → no settings, one `Failed` line for "settings.json", and keybindings still read.
   - `profiles_are_reported`: a `User/profiles/x1/settings.json` → one `Skipped` line: "Profiles other than the default profile are not imported."
   - `source_untouched`: bytes and modified times of every source file are the same after `read_vscode`.
-- [ ] **Step 2: Run them to make sure they fail.**
-- [ ] **Step 3: Implement.** Open source files for reading only. Missing files are not errors and get no report line.
-- [ ] **Step 4: Run the tests, then the gates.**
+- [x] **Step 2: Run them to make sure they fail.**
+- [x] **Step 3: Implement.** Open source files for reading only. Missing files are not errors and get no report line.
+- [x] **Step 4: Run the tests, then the gates.**
 - [ ] **Step 5: Commit.** `git commit -m "feat(import): find source editors; read the VS Code family"`
 
 ---
