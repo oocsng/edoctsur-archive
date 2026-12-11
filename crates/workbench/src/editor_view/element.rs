@@ -1,11 +1,12 @@
 //! Painting and mouse handling. Only the visible lines are shaped; gpui caches shaped lines between frames.
-use super::gutter::{gutter_width, line_numbers_width};
+use super::gutter::{glyph_icon_size, gutter_width, line_numbers_width};
 use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, Reveal, scrollbar_slider_radius, scrollbar_width};
 use crate::code_actions::BulbKind;
 use crate::colors::{ThemeGlobal, color, color_or, hsla, rgba_or};
-use crate::hover::{HoverAnchor, HoverDiagnostic, extract_hover_contents, hover_supported};
+use crate::exthost::decorations::{self, Inject, ResolvedDeco};
+use crate::hover::{HoverAnchor, HoverContent, HoverDiagnostic, extract_hover_contents, hover_supported};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::references::{GotoKind, Request, found};
 use crate::scale::ui_scale;
@@ -16,8 +17,8 @@ use edoctsur_syntax::{FontStyle, TokenStyle};
 use edoctsur_text::{Position, Range as TextRange};
 use edoctsur_theme::Rgba;
 use gpui::{
-    App, Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent,
-    ShapedLine, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, fill, point, px, quad, size,
+    AnyElement, App, Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit,
+    ParentElement, ScrollEvent, ShapedLine, StrikethroughStyle, Styled, StyledImage, TextAlign, TextRun, UnderlineStyle, Window, div, fill, img, point, px, quad, size,
 };
 use std::ops::Range;
 
@@ -86,6 +87,55 @@ struct LineInfo {
     link: Option<Range<u32>>,
 }
 
+/// Shapes a decoration `before`/`after` injected text attachment without touching model text.
+fn shape_inject(window: &Window, font: &EditorFont, inj: &Inject, default_fg: Hsla) -> ShapedLine {
+    let mut f = font.font.clone();
+    if let Some(style) = inj.font_style {
+        f.style = style;
+    }
+    if let Some(weight) = inj.font_weight {
+        f.weight = weight;
+    }
+    let color = inj.color.unwrap_or(default_fg);
+    let mut underline = None;
+    let mut strikethrough = None;
+    if let Some(td) = inj.text_decoration
+        && !td.none
+    {
+        let td_color = td.color.unwrap_or(color);
+        if td.underline {
+            underline = Some(UnderlineStyle {
+                thickness: px(1.0),
+                color: Some(td_color),
+                wavy: td.wavy,
+            });
+        }
+        if td.line_through {
+            strikethrough = Some(StrikethroughStyle {
+                thickness: px(1.0),
+                color: Some(td_color),
+            });
+        }
+    }
+    let run = TextRun {
+        len: inj.text.len(),
+        font: f,
+        color,
+        background_color: None,
+        underline,
+        strikethrough,
+    };
+    window
+        .text_system()
+        .shape_line(inj.text.clone().into(), px(font.size), &[run], None)
+}
+
+struct LineDecoRun<'a> {
+    bytes: Range<usize>,
+    deco: &'a ResolvedDeco,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn apply_diagnostics(
     font: &EditorFont,
     runs: &[Run],
@@ -93,6 +143,7 @@ fn apply_diagnostics(
     display: &Display,
     line_info: LineInfo,
     diags: &[Diagnostic],
+    decos: &[ResolvedDeco],
     palette: &DiagPalette,
 ) -> Vec<TextRun> {
     let LineInfo { line, count: line_count, link } = line_info;
@@ -137,7 +188,26 @@ fn apply_diagnostics(
             active.push(LineDiag { bytes: b0..b1, squiggle: None, unnecessary: false, deprecated: false, link: true });
         }
     }
-    if active.is_empty() {
+
+    let mut deco_runs: Vec<LineDecoRun<'_>> = Vec::new();
+    for deco in decos {
+        let has_inline_style = (!deco.whole_line && deco.background.is_some())
+            || deco.color.is_some()
+            || deco.font_style.is_some()
+            || deco.font_weight.is_some()
+            || deco.text_decoration.is_some()
+            || deco.opacity.is_some();
+        if !has_inline_style {
+            continue;
+        }
+        let b0 = display.to_display(col_to_byte(text, deco.cols.start));
+        let b1 = display.to_display(col_to_byte(text, deco.cols.end));
+        if b0 < b1 {
+            deco_runs.push(LineDecoRun { bytes: b0..b1, deco });
+        }
+    }
+
+    if active.is_empty() && deco_runs.is_empty() {
         return runs.iter().map(|r| text_run(font, r)).collect();
     }
 
@@ -153,6 +223,10 @@ fn apply_diagnostics(
         cuts.push(d.bytes.start.min(off));
         cuts.push(d.bytes.end.min(off));
     }
+    for dr in &deco_runs {
+        cuts.push(dr.bytes.start.min(off));
+        cuts.push(dr.bytes.end.min(off));
+    }
     cuts.sort_unstable();
     cuts.dedup();
 
@@ -164,6 +238,49 @@ fn apply_diagnostics(
             let run = &runs[run_idx];
             let mut tr = text_run(font, run);
             tr.len = w[1] - start;
+
+            for dr in &deco_runs {
+                if !dr.bytes.contains(&start) {
+                    continue;
+                }
+                let d = dr.deco;
+                if !d.whole_line && let Some(bg) = d.background {
+                    tr.background_color = Some(bg);
+                }
+                if let Some(c) = d.color {
+                    tr.color = c;
+                }
+                if let Some(op) = d.opacity {
+                    tr.color.a *= op;
+                }
+                if let Some(style) = d.font_style {
+                    tr.font.style = style;
+                }
+                if let Some(weight) = d.font_weight {
+                    tr.font.weight = weight;
+                }
+                if let Some(td) = d.text_decoration {
+                    if td.none {
+                        tr.underline = None;
+                        tr.strikethrough = None;
+                    } else {
+                        let td_col = td.color.unwrap_or(tr.color);
+                        if td.underline {
+                            tr.underline = Some(UnderlineStyle {
+                                thickness: px(1.0),
+                                color: Some(td_col),
+                                wavy: td.wavy,
+                            });
+                        }
+                        if td.line_through {
+                            tr.strikethrough = Some(StrikethroughStyle {
+                                thickness: px(1.0),
+                                color: Some(td_col),
+                            });
+                        }
+                    }
+                }
+            }
 
             let mut best_squiggle: Option<(u8, Hsla)> = None;
             let mut unnecessary = false;
@@ -211,6 +328,7 @@ struct Shaped {
     text: String,
     display: Display,
     shaped: ShapedLine,
+    decos: Vec<ResolvedDeco>,
 }
 
 impl Shaped {
@@ -308,13 +426,37 @@ impl EditorView {
                     .collect();
                 let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
                 let runs = line_runs(&text, &display, self.lang.tokens(line), self.semantic.tokens_for_line(line), default_style, &br, &mk);
-                let text_runs = apply_diagnostics(&font, &runs, &text, &display, self.line_info(line, n), &diags, &palette);
+                let decos = decorations::resolved(self, line, cx);
+                let text_runs = apply_diagnostics(&font, &runs, &text, &display, self.line_info(line, n), &diags, &decos, &palette);
                 let shaped = window.text_system().shape_line(display.text.clone().into(), px(font.size), &text_runs, None);
-                Shaped { line, text, display, shaped }
+                Shaped { line, text, display, shaped, decos }
             })
             .collect();
         let guides = indent_guides(&self.state.buffer, tab, config.as_deref().is_some_and(|c| c.off_side), first..end, head.line);
-        let widest = lines.iter().map(|l| f32::from(l.shaped.width)).fold(0.0, f32::max);
+        let widest = lines
+            .iter()
+            .map(|l| {
+                let mut w = f32::from(l.shaped.width);
+                let mut after_end_x = w;
+                for d in &l.decos {
+                    if let Some(after) = &d.after {
+                        let base = l.x_at(d.cols.end);
+                        let start_x = if d.cols.end == col_len(&l.text) {
+                            after_end_x
+                        } else {
+                            base
+                        };
+                        let inj_w = f32::from(shape_inject(window, &font, after, fg).width);
+                        let end_x = start_x + after.margin_left_px + inj_w;
+                        if d.cols.end == col_len(&l.text) {
+                            after_end_x = end_x;
+                        }
+                        w = w.max(end_x);
+                    }
+                }
+                w
+            })
+            .fold(0.0, f32::max);
         if self.reveal != Reveal::None {
             if let Some(l) = lines.iter().find(|l| l.line == head.line) {
                 let x = l.x_at(head.column);
@@ -360,6 +502,12 @@ impl EditorView {
         window.with_content_mask(Some(ContentMask { bounds: content }), |window| {
             for l in &lines {
                 let y = y_of(l.line);
+                for d in &l.decos {
+                    if d.whole_line && let Some(bg) = d.background {
+                        let row = Bounds::new(point(content.origin.x, y), size(px(view_w), lh));
+                        window.paint_quad(fill(row, bg));
+                    }
+                }
                 if sels.iter().any(|s| s.is_empty() && s.head.line == l.line) {
                     let row = Bounds::new(point(content.origin.x, y), size(px(view_w), lh));
                     window.paint_quad(fill(row, hl_bg));
@@ -404,7 +552,49 @@ impl EditorView {
                     let (x0, x1) = (l.x_at(r.start.column), l.x_at(r.end.column));
                     window.paint_quad(quad(Bounds::new(point(text_x + px(x0), y), size(px(x1 - x0), lh)), 0.0, match_bg, 1.0, match_border, gpui::BorderStyle::Solid));
                 }
+                for d in &l.decos {
+                    if let Some(border) = d.border {
+                        let rect = if d.whole_line {
+                            Bounds::new(point(content.origin.x, y), size(px(view_w), lh))
+                        } else {
+                            let (x0, x1) = (l.x_at(d.cols.start), l.x_at(d.cols.end));
+                            Bounds::new(point(text_x + px(x0), y), size(px((x1 - x0).max(0.0)), lh))
+                        };
+                        if f32::from(rect.size.width) > 0.0 {
+                            window.paint_quad(quad(rect, border.radius, gpui::transparent_black(), border.width, border.color, gpui::BorderStyle::Solid));
+                        }
+                    }
+                }
                 let _ = l.shaped.paint(point(text_x, y), lh, TextAlign::Left, None, window, cx);
+                let line_cols = col_len(&l.text);
+                let mut after_eol_x = f32::from(l.shaped.width);
+                for d in &l.decos {
+                    if let Some(before) = &d.before {
+                        let shaped_inj = shape_inject(window, &font, before, fg);
+                        let x = text_x + px(l.x_at(d.cols.start) + before.margin_left_px);
+                        if let Some(bg) = before.background {
+                            window.paint_quad(fill(Bounds::new(point(x, y), size(shaped_inj.width, lh)), bg));
+                        }
+                        let _ = shaped_inj.paint(point(x, y), lh, TextAlign::Left, None, window, cx);
+                    }
+                    if let Some(after) = &d.after {
+                        let shaped_inj = shape_inject(window, &font, after, fg);
+                        let base_x = if d.cols.end == line_cols {
+                            after_eol_x
+                        } else {
+                            l.x_at(d.cols.end)
+                        };
+                        let x_px = base_x + after.margin_left_px;
+                        let x = text_x + px(x_px);
+                        if let Some(bg) = after.background {
+                            window.paint_quad(fill(Bounds::new(point(x, y), size(shaped_inj.width, lh)), bg));
+                        }
+                        let _ = shaped_inj.paint(point(x, y), lh, TextAlign::Left, None, window, cx);
+                        if d.cols.end == line_cols {
+                            after_eol_x = x_px + f32::from(shaped_inj.width);
+                        }
+                    }
+                }
                 // renderWhitespace "selection": spaces and tabs inside a selection
                 for s in sels.iter().filter(|s| !s.is_empty() && s.start().line <= l.line && l.line <= s.end().line) {
                     let from = if l.line == s.start().line { s.start().column } else { 0 };
@@ -497,6 +687,49 @@ impl EditorView {
         if let Some(t) = self.input_at.take() {
             eprintln!("edoctsur: input to end of paint {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
         }
+    }
+
+    /// Renders decoration `gutterIconPath` overlays in the glyph margin for visible lines.
+    pub(super) fn render_gutter_icons(&self, cx: &App) -> Vec<AnyElement> {
+        if self.decorations.is_empty() {
+            return Vec::new();
+        }
+        let line_h = self.font.line_height.max(1.0);
+        let h = f32::from(self.bounds.size.height);
+        let n = self.state.buffer.line_count();
+        let first = (self.scroll_y / line_h).floor().max(0.0) as u32;
+        let end = if h > 0.0 {
+            (((self.scroll_y + h) / line_h).ceil() as u32).min(n)
+        } else {
+            n
+        };
+        let mut out = Vec::new();
+        for line in first..end {
+            let decos = decorations::resolved(self, line, cx);
+            if let Some(d) = decos.into_iter().find(|d| d.gutter_icon.is_some())
+                && let Some(path) = d.gutter_icon
+            {
+                let icon_size = glyph_icon_size(d.gutter_icon_size.as_deref(), line_h);
+                let offset = (line_h - icon_size) * 0.5;
+                let top = line as f32 * line_h - self.scroll_y + offset;
+                let fit = if d.gutter_icon_size.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("cover")) {
+                    ObjectFit::Cover
+                } else {
+                    ObjectFit::Contain
+                };
+                out.push(
+                    div()
+                        .absolute()
+                        .left(px(offset))
+                        .top(px(top))
+                        .w(px(icon_size))
+                        .h(px(icon_size))
+                        .child(img(path).w(px(icon_size)).h(px(icon_size)).object_fit(fit))
+                        .into_any_element(),
+                );
+            }
+        }
+        out
     }
 
     /// The IME composition on every cursor's line (UTF-16 columns): all cursors compose the same text.
@@ -801,6 +1034,14 @@ impl EditorView {
             .collect()
     }
 
+    fn decoration_hovers_at(&self, pos: Position) -> Vec<HoverContent> {
+        self.decorations
+            .hover_messages_at(pos)
+            .into_iter()
+            .map(HoverContent::Markdown)
+            .collect()
+    }
+
     fn begin_hover_after_delay(
         &mut self,
         generation: u64,
@@ -811,8 +1052,9 @@ impl EditorView {
             return None;
         }
         let diagnostics = self.diagnostics_at_pos(anchor.position, cx);
-        if !diagnostics.is_empty() {
-            self.hover.show(anchor.clone(), diagnostics, Vec::new(), cx);
+        let deco_hovers = self.decoration_hovers_at(anchor.position);
+        if !diagnostics.is_empty() || !deco_hovers.is_empty() {
+            self.hover.show(anchor.clone(), diagnostics, deco_hovers, cx);
         }
         let (doc, path, lsp) = (
             self.lsp_doc?,
@@ -868,7 +1110,8 @@ impl EditorView {
         let Ok(Some(hover)) = reply else {
             return;
         };
-        let contents = extract_hover_contents(&hover);
+        let mut contents = self.decoration_hovers_at(anchor.position);
+        contents.extend(extract_hover_contents(&hover));
         if contents.is_empty() {
             return;
         }
@@ -911,7 +1154,8 @@ impl EditorView {
             .collect();
         let mk: Vec<Range<u32>> = marked_cols.iter().filter(|(l, _)| *l == line).map(|(_, r)| r.clone()).collect();
         let runs = line_runs(&text, &display, self.lang.tokens(line), self.semantic.tokens_for_line(line), default_style, &br, &mk);
-        apply_diagnostics(&self.font, &runs, &text, &display, self.line_info(line, n), &diags, &palette)
+        let decos = decorations::resolved(self, line, cx);
+        apply_diagnostics(&self.font, &runs, &text, &display, self.line_info(line, n), &diags, &decos, &palette)
     }
 }
 
@@ -1100,5 +1344,138 @@ mod tests {
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn background_paints_under_text(cx: &mut TestAppContext) {
+        use crate::exthost::decorations::decode_fast_ranges;
+        use crate::exthost::{ExtHostGlobal, ExtHostService};
+        use edoctsur_exthost::host::StartError;
+
+        with_syntax(cx);
+        let svc = ExtHostService::with_starter(|_| Err(StartError::CodeOssNotFound));
+        let eh = cx.new(|_| svc);
+        cx.update(|cx| cx.set_global(ExtHostGlobal(eh.clone())));
+
+        // "tiếng_việt   " -> "tiếng_việt" is 10 UTF-16 cols, plus 1 space = col 11, then 3 trailing spaces at cols 11..14.
+        let line = "ti\u{1EBF}ng_vi\u{1EC7}t    \n";
+        let buffer = edoctsur_text::Buffer::from_bytes(line.as_bytes()).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), None, cx));
+
+        eh.update(vcx, |s, _| {
+            s.decorations_mut().register(
+                "TextEditorDecorationType1".into(),
+                json!({ "backgroundColor": "rgba(255,0,0,0.3)" }),
+            );
+        });
+        view.update(vcx, |v, cx| {
+            let ranges = decode_fast_ranges(json!([1, 12, 1, 15]).as_array().unwrap());
+            v.decorations.set("TextEditorDecorationType1".into(), ranges);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        let (runs, expected_bg, text) = view.read_with(vcx, |v, cx| {
+            let runs = v.line_text_runs(0, cx);
+            let bg = hsla(Rgba { r: 255, g: 0, b: 0, a: 77 });
+            (runs, bg, v.state.buffer.line(0))
+        });
+
+        let b11 = col_to_byte(&text, 11);
+        let b14 = col_to_byte(&text, 14);
+        let run_at = |byte_offset: usize| -> &TextRun {
+            let mut pos = 0;
+            for r in &runs {
+                if byte_offset >= pos && byte_offset < pos + r.len {
+                    return r;
+                }
+                pos += r.len;
+            }
+            panic!("no run at byte {byte_offset}; runs = {runs:?}");
+        };
+
+        assert_eq!(run_at(0).background_color, None);
+        for b in b11..b14 {
+            assert_eq!(run_at(b).background_color, Some(expected_bg));
+        }
+    }
+
+    #[gpui::test]
+    fn after_text_is_injected_without_moving_model_columns(cx: &mut TestAppContext) {
+        use crate::exthost::decorations::decode_decoration_options;
+        use crate::exthost::{ExtHostGlobal, ExtHostService};
+        use edoctsur_exthost::host::StartError;
+        use gpui::Modifiers;
+
+        with_syntax(cx);
+        let svc = ExtHostService::with_starter(|_| Err(StartError::CodeOssNotFound));
+        let eh = cx.new(|_| svc);
+        cx.update(|cx| cx.set_global(ExtHostGlobal(eh.clone())));
+
+        let buffer = edoctsur_text::Buffer::from_bytes(b"let x = 1;\n").unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), None, cx));
+        vcx.run_until_parked();
+
+        let xs_before: Vec<f32> = (0..=10)
+            .map(|col| {
+                vcx.update(|window, cx| {
+                    view.read(cx).point_at(window, Position { line: 0, column: col }).0
+                })
+            })
+            .collect();
+
+        eh.update(vcx, |s, _| {
+            s.decorations_mut().register(
+                "ErrorLens".into(),
+                json!({
+                    "after": {
+                        "contentText": " \u{2716} msg",
+                        "color": "#ff4444",
+                        "margin": "0 0 0 12px"
+                    }
+                }),
+            );
+        });
+        view.update(vcx, |v, cx| {
+            let ranges = decode_decoration_options(
+                json!([{
+                    "range": { "startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 11 }
+                }])
+                .as_array()
+                .unwrap(),
+            );
+            v.decorations.set("ErrorLens".into(), ranges);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        // Resolved decoration carries the injected after text.
+        let decos = view.read_with(vcx, |v, cx| decorations::resolved(v, 0, cx));
+        assert_eq!(decos.len(), 1);
+        assert_eq!(decos[0].after.as_ref().unwrap().text, " \u{2716} msg");
+
+        // Every real column has the exact same x as without the decoration.
+        let xs_after: Vec<f32> = (0..=10)
+            .map(|col| {
+                vcx.update(|window, cx| {
+                    view.read(cx).point_at(window, Position { line: 0, column: col }).0
+                })
+            })
+            .collect();
+        assert_eq!(xs_before, xs_after);
+
+        // Clicking well to the right of the real line end (over the injected after text)
+        // still places the caret at end-of-line column 10.
+        let click_pt = view.read_with(vcx, |v, _| {
+            let b = v.editor_bounds();
+            let lh = v.font_line_height();
+            point(b.origin.x + px(xs_after[10] + 60.0), b.origin.y + px(lh * 0.5))
+        });
+        vcx.simulate_mouse_down(click_pt, MouseButton::Left, Modifiers::none());
+        vcx.simulate_mouse_up(click_pt, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+
+        let head = view.read_with(vcx, |v, _| v.state.primary().head);
+        assert_eq!(head, Position { line: 0, column: 10 });
     }
 }

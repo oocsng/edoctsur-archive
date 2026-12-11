@@ -5,7 +5,7 @@ use gpui::{Context, Window};
 use serde_json::json;
 
 use crate::app::Workbench;
-use crate::exthost::{commands, configuration, documents, lifecycle, output, storage};
+use crate::exthost::{commands, configuration, decorations, documents, lifecycle, output, storage};
 
 pub enum Routed {
     Now(Result<Reply, String>),
@@ -49,6 +49,13 @@ pub fn route(
             "MainThreadOutputService",
             "$register" | "$update" | "$reveal" | "$close" | "$dispose",
         ) => output::handle(&req, wb, cx),
+        (
+            "MainThreadTextEditors",
+            "$registerTextEditorDecorationType"
+            | "$removeTextEditorDecorationType"
+            | "$trySetDecorations"
+            | "$trySetDecorationsFast",
+        ) => decorations::handle(&req, wb, cx),
         (
             "MainThreadTextEditors",
             "$tryApplyEdits"

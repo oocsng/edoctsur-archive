@@ -139,6 +139,7 @@ pub struct EditorView {
     pub(crate) last_find_query: edoctsur_search::TextQuery,
     pub(crate) code_actions: CodeActionsState,
     pub(crate) semantic: syntax::SemanticState,
+    pub(crate) decorations: crate::exthost::decorations::EditorDecorations,
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
@@ -259,6 +260,7 @@ impl EditorView {
             last_find_query: edoctsur_search::TextQuery::default(),
             code_actions: CodeActionsState::default(),
             semantic: syntax::SemanticState::default(),
+            decorations: crate::exthost::decorations::EditorDecorations::default(),
             link: None,
             input_at: None,
         };
@@ -272,6 +274,10 @@ impl EditorView {
 
     pub fn ext_doc(&self) -> &crate::exthost::documents::DocMirror {
         &self.ext_doc
+    }
+
+    pub(crate) fn font_size(&self) -> f32 {
+        self.font.size
     }
 
     pub(crate) fn set_ext_doc_uri(&mut self, uri: serde_json::Value) {
@@ -431,6 +437,11 @@ impl EditorView {
         self.hover.diagnostic_messages()
     }
 
+    #[cfg(test)]
+    pub(crate) fn hover_content_texts(&self) -> Vec<String> {
+        self.hover.content_texts()
+    }
+
     pub(crate) fn full_text(&self) -> String {
         self.state.buffer.text_in(Range { start: Position { line: 0, column: 0 }, end: Position { line: u32::MAX, column: u32::MAX } })
     }
@@ -529,6 +540,15 @@ impl EditorView {
         let (text_changes, is_undoing, is_redoing) = self.state.buffer.take_text_changes();
         let version = self.state.buffer.version();
         if !text_changes.is_empty() {
+            let reg_entity = cx
+                .try_global::<crate::exthost::ExtHostGlobal>()
+                .map(|g| g.0.clone());
+            if let Some(eh) = reg_entity {
+                let svc = eh.read(cx);
+                self.decorations.apply_changes(&text_changes, Some(svc.decorations()));
+            } else {
+                self.decorations.apply_changes(&text_changes, None);
+            }
             self.ext_doc.version += 1;
             crate::exthost::documents::notify_model_changed(
                 &self.ext_doc,
@@ -789,6 +809,7 @@ impl Render for EditorView {
         let code_actions_at = self.code_actions.is_menu_open().then(|| self.point_at(window, self.state.primary().head));
         let code_actions = self.code_actions.render(code_actions_at, self.bounds, &self.font, me.clone(), cx);
         let find = self.render_find_widget(cx);
+        let gutter_icons = self.render_gutter_icons(cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -802,6 +823,7 @@ impl Render for EditorView {
                 }
             }))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
+            .children(gutter_icons)
             .children(hover)
             .children(suggest)
             .children(hints)

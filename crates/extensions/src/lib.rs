@@ -8,9 +8,9 @@ mod nls;
 mod scan;
 
 pub use contributions::{
-    CommandContribution, ConfigurationContribution, Contributions, GrammarContribution,
-    IconThemeContribution, KeybindingContribution, LanguageContribution, MenuItem,
-    ThemeContribution, contributions,
+    ColorContribution, CommandContribution, ConfigurationContribution, Contributions,
+    GrammarContribution, IconThemeContribution, KeybindingContribution, LanguageContribution,
+    MenuItem, ThemeContribution, contributions,
 };
 pub use icon_theme::{Icon, IconTheme};
 pub use languages::LanguageRegistry;
