@@ -19,6 +19,14 @@ pub const MAX_OPEN_BYTES: u64 = 50 * 1024 * 1024;
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextChange {
+    pub range: Range,
+    pub range_offset: usize,
+    pub range_length: usize,
+    pub text: String,
+}
+
 /// Text with LF-only line breaks inside; the file's EOL and BOM are put back by `to_bytes`.
 pub struct Buffer {
     rope: Rope,
@@ -32,6 +40,10 @@ pub struct Buffer {
     sealed: bool,
     /// (first line, line breaks removed, line breaks inserted) of each change since `take_line_edits`.
     line_edits: Vec<(u32, u32, u32)>,
+    /// Pre-edit content changes since `take_text_changes`, in reverse document order per batch.
+    text_changes: Vec<TextChange>,
+    last_undoing: bool,
+    last_redoing: bool,
 }
 
 impl Default for Buffer {
@@ -42,7 +54,20 @@ impl Default for Buffer {
 
 impl Buffer {
     pub fn new() -> Self {
-        Buffer { rope: Rope::new(), eol: Eol::Lf, bom: false, history: History::default(), version: 0, saved_version: 0, next_version: 0, sealed: false, line_edits: Vec::new() }
+        Buffer {
+            rope: Rope::new(),
+            eol: Eol::Lf,
+            bom: false,
+            history: History::default(),
+            version: 0,
+            saved_version: 0,
+            next_version: 0,
+            sealed: false,
+            line_edits: Vec::new(),
+            text_changes: Vec::new(),
+            last_undoing: false,
+            last_redoing: false,
+        }
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, LoadError> {
@@ -129,6 +154,16 @@ impl Buffer {
         }
     }
 
+    /// UTF-16 code-unit offset of `pos`, counting each line break as its EOL length (LF = 1, CRLF = 2).
+    pub fn utf16_offset(&self, pos: Position) -> usize {
+        let idx = self.char_idx(pos);
+        let cu = self.rope.char_to_utf16_cu(idx);
+        match self.eol {
+            Eol::Lf => cu,
+            Eol::CrLf => cu + self.rope.char_to_line(idx),
+        }
+    }
+
     pub fn clamp(&self, p: Position) -> Position {
         self.position(self.char_idx(p))
     }
@@ -167,6 +202,8 @@ impl Buffer {
         }
 
         let (inverse, new_ranges) = self.apply_change(change);
+        self.last_undoing = false;
+        self.last_redoing = false;
         let mut out = vec![None; edits.len()];
         for (order, range) in new_ranges {
             out[order] = Some(range);
@@ -201,6 +238,20 @@ impl Buffer {
         }
         for r in change.iter().rev() {
             if r.remove > 0 || !r.insert.is_empty() {
+                let start_pos = self.position(r.start);
+                let end_pos = self.position(r.start + r.remove);
+                let range_offset = self.utf16_offset(start_pos);
+                let range_length = self.utf16_offset(end_pos).saturating_sub(range_offset);
+                let text = match self.eol {
+                    Eol::Lf => r.insert.clone(),
+                    Eol::CrLf => r.insert.replace('\n', "\r\n"),
+                };
+                self.text_changes.push(TextChange {
+                    range: Range { start: start_pos, end: end_pos },
+                    range_offset,
+                    range_length,
+                    text,
+                });
                 let breaks = |s: ropey::RopeSlice| s.chars().filter(|c| *c == '\n').count() as u32;
                 let (removed, inserted) = (breaks(self.rope.slice(r.start..r.start + r.remove)), r.insert.chars().filter(|c| *c == '\n').count() as u32);
                 self.line_edits.push((self.rope.char_to_line(r.start) as u32, removed, inserted));
@@ -225,6 +276,8 @@ impl Buffer {
         }
         self.version = g.before;
         self.sealed = true;
+        self.last_undoing = true;
+        self.last_redoing = false;
         self.history.redo.push(Group { changes: forwards, before: g.before, after: g.after });
         Some(ranges.into_iter().map(|(_, r)| r).collect())
     }
@@ -240,6 +293,8 @@ impl Buffer {
         }
         self.version = g.after;
         self.sealed = true;
+        self.last_undoing = false;
+        self.last_redoing = true;
         self.history.undo.push(Group { changes: inverses, before: g.before, after: g.after });
         Some(ranges.into_iter().map(|(_, r)| r).collect())
     }
@@ -249,8 +304,21 @@ impl Buffer {
         std::mem::take(&mut self.line_edits)
     }
 
+    /// Drains pre-edit content changes since the last call, along with `(is_undoing, is_redoing)`.
+    pub fn take_text_changes(&mut self) -> (Vec<TextChange>, bool, bool) {
+        (
+            std::mem::take(&mut self.text_changes),
+            std::mem::take(&mut self.last_undoing),
+            std::mem::take(&mut self.last_redoing),
+        )
+    }
+
     pub fn eol(&self) -> Eol {
         self.eol
+    }
+
+    pub fn set_eol(&mut self, eol: Eol) {
+        self.eol = eol;
     }
 
     pub fn has_bom(&self) -> bool {

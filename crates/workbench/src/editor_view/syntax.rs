@@ -53,6 +53,10 @@ impl Syntax {
         &self.theme
     }
 
+    pub fn detect_language(&self, path: &Path, first_line: &str) -> String {
+        self.languages.detect(&path.to_string_lossy(), first_line).to_owned()
+    }
+
     /// Tokenizes a fenced code snippet using the grammar for `lang` (language id or file extension).
     /// Returns per-line `(byte_len, TokenStyle)` runs, or `None` when no grammar matches `lang`.
     pub fn tokenize_code(&self, lang: &str, code: &str) -> Option<Vec<Vec<(usize, TokenStyle)>>> {

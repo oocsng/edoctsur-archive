@@ -260,8 +260,14 @@ impl EditorView {
                 let bottom = (range.end.line + 1) as f32 * line_h;
                 self.scroll_y = (top + bottom - h) * 0.5;
             }
+            Reveal::AtTop(range) => {
+                self.scroll_y = range.start.line as f32 * line_h;
+            }
         }
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
+        if self.visible_range() != self.ext_last_visible {
+            self.schedule_exthost_properties(cx);
+        }
         let first = (self.scroll_y / line_h).floor() as u32;
         let end = (((self.scroll_y + h) / line_h).ceil() as u32).min(n);
         let tab = self.state.options.tab_size;

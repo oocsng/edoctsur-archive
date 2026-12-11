@@ -1,5 +1,7 @@
 //! Lazy extension host service, request router, lifecycle actors, storage, and output channels.
 
+pub mod convert;
+pub mod documents;
 pub mod lifecycle;
 pub mod output;
 pub mod router;
@@ -159,6 +161,7 @@ pub struct ExtHostService {
     crash_tracker: CrashTracker,
     missing_notified: bool,
     storage: storage::ExtensionStorage,
+    documents: documents::DocSync,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
 }
@@ -178,6 +181,7 @@ impl ExtHostService {
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
             storage,
+            documents: documents::DocSync::new(),
             workbench: None,
             _event_task: None,
         }
@@ -205,6 +209,7 @@ impl ExtHostService {
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
             storage,
+            documents: documents::DocSync::new(),
             workbench: None,
             _event_task: None,
         }
@@ -259,6 +264,20 @@ impl ExtHostService {
 
     pub fn storage_mut(&mut self) -> &mut storage::ExtensionStorage {
         &mut self.storage
+    }
+
+    pub fn documents(&self) -> &documents::DocSync {
+        &self.documents
+    }
+
+    pub fn documents_mut(&mut self) -> &mut documents::DocSync {
+        &mut self.documents
+    }
+
+    pub fn reply(&self, req: u32, res: Result<host::Reply, String>) {
+        if let Some(handle) = &self.handle {
+            handle.reply(req, res);
+        }
     }
 
     pub fn schedule_storage_flush(&mut self, cx: &mut Context<Self>) {
@@ -380,6 +399,7 @@ impl ExtHostService {
         self.generation += 1;
         self.state = HostState::Stopped;
         self._event_task = None;
+        self.documents.reset_host_state();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -543,11 +563,17 @@ impl ExtHostService {
             vec![empty_configuration_init_data()],
             cx,
         );
-        // 3. ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta (empty until Task 6)
+        // 3. ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta
+        let active_id = self
+            .workbench
+            .as_ref()
+            .and_then(|(_, weak_wb)| weak_wb.upgrade())
+            .and_then(|wb| wb.read(cx).area.active_view().map(documents::editor_id));
+        let initial_delta = self.documents.build_initial_delta(active_id, cx);
         self.call_detached(
             "ExtHostDocumentsAndEditors",
             "$acceptDocumentsAndEditorsDelta",
-            vec![json!({})],
+            vec![initial_delta],
             cx,
         );
         // 4. Queued activation events in order
@@ -570,6 +596,7 @@ impl ExtHostService {
         self.state = HostState::Stopped;
         self.handle = None;
         self._event_task = None;
+        self.documents.reset_host_state();
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(

@@ -5,7 +5,7 @@ use gpui::{Context, Window};
 use serde_json::json;
 
 use crate::app::Workbench;
-use crate::exthost::{lifecycle, output, storage};
+use crate::exthost::{documents, lifecycle, output, storage};
 
 pub enum Routed {
     Now(Result<Reply, String>),
@@ -45,6 +45,24 @@ pub fn route(
             "MainThreadOutputService",
             "$register" | "$update" | "$reveal" | "$close" | "$dispose",
         ) => output::handle(&req, wb, cx),
+        (
+            "MainThreadTextEditors",
+            "$tryApplyEdits"
+            | "$trySetSelections"
+            | "$tryRevealRange"
+            | "$trySetOptions"
+            | "$tryShowTextDocument"
+            | "$tryShowEditor"
+            | "$tryHideEditor"
+            | "$tryInsertSnippet",
+        ) => documents::handle_text_editors(&req, wb, window, cx),
+        ("MainThreadBulkEdits", "$tryApplyWorkspaceEdit") => {
+            documents::handle_bulk_edits(&req, wb, cx)
+        }
+        (
+            "MainThreadDocuments",
+            "$trySaveDocument" | "$tryOpenDocument" | "$tryCreateDocument",
+        ) => documents::handle_documents(&req, wb, cx),
         _ => {
             let msg = format!("not implemented: {}.{}", req.actor, req.method);
             output::append_exthost(cx, &msg);
