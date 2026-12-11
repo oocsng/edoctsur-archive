@@ -63,6 +63,22 @@ impl Diagnostics {
     pub fn iter(&self) -> impl Iterator<Item = (&Uri, &[Diagnostic])> {
         self.by_uri.iter().map(|(u, d)| (u, d.as_slice()))
     }
+
+    pub fn extend_uri(&mut self, uri: Uri, items: Vec<Diagnostic>) {
+        if items.is_empty() {
+            return;
+        }
+        let key = normalize(&uri);
+        self.rev += 1;
+        self.rev_by_uri.insert(key.clone(), self.rev);
+        self.by_uri.entry(key).or_default().extend(items);
+    }
+
+    pub fn merge_from(&mut self, other: &Diagnostics) {
+        for (uri, items) in other.iter() {
+            self.extend_uri(uri.clone(), items.to_vec());
+        }
+    }
 }
 
 #[cfg(test)]

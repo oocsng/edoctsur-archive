@@ -123,6 +123,87 @@ pub enum TerminalEvent {
         id: u64,
         position: Point<Pixels>,
     },
+    TaskOutputExited {
+        id: u64,
+        exit_code: Option<u32>,
+    },
+    TaskDiagnostics {
+        id: u64,
+        owner: String,
+        diagnostics: HashMap<lsp_types::Uri, Vec<lsp_types::Diagnostic>>,
+    },
+    TaskCloseRequested(u64),
+}
+
+/// Parameters for launching or reusing a terminal for a workbench task.
+pub struct TaskTerminalLaunch {
+    pub title: String,
+    pub icon: String,
+    pub profile: Profile,
+    pub cwd: PathBuf,
+    pub command_line_display: String,
+    pub echo_text: Option<String>,
+    pub wait_on_exit: Option<String>,
+    pub clear_on_reuse: bool,
+    pub task_key: String,
+    pub panel_kind: crate::tasks::PanelKind,
+    pub collectors: Vec<crate::tasks::ProblemCollector>,
+}
+
+/// Code-OSS `src/vs/platform/terminal/common/terminalStrings.ts:21-34` (`formatMessageForTerminal`).
+pub fn format_task_message(message: &str, exclude_leading_newline: bool) -> String {
+    let mut out = String::new();
+    if !exclude_leading_newline {
+        out.push_str("\r\n");
+    }
+    out.push_str("\x1b[0m\x1b[7m * \x1b[0m ");
+    out.push_str(message);
+    out.push_str(" \x1b[0m\r\n");
+    out
+}
+
+/// Returns the byte length of leading ANSI CSI/OSC sequences (e.g. ConPTY's initial clear-screen).
+fn leading_csi_osc_len(bytes: &[u8]) -> usize {
+    let mut i = 0;
+    while i < bytes.len() && bytes[i] == 0x1b {
+        if i + 1 >= bytes.len() {
+            break;
+        }
+        match bytes[i + 1] {
+            b'[' => {
+                let mut j = i + 2;
+                while j < bytes.len() && !(0x40..=0x7e).contains(&bytes[j]) {
+                    j += 1;
+                }
+                if j >= bytes.len() {
+                    break;
+                }
+                i = j + 1;
+            }
+            b']' => {
+                let mut j = i + 2;
+                let mut found = false;
+                while j < bytes.len() {
+                    if bytes[j] == 0x07 {
+                        i = j + 1;
+                        found = true;
+                        break;
+                    }
+                    if bytes[j] == 0x1b && j + 1 < bytes.len() && bytes[j + 1] == b'\\' {
+                        i = j + 2;
+                        found = true;
+                        break;
+                    }
+                    j += 1;
+                }
+                if !found {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    i
 }
 
 /// Code-OSS `terminalGroup.ts:24-25`: minimum split pane width and resize step in cells.
@@ -384,6 +465,16 @@ pub struct TerminalView {
     pub(super) find: Option<TerminalFindWidget>,
     pub(super) last_find_query: edoctsur_search::TextQuery,
     pub(super) find_history: FindHistory,
+    /// Task terminal metadata (`terminalTaskSystem.ts`).
+    pub(crate) is_task: bool,
+    pub(crate) task_running: bool,
+    pub(crate) task_waiting_for_key: bool,
+    pub(crate) task_key: Option<String>,
+    pub(crate) task_panel_kind: Option<crate::tasks::PanelKind>,
+    task_wait_on_exit: Option<String>,
+    /// Re-emitted after Windows ConPTY's initial clear-screen sequence so the echo line survives.
+    task_pending_echo: Option<String>,
+    task_collectors: Vec<crate::tasks::ProblemCollector>,
     #[cfg(test)]
     pub(crate) test_writes: Option<Vec<Vec<u8>>>,
     #[cfg(test)]
@@ -454,6 +545,14 @@ impl TerminalView {
             find: None,
             last_find_query: edoctsur_search::TextQuery::default(),
             find_history: FindHistory::default(),
+            is_task: false,
+            task_running: false,
+            task_waiting_for_key: false,
+            task_key: None,
+            task_panel_kind: None,
+            task_wait_on_exit: None,
+            task_pending_echo: None,
+            task_collectors: Vec::new(),
             #[cfg(test)]
             test_writes: None,
             #[cfg(test)]
@@ -593,6 +692,162 @@ impl TerminalView {
         }
     }
 
+    fn spawn_pty_reader(
+        rx: async_channel::Receiver<PtyEvent>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<()> {
+        cx.spawn(async move |this: WeakEntity<TerminalView>, cx: &mut AsyncApp| {
+            while let Ok(first) = rx.recv().await {
+                let mut chunks = Vec::new();
+                let mut exited: Option<Option<u32>> = None;
+                match first {
+                    PtyEvent::Output(bytes) => chunks.push(bytes),
+                    PtyEvent::Exited(code) => exited = Some(code),
+                }
+                while let Ok(ev) = rx.try_recv() {
+                    match ev {
+                        PtyEvent::Output(bytes) => chunks.push(bytes),
+                        PtyEvent::Exited(code) => exited = Some(code),
+                    }
+                }
+                let updated = this.update(cx, |view, cx| {
+                    view.apply_pty_events(chunks, exited, cx);
+                });
+                if updated.is_err() || exited.is_some() {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// Spawns a new task terminal (`terminalTaskSystem.ts:1250-1410`).
+    pub(crate) fn try_spawn_task(
+        id: u64,
+        launch: TaskTerminalLaunch,
+        settings: &TerminalSettings,
+        cx: &mut App,
+    ) -> Result<Entity<Self>, String> {
+        if !launch.cwd.is_dir() {
+            return Err(format!(
+                "The terminal process failed to launch: Invalid starting directory \"{}\".",
+                launch.cwd.display()
+            ));
+        }
+
+        let mut screen = Screen::new(80, 24, settings.scrollback);
+        if let Some(echo) = &launch.echo_text {
+            let formatted = format_task_message(echo, true);
+            screen.advance(formatted.as_bytes());
+        }
+
+        match Pty::spawn(&launch.profile, &launch.cwd, screen.cols(), screen.rows()) {
+            Ok((pty, rx)) => Ok(cx.new(|cx| {
+                cx.observe_global::<TerminalSettings>(|this: &mut Self, cx| {
+                    this.settings = cx.global::<TerminalSettings>().clone();
+                    cx.notify();
+                })
+                .detach();
+
+                let focus = cx.focus_handle();
+                let reader = Self::spawn_pty_reader(rx, cx);
+                let mut view = Self::from_parts(
+                    TerminalInstance {
+                        id,
+                        title: launch.title,
+                        icon: launch.icon,
+                        cwd: launch.cwd,
+                        screen,
+                        pty: Some(pty),
+                    },
+                    focus,
+                    settings.clone(),
+                    launch.command_line_display,
+                    Some(reader),
+                    "",
+                );
+                view.is_task = true;
+                view.task_running = true;
+                view.task_waiting_for_key = false;
+                view.task_key = Some(launch.task_key);
+                view.task_panel_kind = Some(launch.panel_kind);
+                view.task_wait_on_exit = launch.wait_on_exit;
+                view.task_pending_echo = launch.echo_text;
+                view.task_collectors = launch.collectors;
+                view.initial_hint_dismissed = true;
+                view
+            })),
+            Err(err) => {
+                let code = err.raw_os_error().unwrap_or(2);
+                Err(format!(
+                    "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: {code})."
+                ))
+            }
+        }
+    }
+
+    /// Reuses an idle task terminal for a new task execution (`terminalTaskSystem.ts:1440-1500`).
+    pub(crate) fn reuse_for_task(
+        &mut self,
+        launch: TaskTerminalLaunch,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !launch.cwd.is_dir() {
+            return Err(format!(
+                "The terminal process failed to launch: Invalid starting directory \"{}\".",
+                launch.cwd.display()
+            ));
+        }
+
+        let (pty, rx) = Pty::spawn(
+            &launch.profile,
+            &launch.cwd,
+            self.instance.screen.cols(),
+            self.instance.screen.rows(),
+        )
+        .map_err(|err| {
+            let code = err.raw_os_error().unwrap_or(2);
+            format!(
+                "The terminal process failed to launch: A native exception occurred during launch (Cannot create process, error code: {code})."
+            )
+        })?;
+
+        if launch.clear_on_reuse {
+            self.instance.screen.advance(b"\x1b[2J\x1b[3J\x1b[H");
+            self.scroll_offset = 0;
+        }
+        if let Some(echo) = &launch.echo_text {
+            let formatted = format_task_message(echo, launch.clear_on_reuse);
+            self.instance.screen.advance(formatted.as_bytes());
+        }
+
+        self.instance.title = launch.title;
+        self.instance.icon = launch.icon;
+        self.instance.cwd = launch.cwd;
+        self.instance.pty = Some(pty);
+        self.command_line = launch.command_line_display;
+        self.is_task = true;
+        self.task_running = true;
+        self.task_waiting_for_key = false;
+        self.task_key = Some(launch.task_key);
+        self.task_panel_kind = Some(launch.panel_kind);
+        self.task_wait_on_exit = launch.wait_on_exit;
+        self.task_pending_echo = launch.echo_text;
+        self.task_collectors = launch.collectors;
+        self._reader = Some(Self::spawn_pty_reader(rx, cx));
+        cx.notify();
+        Ok(())
+    }
+
+    /// Terminates a running task's process without destroying the view.
+    pub(crate) fn kill_task_process(&mut self, cx: &mut Context<Self>) {
+        if let Some(pty) = self.instance.pty.take() {
+            pty.kill();
+        }
+        self._reader = None;
+        self.task_running = false;
+        cx.notify();
+    }
+
     /// Effective cursor blink: DECSCUSR overrides `terminal.integrated.cursorBlinking`
     /// (xterm.js `WebglRenderer.ts:407`).
     pub(super) fn effective_cursor_blinking(&self) -> bool {
@@ -650,11 +905,37 @@ impl TerminalView {
         let was_alt = self.instance.screen.modes().alt_screen;
         let old_cursor = self.instance.screen.cursor();
         let mut changed = false;
+        let mut collector_updates: Vec<(String, HashMap<lsp_types::Uri, Vec<lsp_types::Diagnostic>>)> = Vec::new();
         for bytes in chunks {
             if !bytes.is_empty() {
-                self.instance.screen.advance(&bytes);
+                if self.is_task && !self.task_collectors.is_empty() {
+                    for collector in &mut self.task_collectors {
+                        if collector.process_bytes(&bytes) {
+                            collector_updates.push((collector.owner().to_string(), collector.diagnostics().clone()));
+                        }
+                    }
+                }
+                if self.task_pending_echo.is_some() {
+                    let prefix_len = leading_csi_osc_len(&bytes);
+                    if prefix_len < bytes.len() {
+                        let echo = self.task_pending_echo.take().unwrap();
+                        if prefix_len > 0 {
+                            self.instance.screen.advance(&bytes[..prefix_len]);
+                        }
+                        let formatted = format_task_message(&echo, true);
+                        self.instance.screen.advance(formatted.as_bytes());
+                        self.instance.screen.advance(&bytes[prefix_len..]);
+                    } else {
+                        self.instance.screen.advance(&bytes);
+                    }
+                } else {
+                    self.instance.screen.advance(&bytes);
+                }
                 changed = true;
             }
+        }
+        for (owner, diagnostics) in collector_updates {
+            cx.emit(TerminalEvent::TaskDiagnostics { id: self.instance.id, owner, diagnostics });
         }
         let trimmed = self.instance.screen.take_trimmed_lines();
         // A selection's line numbers mean nothing in the other buffer.
@@ -703,17 +984,58 @@ impl TerminalView {
         if let Some(code_opt) = exited {
             self._title_check = None;
             self.instance.pty = None;
-            let failed_during_launch = self.launching;
-            let exit_message = parse_exit_result(code_opt, &self.command_line, failed_during_launch);
-            // terminalInstance.ts:1788: suppress exit alert when last input was Ctrl+D (\x04).
-            let last_input_was_ctrl_d = self.last_input.as_deref() == Some(b"\x04");
-            cx.emit(TerminalEvent::Closed {
-                id: self.instance.id,
-                exit_message,
-                failed_during_launch,
-                last_input_was_ctrl_d,
-            });
-        } else if changed && self.instance.pty.is_some() {
+            if self.is_task {
+                self.task_running = false;
+                let mut final_updates = Vec::new();
+                for collector in &mut self.task_collectors {
+                    if collector.flush() {
+                        final_updates.push((collector.owner().to_string(), collector.diagnostics().clone()));
+                    }
+                }
+                for (owner, diagnostics) in final_updates {
+                    cx.emit(TerminalEvent::TaskDiagnostics { id: self.instance.id, owner, diagnostics });
+                }
+                if let Some(code) = code_opt
+                    && code != 0
+                {
+                    let msg = format!(
+                        "The terminal process \"{}\" terminated with exit code: {code}.",
+                        self.command_line
+                    );
+                    let formatted = format_task_message(&msg, false);
+                    self.instance.screen.advance(formatted.as_bytes());
+                    changed = true;
+                }
+                if let Some(wait_msg) = self.task_wait_on_exit.clone() {
+                    if !wait_msg.is_empty() {
+                        let formatted = format_task_message(&wait_msg, false);
+                        self.instance.screen.advance(formatted.as_bytes());
+                        changed = true;
+                    }
+                    self.task_waiting_for_key = true;
+                    cx.emit(TerminalEvent::TaskOutputExited { id: self.instance.id, exit_code: code_opt });
+                } else {
+                    cx.emit(TerminalEvent::TaskOutputExited { id: self.instance.id, exit_code: code_opt });
+                    cx.emit(TerminalEvent::Closed {
+                        id: self.instance.id,
+                        exit_message: None,
+                        failed_during_launch: false,
+                        last_input_was_ctrl_d: false,
+                    });
+                }
+            } else {
+                let failed_during_launch = self.launching;
+                let exit_message = parse_exit_result(code_opt, &self.command_line, failed_during_launch);
+                // terminalInstance.ts:1788: suppress exit alert when last input was Ctrl+D (\x04).
+                let last_input_was_ctrl_d = self.last_input.as_deref() == Some(b"\x04");
+                cx.emit(TerminalEvent::Closed {
+                    id: self.instance.id,
+                    exit_message,
+                    failed_during_launch,
+                    last_input_was_ctrl_d,
+                });
+            }
+        } else if changed && self.instance.pty.is_some() && !self.is_task {
             self.schedule_title_check(cx);
         }
         if changed {
@@ -1315,6 +1637,15 @@ impl TerminalView {
     /// propagate so it arrives through the input handler.
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.find_input_focused(window, cx) {
+            return;
+        }
+        if self.task_waiting_for_key {
+            let k = ev.keystroke.key.as_str();
+            if !matches!(k, "control" | "shift" | "alt" | "platform" | "meta") {
+                self.task_waiting_for_key = false;
+                cx.emit(TerminalEvent::TaskCloseRequested(self.instance.id));
+                cx.stop_propagation();
+            }
             return;
         }
         if !self.initial_hint_dismissed {

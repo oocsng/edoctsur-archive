@@ -16,7 +16,8 @@ pub use view::{
     RESIZE_PANE_CELL_COUNT, SPLIT_PANE_MIN_SIZE, TERMINAL_TABS_ACTIONBAR_MIN_WIDTH,
     TERMINAL_TABS_DEFAULT_WIDTH, TERMINAL_TABS_MAX_WIDTH, TERMINAL_TABS_MIDPOINT_WIDTH,
     TERMINAL_TABS_MIN_WIDE_WIDTH, TERMINAL_TABS_NARROW_WIDTH, TERMINAL_TABS_TAB_HEIGHT,
-    TerminalEvent, TerminalGroup, TerminalInstance, TerminalView, Terminals,
+    TaskTerminalLaunch, TerminalEvent, TerminalGroup, TerminalInstance, TerminalView, Terminals,
+    format_task_message,
 };
 
 use crate::app::Workbench;

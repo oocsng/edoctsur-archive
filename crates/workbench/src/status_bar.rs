@@ -3,7 +3,6 @@ use crate::colors::{color, color_or};
 use crate::find_widget::tooltip_text;
 use crate::icons::icon;
 use crate::layout::*;
-use crate::lsp::LanguageServersGlobal;
 use crate::scale::ui_scale;
 use gpui::{Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px};
 
@@ -67,10 +66,7 @@ impl Workbench {
         let fg = color(cx, "statusBar.foreground");
         let hover_bg = color(cx, "statusBarItem.hoverBackground");
         let hover_fg = color_or(cx, &["statusBarItem.hoverForeground", "statusBar.foreground"]);
-        let (errors, warnings) = cx
-            .try_global::<LanguageServersGlobal>()
-            .map(|g| g.0.read(cx).diagnostics().counts())
-            .unwrap_or((0, 0));
+        let (errors, warnings) = self.all_diagnostics(cx).counts();
         at(r)
             .debug_selector(|| "status-bar".into())
             .bg(color(cx, bg))

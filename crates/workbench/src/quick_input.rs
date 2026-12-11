@@ -57,6 +57,13 @@ pub enum QuickAction {
     SetDefaultProfile(String),
     TerminalSendText(String),
     SetDecorationsEnabled(String),
+    RunTask(usize),
+    ConfigureTaskTemplate(usize),
+    ConfigureOpenTasksJson,
+    TerminateTask(u64),
+    RestartTask(u64),
+    FocusTaskTerminal(u64),
+    PickTaskInput(String),
     None,
 }
 
@@ -418,7 +425,8 @@ pub(crate) struct QuickInput {
     scroll: usize,
     visible_rows: usize,
     prev_focus: Option<FocusHandle>,
-    custom_pick: Option<(&'static str, Vec<QuickItem>)>,
+    custom_pick: Option<(String, Vec<QuickItem>)>,
+    prompt_box: Option<String>,
     files: Vec<FileCandidate>,
     files_cancel: Arc<AtomicBool>,
     _files_task: Option<Task<()>>,
@@ -523,6 +531,7 @@ impl Workbench {
         let (mode, _) = QuickMode::parse(prefix);
         if let Some(q) = &mut self.quick {
             q.custom_pick = None;
+            q.prompt_box = None;
             let input = q.input.clone();
             input.update(cx, |i, cx| {
                 i.set_placeholder(mode.placeholder(), cx);
@@ -550,6 +559,7 @@ impl Workbench {
             visible_rows: 16,
             prev_focus,
             custom_pick: None,
+            prompt_box: None,
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
@@ -567,9 +577,20 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_quick_pick_owned(placeholder.to_string(), items, window, cx);
+    }
+
+    /// Opens Quick Input as a static picker with an owned placeholder string.
+    pub(crate) fn open_quick_pick_owned(
+        &mut self,
+        placeholder: String,
+        items: Vec<QuickItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_menu = None;
         let prev_focus = window.focused(cx);
-        let input = cx.new(|cx| TextInput::new(placeholder, cx));
+        let input = cx.new(|cx| TextInput::new(placeholder.clone(), cx));
         let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
         window.focus(&input.focus_handle(cx), cx);
         self.quick = Some(QuickInput {
@@ -581,6 +602,44 @@ impl Workbench {
             visible_rows: 16,
             prev_focus,
             custom_pick: Some((placeholder, items)),
+            prompt_box: None,
+            files: Vec::new(),
+            files_cancel: Arc::new(AtomicBool::new(false)),
+            _files_task: None,
+            _sub: sub,
+        });
+        self.quick_refresh(cx);
+    }
+
+    /// Opens Quick Input as a free-text input box (e.g. `${input:...}` `promptString`).
+    pub(crate) fn open_quick_input_box(
+        &mut self,
+        placeholder: String,
+        default: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu = None;
+        let prev_focus = window.focused(cx);
+        let input = cx.new(|cx| {
+            let mut ti = TextInput::new(placeholder.clone(), cx);
+            if let Some(d) = default {
+                ti.set_text_at_end(d, cx);
+            }
+            ti
+        });
+        let sub = cx.subscribe(&input, |wb, _, _: &TextInputEvent, cx| wb.quick_refresh(cx));
+        window.focus(&input.focus_handle(cx), cx);
+        self.quick = Some(QuickInput {
+            input,
+            items: Vec::new(),
+            empty_message: None,
+            focus: 0,
+            scroll: 0,
+            visible_rows: 16,
+            prev_focus,
+            custom_pick: None,
+            prompt_box: Some(placeholder),
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
@@ -626,8 +685,19 @@ impl Workbench {
     fn quick_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(q) = &self.quick else { return };
         let raw = q.input.read(cx).text();
+        if let Some(placeholder) = q.prompt_box.clone() {
+            q.input.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
+            if let Some(q) = &mut self.quick {
+                q.items.clear();
+                q.empty_message = None;
+                q.focus = 0;
+                q.scroll = 0;
+            }
+            cx.notify();
+            return;
+        }
         if let Some((placeholder, all_items)) = &q.custom_pick {
-            let placeholder = *placeholder;
+            let placeholder = placeholder.clone();
             let query = raw.trim();
             let items: Vec<QuickItem> = all_items
                 .iter()
@@ -692,6 +762,7 @@ impl Workbench {
                 window.focus(&prev, cx);
             }
         }
+        self.tasks.cancel_pending_input();
         cx.notify();
     }
 
@@ -744,6 +815,27 @@ impl Workbench {
                 let val = serde_json::Value::String(mode);
                 self.write_setting(None, "terminal.integrated.shellIntegration.decorationsEnabled", Some(&val), window, cx);
             }
+            QuickAction::RunTask(idx) => {
+                self.run_picked_task(idx, window, cx);
+            }
+            QuickAction::ConfigureTaskTemplate(idx) => {
+                self.create_tasks_json_from_template(idx, window, cx);
+            }
+            QuickAction::ConfigureOpenTasksJson => {
+                self.open_workspace_tasks_json(window, cx);
+            }
+            QuickAction::TerminateTask(term_id) => {
+                self.terminate_task_terminal(term_id, window, cx);
+            }
+            QuickAction::RestartTask(term_id) => {
+                self.restart_task_terminal(term_id, window, cx);
+            }
+            QuickAction::FocusTaskTerminal(term_id) => {
+                self.focus_task_terminal(term_id, window, cx);
+            }
+            QuickAction::PickTaskInput(val) => {
+                self.submit_task_input_value(val, window, cx);
+            }
             QuickAction::None => {}
         }
         cx.notify();
@@ -757,8 +849,19 @@ impl Workbench {
                 cx.stop_propagation();
             }
             "enter" => {
-                let idx = q.focus;
-                self.quick_accept(idx, window, cx);
+                if q.prompt_box.is_some() {
+                    let val = q.input.read(cx).text();
+                    if let Some(closed) = self.quick.take() {
+                        closed.files_cancel.store(true, Ordering::Relaxed);
+                        if let Some(prev) = closed.prev_focus {
+                            window.focus(&prev, cx);
+                        }
+                    }
+                    self.submit_task_input_value(val, window, cx);
+                } else {
+                    let idx = q.focus;
+                    self.quick_accept(idx, window, cx);
+                }
                 cx.stop_propagation();
             }
             "down" => {

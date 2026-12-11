@@ -85,6 +85,7 @@ pub struct Workbench {
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
     pub notifications: crate::notifications::Notifications,
     pub terminals: crate::terminal::Terminals,
+    pub tasks: crate::tasks::TasksState,
     #[cfg(test)]
     pub(crate) user_dir_override: Option<PathBuf>,
 }
@@ -198,6 +199,7 @@ impl Workbench {
             context_menu: None,
             notifications: crate::notifications::Notifications::default(),
             terminals: crate::terminal::Terminals::default(),
+            tasks: crate::tasks::TasksState::default(),
             #[cfg(test)]
             user_dir_override: None,
         }
@@ -245,10 +247,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Entity<crate::terminal::TerminalView>> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
-
-        let id = NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed);
+        let id = Self::alloc_terminal_id();
         let view = match crate::terminal::TerminalView::try_spawn(id, profile, cwd, settings, cx) {
             Ok(view) => view,
             Err(msg) => {
@@ -262,6 +261,12 @@ impl Workbench {
         };
         self.subscribe_terminal_events(&view, window, cx);
         Some(view)
+    }
+
+    pub(crate) fn alloc_terminal_id() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_TERMINAL_ID: AtomicU64 = AtomicU64::new(1);
+        NEXT_TERMINAL_ID.fetch_add(1, Ordering::Relaxed)
     }
 
     pub(crate) fn subscribe_terminal_events(
@@ -316,6 +321,17 @@ impl Workbench {
             }
             crate::terminal::TerminalEvent::ShowInitialHintMenu { id: _, position } => {
                 wb.show_initial_hint_menu(*position, cx);
+            }
+            crate::terminal::TerminalEvent::TaskOutputExited { id, exit_code } => {
+                wb.on_task_terminal_exited(*id, *exit_code, window, cx);
+            }
+            crate::terminal::TerminalEvent::TaskDiagnostics { id, owner, diagnostics } => {
+                wb.on_task_diagnostics(*id, owner.clone(), diagnostics.clone(), cx);
+            }
+            crate::terminal::TerminalEvent::TaskCloseRequested(id) => {
+                if let Some((gi, pi)) = wb.terminals.find_by_id(*id, cx) {
+                    wb.close_terminal_pane(gi, pi, true, window, cx);
+                }
             }
         })
         .detach();
@@ -529,6 +545,7 @@ impl Workbench {
                 // terminalActions.ts:124-135
                 cx.open_url("https://aka.ms/vscode-troubleshoot-terminal-launch");
             }
+            _ if self.run_tasks_command(id, window, cx) => {}
             _ if self.run_terminal_command(id, window, cx) => {}
             _ if self.run_area_command(id, window, cx) => {}
             _ => return false,

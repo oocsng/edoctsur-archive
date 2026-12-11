@@ -226,8 +226,8 @@ fn command_entry(label: &str, command: &'static str, cx: &App) -> MenuEntry {
 }
 
 /// Builds the `+` dropdown menu entries for the terminal header.
-/// Source: Code-OSS `terminalMenus.ts:820-875` (`getTerminalActionBarArgs`).
-/// Skips "New Terminal Window" and Tasks entries (no such features in edoctsur).
+/// Source: Code-OSS `terminalMenus.ts:390-414,820-875` (`getTerminalActionBarArgs`, `4_tasks`).
+/// Skips "New Terminal Window" (no multi-window terminal in edoctsur).
 pub(crate) fn build_terminal_dropdown_entries(
     profiles: &[Profile],
     default_profile_name: Option<&str>,
@@ -289,6 +289,10 @@ pub(crate) fn build_terminal_dropdown_entries(
         }),
     });
     entries.push(command_entry("Select Default Profile", "workbench.action.terminal.selectDefaultShell", cx));
+    // Code-OSS `terminalMenus.ts:390-414` (`4_tasks` group).
+    entries.push(MenuEntry::Separator);
+    entries.push(command_entry("Run Task...", "workbench.action.tasks.runTask", cx));
+    entries.push(command_entry("Configure Tasks...", "workbench.action.tasks.configureTaskRunner", cx));
     entries
 }
 

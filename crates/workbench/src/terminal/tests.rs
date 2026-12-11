@@ -1421,6 +1421,9 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
             "---",
             "Configure Terminal Settings",
             "Select Default Profile",
+            "---",
+            "Run Task...",
+            "Configure Tasks...",
         ]
     );
     let MenuEntry::Submenu { entries: sub, .. } = &entries[6] else {

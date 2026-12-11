@@ -1301,6 +1301,7 @@ dependencies = [
  "lsp-types",
  "pulldown-cmark",
  "raw-window-handle",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

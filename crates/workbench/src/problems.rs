@@ -16,7 +16,7 @@ use crate::colors::{color, color_or};
 use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::LIST_ROW_HEIGHT;
-use crate::lsp::{Diagnostics, LanguageServersGlobal};
+use crate::lsp::Diagnostics;
 use crate::scale::ui_scale;
 
 pub(crate) struct ProblemsState {
@@ -163,17 +163,12 @@ fn format_source_code(source: Option<&str>, code: Option<&str>) -> Option<String
 impl Workbench {
     pub(crate) fn render_problems_tab(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
-        let rows: Rc<Vec<ProblemRow>> = Rc::new(
-            cx.try_global::<LanguageServersGlobal>()
-                .map(|g| {
-                    build_rows(
-                        g.0.read(cx).diagnostics(),
-                        self.folder.as_deref(),
-                        &self.problems.collapsed,
-                    )
-                })
-                .unwrap_or_default(),
-        );
+        let diag = self.all_diagnostics(cx);
+        let rows: Rc<Vec<ProblemRow>> = Rc::new(build_rows(
+            &diag,
+            self.folder.as_deref(),
+            &self.problems.collapsed,
+        ));
         if rows.is_empty() {
             return div()
                 .debug_selector(|| "panel-problems".into())
