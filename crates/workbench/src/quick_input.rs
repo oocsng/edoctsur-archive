@@ -54,7 +54,7 @@ pub enum QuickAction {
     Run(&'static str),
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
-    SetDefaultProfile(String),
+    SetDefaultProfile(edoctsur_terminal::Profile),
     TerminalSendText(String),
     SetDecorationsEnabled(String),
     None,
@@ -730,9 +730,8 @@ impl Workbench {
                     view.update(cx, |v, cx| v.select_range_centered(Range { start: pos, end: pos }, true, cx));
                 }
             }
-            QuickAction::SetDefaultProfile(name) => {
-                let val = serde_json::Value::String(name);
-                self.write_setting(None, "terminal.integrated.defaultProfile.windows", Some(&val), window, cx);
+            QuickAction::SetDefaultProfile(profile) => {
+                self.set_default_terminal_profile(&profile, window, cx);
             }
             QuickAction::TerminalSendText(text) => {
                 if let Some(view) = self.terminals.active_view().cloned() {

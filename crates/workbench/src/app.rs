@@ -223,6 +223,7 @@ impl Workbench {
             settings.profiles.as_ref(),
             &|k| std::env::var(k).ok(),
             &|p| p.exists(),
+            &edoctsur_terminal::fs_read_dir_names,
             &wsl,
         );
         (profiles, settings.default_profile)
@@ -416,6 +417,10 @@ impl Workbench {
     }
 
     pub(crate) fn open_select_default_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(not(test))]
+        if self.terminal_settings(cx).use_wsl_profiles {
+            edoctsur_terminal::refresh_wsl_distros();
+        }
         let (profiles, default_name) = self.terminal_profiles(cx);
         let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
         let current_default = edoctsur_terminal::default_profile(&resolved, default_name.as_deref())
@@ -434,13 +439,57 @@ impl Workbench {
                     }),
                     description_hits: Vec::new(),
                     keybinding: None,
-                    icon: Some(p.icon.into()),
-                    action: crate::quick_input::QuickAction::SetDefaultProfile(p.name),
+                    icon: Some(p.icon.clone().into()),
+                    action: crate::quick_input::QuickAction::SetDefaultProfile(p),
                     separator: None,
                 }
             })
             .collect();
         self.open_quick_pick("Select your default terminal profile", items, window, cx);
+    }
+
+    /// Writes `terminal.integrated.defaultProfile.windows`, and when `profile` is auto-detected,
+    /// persists it into `terminal.integrated.profiles.windows` first so it stays configured
+    /// (Code-OSS `terminalProfileQuickpick.ts:62-77,225-234`).
+    pub(crate) fn set_default_terminal_profile(
+        &mut self,
+        profile: &edoctsur_terminal::Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if profile.auto_detected {
+            let profile_val = profile_to_setting_value(profile);
+            let default_val = serde_json::Value::String(profile.name.clone());
+            let name = profile.name.as_str();
+            if let Err(err) = self.edit_user_file_with(
+                UserFile::Settings,
+                |text| {
+                    let fmt = crate::json_edit::detect_format(text);
+                    let with_profile = crate::json_edit::set_property(
+                        text,
+                        &[
+                            crate::json_edit::Seg::Key("terminal.integrated.profiles.windows"),
+                            crate::json_edit::Seg::Key(name),
+                        ],
+                        Some(&profile_val),
+                        fmt,
+                    )?;
+                    crate::json_edit::set_property(
+                        &with_profile,
+                        &[crate::json_edit::Seg::Key("terminal.integrated.defaultProfile.windows")],
+                        Some(&default_val),
+                        fmt,
+                    )
+                },
+                window,
+                cx,
+            ) {
+                self.show_error(err, String::new(), window, cx);
+            }
+        } else {
+            let val = serde_json::Value::String(profile.name.clone());
+            self.write_setting(None, "terminal.integrated.defaultProfile.windows", Some(&val), window, cx);
+        }
     }
 
     pub fn folder_name(&self) -> Option<String> {
@@ -1461,8 +1510,39 @@ pub(crate) fn quit_with_lsp_shutdown(cx: &mut App) {
     }
 }
 
+/// Code-OSS `terminalProfileQuickpick.ts:225-234` (`_createNewProfileConfig`).
+fn profile_to_setting_value(profile: &edoctsur_terminal::Profile) -> serde_json::Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "path".to_string(),
+        serde_json::Value::String(profile.path.to_string_lossy().into_owned()),
+    );
+    if !profile.args.is_empty() {
+        obj.insert(
+            "args".to_string(),
+            serde_json::Value::Array(
+                profile.args.iter().cloned().map(serde_json::Value::String).collect(),
+            ),
+        );
+    }
+    if !profile.env.is_empty() {
+        let env_map: serde_json::Map<String, serde_json::Value> = profile
+            .env
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.as_ref()
+                        .map_or(serde_json::Value::Null, |s| serde_json::Value::String(s.clone())),
+                )
+            })
+            .collect();
+        obj.insert("env".to_string(), serde_json::Value::Object(env_map));
+    }
+    serde_json::Value::Object(obj)
+}
+
 pub fn run(folder: Option<PathBuf>) {
-    edoctsur_terminal::refresh_wsl_distros();
     // "edoctsur ." should show the folder's name, not "."; Windows' \\?\ prefix is dropped again.
     let folder = folder.map(|p| match p.canonicalize() {
         Ok(c) => PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\")),
@@ -1504,7 +1584,12 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(crate::settings::semantic_highlighting_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::find_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::search_settings_from_json(&lsp_settings));
-        cx.set_global(crate::settings::terminal_settings_from_json(&lsp_settings));
+        let term_settings = crate::settings::terminal_settings_from_json(&lsp_settings);
+        if term_settings.use_wsl_profiles {
+            // Code-OSS `terminalProfileService.ts:89`: refresh profiles on startup.
+            edoctsur_terminal::refresh_wsl_distros();
+        }
+        cx.set_global(term_settings);
         let lsp_folder = folder.clone();
         let lsp = cx.new(|_| {
             let mut servers = crate::lsp::LanguageServers::new(lsp_settings);

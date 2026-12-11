@@ -243,9 +243,8 @@ pub(crate) fn build_terminal_dropdown_entries(
     ];
 
     let mut split_submenu_entries = Vec::with_capacity(profiles.len());
-    // `terminalMenus.ts:826` hides auto-detected profiles. The default stays listed: VS Code
-    // writes it into the profiles setting when picked, we only store its name.
-    for profile in profiles.iter().filter(|p| !p.auto_detected || default_name == Some(p.name.as_str())) {
+    // Code-OSS `terminalMenus.ts:826`: hide auto-detected profiles.
+    for profile in profiles.iter().filter(|p| !p.auto_detected) {
         let label = if default_name == Some(profile.name.as_str()) {
             format!("{} (Default)", profile.name)
         } else {
@@ -646,7 +645,9 @@ impl Workbench {
                                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                                             cx.stop_propagation();
                                             #[cfg(not(test))]
-                                            edoctsur_terminal::refresh_wsl_distros();
+                                            if this.terminal_settings(cx).use_wsl_profiles {
+                                                edoctsur_terminal::refresh_wsl_distros();
+                                            }
                                             let (profiles, default_name) = this.terminal_profiles(cx);
                                             let resolved: Vec<_> = profiles.into_iter().filter(|p| p.path.exists()).collect();
                                             let entries = build_terminal_dropdown_entries(&resolved, default_name.as_deref(), cx);

@@ -73,6 +73,16 @@ impl TerminalView {
 
 /// Quotes a Windows path for the shell (Code-OSS `terminalEnvironment.ts:320-380`, `preparePathForShell`).
 fn prepare_path_for_shell(path: &str, executable: Option<&str>, title: &str, shell: Option<ShellType>) -> String {
+    prepare_path_for_shell_with(path, executable, title, shell, &edoctsur_terminal::wsl_path_win_to_unix)
+}
+
+fn prepare_path_for_shell_with(
+    path: &str,
+    executable: Option<&str>,
+    title: &str,
+    shell: Option<ShellType>,
+    wsl_path: &dyn Fn(&str) -> String,
+) -> String {
     // Control characters such as a carriage return would submit the line early.
     let path: String = path.chars().filter(|c| !c.is_control()).collect();
     let Some(executable) = executable else { return path };
@@ -89,29 +99,11 @@ fn prepare_path_for_shell(path: &str, executable: Option<&str>, title: &str, she
     }
     let lower = executable.to_lowercase();
     match shell {
-        Some(ShellType::GitBash) => escape_bash_path(&path.replace('\\', "/")),
+        Some(ShellType::GitBash) => edoctsur_terminal::profiles::escape_bash_path(&path.replace('\\', "/")),
         Some(ShellType::Wsl) => wsl_path(&path),
         None if lower.contains("wsl") || (lower.contains("bash.exe") && !lower.contains("git")) => wsl_path(&path),
         _ if has_space => format!("\"{path}\""),
         _ => path,
-    }
-}
-
-/// Code-OSS `terminalEnvironment.ts:14-82` (`escapeNonWindowsPath`, bash rules).
-fn escape_bash_path(path: &str) -> String {
-    let path: String = path.chars().filter(|c| !"`$|&>~#!^*;<".contains(*c)).collect();
-    match (path.contains('\''), path.contains('"')) {
-        (true, true) => format!("$'{}'", path.replace('\'', "\\'")),
-        (true, false) => format!("'{}'", path.replace('\'', "'\\''")),
-        _ => format!("'{path}'"),
-    }
-}
-
-// shortcut: assumes WSL's default `/mnt/<drive>` mount instead of asking `wslpath`.
-fn wsl_path(path: &str) -> String {
-    match path.split_once(":\\") {
-        Some((drive, rest)) if drive.len() == 1 => format!("/mnt/{}/{}", drive.to_ascii_lowercase(), rest.replace('\\', "/")),
-        _ => path.to_string(),
     }
 }
 
@@ -121,7 +113,15 @@ mod tests {
 
     #[test]
     fn paths_are_quoted_per_shell() {
-        let quote = |path, exe, shell| prepare_path_for_shell(path, Some(exe), "", shell);
+        let wsl_mock = |p: &str| {
+            edoctsur_terminal::profiles::wsl_path_win_to_unix_with(
+                p,
+                19041,
+                &|k| (k == "SystemRoot").then(|| r"C:\Windows".to_string()),
+                &|_, orig| Some(format!("/custom/{}\n", orig.replace('\\', "/"))),
+            )
+        };
+        let quote = |path, exe, shell| prepare_path_for_shell_with(path, Some(exe), "", shell, &wsl_mock);
         let pwsh = r"C:\PF\PowerShell\7\pwsh.exe";
         assert_eq!(quote(r"C:\a b\it's.ps1", pwsh, Some(ShellType::PowerShell)), r"& 'C:\a b\it''s.ps1'");
         assert_eq!(quote(r"C:\a(1)\x.ps1", pwsh, Some(ShellType::PowerShell)), r"& 'C:\a(1)\x.ps1'");
@@ -130,7 +130,10 @@ mod tests {
         assert_eq!(quote(r"C:\a b\$x.sh", bash, Some(ShellType::GitBash)), "'C:/a b/x.sh'");
         assert_eq!(quote(r"C:\it's.sh", bash, Some(ShellType::GitBash)), r"'C:/it'\''s.sh'");
         assert_eq!(quote(r"C:\a b\x.bat", "cmd.exe", Some(ShellType::CommandPrompt)), r#""C:\a b\x.bat""#);
-        assert_eq!(quote(r"D:\a\x.sh", r"C:\Windows\System32\wsl.exe", Some(ShellType::Wsl)), "/mnt/d/a/x.sh");
+        assert_eq!(
+            quote(r"D:\a\x.sh", r"C:\Windows\System32\wsl.exe", Some(ShellType::Wsl)),
+            "'/custom/D:/a/x.sh'"
+        );
         assert_eq!(prepare_path_for_shell("C:\\a\r\n.sh", None, "", None), r"C:\a.sh");
     }
 }

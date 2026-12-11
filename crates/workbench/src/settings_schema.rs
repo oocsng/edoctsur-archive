@@ -32,6 +32,7 @@ pub enum Control {
     },
     ColorTheme,
     IconTheme,
+    DefaultProfile,
     Complex,
 }
 
@@ -124,5 +125,21 @@ mod tests {
             schema().commonly_used.first().map(String::as_str),
             Some("editor.fontSize")
         );
+    }
+
+    #[test]
+    fn terminal_profile_settings_in_schema() {
+        let wsl = def("terminal.integrated.useWslProfiles").expect("useWslProfiles in schema");
+        assert_eq!(wsl.default, serde_json::json!(true));
+        assert_eq!(wsl.control, Control::Bool);
+
+        let default_prof =
+            def("terminal.integrated.defaultProfile.windows").expect("defaultProfile.windows in schema");
+        assert_eq!(default_prof.default, serde_json::Value::Null);
+        assert_eq!(default_prof.control, Control::DefaultProfile);
+
+        let profiles =
+            def("terminal.integrated.profiles.windows").expect("profiles.windows in schema");
+        assert_eq!(profiles.control, Control::Complex);
     }
 }

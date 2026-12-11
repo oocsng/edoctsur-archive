@@ -42,6 +42,7 @@ pub const SUPPORTED_SETTINGS: &[&str] = &[
     "terminal.integrated.wordSeparators",
     "terminal.integrated.defaultProfile.windows",
     "terminal.integrated.profiles.windows",
+    "terminal.integrated.useWslProfiles",
     "terminal.integrated.cwd",
     "terminal.integrated.commandsToSkipShell",
 ];
