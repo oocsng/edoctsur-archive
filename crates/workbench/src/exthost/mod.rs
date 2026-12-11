@@ -2,6 +2,7 @@
 
 pub mod convert;
 pub mod documents;
+pub mod configuration;
 pub mod lifecycle;
 pub mod output;
 pub mod router;
@@ -19,9 +20,9 @@ use edoctsur_exthost::locate::locate_code_oss;
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, WeakEntity};
 use serde_json::{Value, json};
 
-use crate::app::Workbench;
+use crate::app::{ContributionsGlobal, UserSettingsJson, Workbench};
 use crate::notifications::{NotificationAction, Severity};
-use crate::settings::user_settings_path;
+use crate::settings::{load_user_settings_json, parse_settings_json, user_settings_path};
 
 pub use output::{ChannelId, ChannelSource, OutputChannels, OutputChannelsGlobal};
 
@@ -79,6 +80,15 @@ impl CrashTracker {
 }
 
 /// Returns all scanned code extensions (have `main` and are not in `BUILTIN_COVERED`).
+/// Test fixture: a temp extension folder that holds `out/ext.js`, so the extension counts as runnable.
+#[cfg(test)]
+pub(crate) fn fixture_ext_dir(id: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("edoctsur-wb-fixture-{}", std::process::id())).join(id);
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    std::fs::write(dir.join("out/ext.js"), "").unwrap();
+    dir
+}
+
 pub fn code_extensions(cx: &App) -> Vec<ExtDesc> {
     let Some(g) = cx.try_global::<ExtensionsGlobal>() else {
         return Vec::new();
@@ -129,27 +139,6 @@ fn default_starter(
     })
 }
 
-fn empty_config_model() -> Value {
-    json!({
-        "contents": {},
-        "keys": [],
-        "overrides": [],
-    })
-}
-
-fn empty_configuration_init_data() -> Value {
-    json!({
-        "defaults": empty_config_model(),
-        "policy": empty_config_model(),
-        "application": empty_config_model(),
-        "userLocal": empty_config_model(),
-        "userRemote": empty_config_model(),
-        "workspace": empty_config_model(),
-        "folders": [],
-        "configurationScopes": [],
-    })
-}
-
 pub struct ExtHostService {
     starter: Starter,
     data_dir: PathBuf,
@@ -162,6 +151,7 @@ pub struct ExtHostService {
     missing_notified: bool,
     storage: storage::ExtensionStorage,
     documents: documents::DocSync,
+    last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
 }
@@ -182,6 +172,7 @@ impl ExtHostService {
             missing_notified: false,
             storage,
             documents: documents::DocSync::new(),
+            last_configuration_data: None,
             workbench: None,
             _event_task: None,
         }
@@ -210,6 +201,7 @@ impl ExtHostService {
             missing_notified: false,
             storage,
             documents: documents::DocSync::new(),
+            last_configuration_data: None,
             workbench: None,
             _event_task: None,
         }
@@ -245,6 +237,10 @@ impl ExtHostService {
         if self.workbench.is_none() {
             self.attach_workbench(window, wb, folder);
         }
+    }
+
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
     }
 
     pub fn set_folder(&mut self, folder: Option<PathBuf>) {
@@ -398,11 +394,50 @@ impl ExtHostService {
     fn stop_current(&mut self) {
         self.generation += 1;
         self.state = HostState::Stopped;
+        self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
+    }
+
+    fn current_configuration_data(&self, cx: &App) -> Value {
+        let contribs = cx
+            .try_global::<ContributionsGlobal>()
+            .map(|g| g.0.clone())
+            .unwrap_or_default();
+        let user = cx
+            .try_global::<UserSettingsJson>()
+            .map(|g| Value::Object(g.0.clone()))
+            .unwrap_or_else(load_user_settings_json);
+        let workspace = self.folder.as_deref().and_then(|f| {
+            let text = std::fs::read_to_string(f.join(".vscode").join("settings.json")).ok()?;
+            Some(parse_settings_json(&text))
+        });
+        configuration::init_data(&contribs, &user, workspace.as_ref(), self.folder.as_deref())
+    }
+
+    /// Recomputes configuration data and sends `$acceptConfigurationChanged` if anything changed.
+    pub fn notify_configuration_changed(&mut self, cx: &mut Context<Self>) {
+        if !self.is_running() {
+            return;
+        }
+        let next = self.current_configuration_data(cx);
+        let diff = match &self.last_configuration_data {
+            Some(prev) => configuration::change(prev, &next),
+            None => configuration::change(&json!({}), &next),
+        };
+        if configuration::is_empty_change(&diff) {
+            return;
+        }
+        self.last_configuration_data = Some(next.clone());
+        self.call_detached(
+            "ExtHostConfiguration",
+            "$acceptConfigurationChanged",
+            vec![next, diff],
+            cx,
+        );
     }
 
     fn workspace_desc(&self) -> Option<WorkspaceDesc> {
@@ -556,11 +591,13 @@ impl ExtHostService {
             vec![ws_val, json!(true)],
             cx,
         );
-        // 2. ExtHostConfiguration.$initializeConfiguration (empty models until Task 5)
+        // 2. ExtHostConfiguration.$initializeConfiguration
+        let cfg_data = self.current_configuration_data(cx);
+        self.last_configuration_data = Some(cfg_data.clone());
         self.call_detached(
             "ExtHostConfiguration",
             "$initializeConfiguration",
-            vec![empty_configuration_init_data()],
+            vec![cfg_data],
             cx,
         );
         // 3. ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta
@@ -595,6 +632,7 @@ impl ExtHostService {
     fn handle_exited(&mut self, code: Option<i32>, stderr_tail: String, cx: &mut Context<Self>) {
         self.state = HostState::Stopped;
         self.handle = None;
+        self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
 

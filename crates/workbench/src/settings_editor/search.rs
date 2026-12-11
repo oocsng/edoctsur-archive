@@ -162,12 +162,104 @@ pub(crate) fn count_text(count: usize) -> String {
     }
 }
 
+/// Searches all supported settings (built-in plus `extra` extension settings) for `query`.
+pub(crate) fn search_settings_with_extras(
+    query: &str,
+    user: &Map<String, Value>,
+    extra: &[SettingDef],
+) -> Vec<String> {
+    let mut only_modified = false;
+    let mut id_filter: Option<String> = None;
+    let mut rest = Vec::new();
+
+    for token in query.split_whitespace() {
+        if token.eq_ignore_ascii_case("@modified") {
+            only_modified = true;
+        } else if let Some(id) = token.strip_prefix("@id:").or_else(|| token.strip_prefix("@ID:")) {
+            if !id.is_empty() {
+                id_filter = Some(id.to_string());
+            }
+        } else {
+            rest.push(token);
+        }
+    }
+
+    let remaining_query = rest.join(" ");
+    let all = || schema().settings.iter().chain(extra.iter());
+
+    if let Some(target_id) = id_filter {
+        let mut out: Vec<&SettingDef> = all()
+            .filter(|def| {
+                def.key.eq_ignore_ascii_case(&target_id)
+                    && (!only_modified || user.contains_key(&def.key))
+            })
+            .collect();
+        out.sort_by_key(|d| d.order);
+        return out.into_iter().map(|d| d.key.clone()).collect();
+    }
+
+    if remaining_query.is_empty() {
+        if !only_modified {
+            let mut out: Vec<&SettingDef> = all().collect();
+            out.sort_by_key(|d| d.order);
+            return out.into_iter().map(|d| d.key.clone()).collect();
+        }
+        let mut out: Vec<&SettingDef> = all().filter(|d| user.contains_key(&d.key)).collect();
+        out.sort_by_key(|d| d.order);
+        return out.into_iter().map(|d| d.key.clone()).collect();
+    }
+
+    let mut raw: Vec<(&SettingDef, u32, u32)> = Vec::new();
+    let mut top_key_match_type = 0u32;
+
+    for def in all() {
+        if only_modified && !user.contains_key(&def.key) {
+            continue;
+        }
+        let (mut mt, score) = setting_matches(&remaining_query, def);
+        if remaining_query.eq_ignore_ascii_case(&def.key) {
+            mt |= MATCH_EXACT;
+        }
+        if mt != MATCH_NONE {
+            let key_bits = mt & KEY_MATCH_TYPES;
+            if key_bits > top_key_match_type {
+                top_key_match_type = key_bits;
+            }
+            raw.push((def, mt, score));
+        }
+    }
+
+    // Keep a match when `matchType & topKeyMatchType != 0`, or it has DescriptionOrValueMatch, or ExactMatch.
+    raw.retain(|&(_, mt, _)| {
+        (mt & MATCH_EXACT) != 0
+            || (mt & MATCH_DESCRIPTION_OR_VALUE) != 0
+            || (top_key_match_type != 0 && (mt & top_key_match_type) != 0)
+    });
+
+    raw.sort_by(|&(da, mta, sa), &(db, mtb, sb)| {
+        mtb.cmp(&mta)
+            .then_with(|| {
+                let word_label_mask = MATCH_CONTIGUOUS_WORDS_IN_LABEL | MATCH_NON_CONTIGUOUS_WORDS_IN_LABEL;
+                if (mta & word_label_mask) != 0 && (mtb & word_label_mask) != 0 {
+                    sb.cmp(&sa)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| da.order.cmp(&db.order))
+    });
+
+    raw.into_iter().map(|(d, _, _)| d.key.clone()).collect()
+}
+
 /// Searches all supported settings for `query` (without `@modified` user context).
+#[cfg(test)]
 pub(crate) fn search_settings(query: &str) -> Vec<&'static str> {
     search_settings_with_user(query, &Map::new())
 }
 
 /// Searches all supported settings for `query`, handling `@modified` and `@id:<key>` filters.
+#[cfg(test)]
 pub(crate) fn search_settings_with_user(query: &str, user: &Map<String, Value>) -> Vec<&'static str> {
     let mut only_modified = false;
     let mut id_filter: Option<String> = None;

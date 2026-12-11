@@ -1239,7 +1239,6 @@ mod tests {
     use edoctsur_theme::Theme;
     use gpui::{AppContext, TestAppContext, VisualTestContext};
     use std::cell::RefCell;
-    use std::path::PathBuf;
     use std::rc::Rc;
     use std::sync::Arc;
 
@@ -1263,7 +1262,7 @@ mod tests {
         let syntax = Syntax::new(&edoctsur_extensions::contributions(&exts), &theme);
         exts.push(Extension {
             id: "acme.eager".to_owned(),
-            dir: PathBuf::from("C:/fixture/ext/acme.eager"),
+            dir: crate::exthost::fixture_ext_dir("acme.eager"),
             builtin: false,
             manifest: json!({
                 "name": "eager",

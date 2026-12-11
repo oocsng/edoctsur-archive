@@ -40,12 +40,21 @@ pub struct IconThemeContribution {
     pub path: PathBuf,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigurationContribution {
+    pub ext_id: String,
+    pub title: String,
+    pub properties: Vec<(String, Value)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Contributions {
     pub languages: Vec<LanguageContribution>,
     pub grammars: Vec<GrammarContribution>,
     pub themes: Vec<ThemeContribution>,
     pub icon_themes: Vec<IconThemeContribution>,
+    pub configuration: Vec<ConfigurationContribution>,
+    pub configuration_defaults: Vec<(String, Value)>,
 }
 
 /// Extracts declarative contributions from scanned extensions.
@@ -63,6 +72,8 @@ pub fn contributions(exts: &[Extension]) -> Contributions {
         collect_grammars(contributes, &ext.dir, &mut out.grammars);
         collect_themes(contributes, &ext.dir, &mut out.themes);
         collect_icon_themes(contributes, &ext.dir, &mut out.icon_themes);
+        collect_configuration(contributes, ext, &mut out.configuration);
+        collect_configuration_defaults(contributes, &mut out.configuration_defaults);
     }
 
     out
@@ -211,6 +222,72 @@ fn collect_icon_themes(
     }
 }
 
+fn collect_configuration(
+    contributes: &Map<String, Value>,
+    ext: &Extension,
+    out: &mut Vec<ConfigurationContribution>,
+) {
+    let Some(cfg) = contributes.get("configuration") else {
+        return;
+    };
+    let fallback_title = ext
+        .manifest
+        .get("displayName")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            ext.manifest
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or(&ext.id);
+
+    let mut push_one = |obj: &Map<String, Value>| {
+        let Some(props) = obj.get("properties").and_then(Value::as_object) else {
+            return;
+        };
+        if props.is_empty() {
+            return;
+        }
+        let title = non_empty_str(obj, "title").unwrap_or(fallback_title).to_owned();
+        let properties = props
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        out.push(ConfigurationContribution {
+            ext_id: ext.id.clone(),
+            title,
+            properties,
+        });
+    };
+
+    match cfg {
+        Value::Object(obj) => push_one(obj),
+        Value::Array(arr) => {
+            for item in arr.iter().filter_map(Value::as_object) {
+                push_one(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_configuration_defaults(
+    contributes: &Map<String, Value>,
+    out: &mut Vec<(String, Value)>,
+) {
+    let Some(defaults) = contributes
+        .get("configurationDefaults")
+        .and_then(Value::as_object)
+    else {
+        return;
+    };
+    for (k, v) in defaults {
+        out.push((k.clone(), v.clone()));
+    }
+}
+
 fn non_empty_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key)
         .and_then(Value::as_str)
@@ -278,5 +355,72 @@ mod tests {
         assert_eq!(c.themes[0].ui_theme, "vs-dark");
         assert_eq!(c.icon_themes.len(), 1);
         assert_eq!(c.icon_themes[0].label, "ok-icons");
+    }
+
+    #[test]
+    fn array_and_object_configuration_both_read() {
+        let ext_obj = Extension {
+            id: "acme.lens".into(),
+            dir: PathBuf::from("C:/fixture/ext/lens"),
+            builtin: false,
+            manifest: json!({
+                "displayName": "Lens",
+                "contributes": {
+                    "configuration": {
+                        "title": "Error Lens",
+                        "properties": {
+                            "errorLens.enabled": { "type": "boolean", "default": true },
+                            "errorLens.delay": { "type": "number", "default": 0 }
+                        }
+                    },
+                    "configurationDefaults": {
+                        "[csv]": { "editor.wordWrap": "off" }
+                    }
+                }
+            }),
+        };
+        let ext_arr = Extension {
+            id: "acme.multi".into(),
+            dir: PathBuf::from("C:/fixture/ext/multi"),
+            builtin: false,
+            manifest: json!({
+                "displayName": "Multi",
+                "contributes": {
+                    "configuration": [
+                        {
+                            "title": "Section A",
+                            "properties": {
+                                "multi.alpha": { "type": "string", "default": "a" }
+                            }
+                        },
+                        {
+                            "properties": {
+                                "multi.beta": { "type": "boolean", "default": false }
+                            }
+                        }
+                    ]
+                }
+            }),
+        };
+
+        let c = contributions(&[ext_obj, ext_arr]);
+        assert_eq!(c.configuration.len(), 3);
+        assert_eq!(c.configuration[0].ext_id, "acme.lens");
+        assert_eq!(c.configuration[0].title, "Error Lens");
+        let keys0: Vec<&str> = c.configuration[0]
+            .properties
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect();
+        assert_eq!(keys0, vec!["errorLens.enabled", "errorLens.delay"]);
+
+        assert_eq!(c.configuration[1].ext_id, "acme.multi");
+        assert_eq!(c.configuration[1].title, "Section A");
+        assert_eq!(c.configuration[2].ext_id, "acme.multi");
+        assert_eq!(c.configuration[2].title, "Multi");
+        assert_eq!(c.configuration[2].properties[0].0, "multi.beta");
+
+        assert_eq!(c.configuration_defaults.len(), 1);
+        assert_eq!(c.configuration_defaults[0].0, "[csv]");
     }
 }
