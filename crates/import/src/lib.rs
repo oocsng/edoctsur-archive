@@ -2,12 +2,14 @@
 
 mod source;
 mod vscode;
+mod zed;
 
 use serde_json::Value;
 use std::path::PathBuf;
 
 pub use source::{Found, Source, detect};
 pub use vscode::read_vscode;
+pub use zed::read_zed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReportKind {

@@ -104,7 +104,7 @@ How an import merges into edoctsur's existing files (my call; nothing in the spe
 - Consumes: `Found`, `Import`, `ReportLine`, `parse_jsonc` (Task 1).
 - Produces: `pub fn read_zed(found: &Found, known_themes: &[String]) -> Import`. `known_themes` are the labels of the colour themes edoctsur has.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `maps_settings`: one assertion per row of the settings table below.
   - `maps_keymap`: one assertion per row of the actions table, plus:
     - Modifier order in Zed isn't fixed (`shift-alt-enter`, `ctrl-shift-alt-c`): write them in Code-OSS order, ctrl, shift, alt, then meta/win. `"ctrl-shift-p"` → `"ctrl+shift+p"`; `"shift-alt-f"` → `"shift+alt+f"`; `"ctrl-k ctrl-s"` → `"ctrl+k ctrl+s"`; `"cmd-p"`/`"super-p"`/`"win-p"` → `"win+p"`; `` "alt-`" `` → `` "alt+`" ``.
@@ -183,9 +183,9 @@ Actions table (Zed → VS Code command):
 
 Checked against Zed's `assets/keymaps/default-windows.json`, `assets/settings/default.json` (main) and the all-settings docs: every action exists except `terminal_panel::ToggleFocus`, now `terminal_panel::Toggle`. Zed keys use `ctrl-`, `shift-`, `alt-`, `super-`, and chords are space-separated. Zed keeps `settings.json` and `keymap.json` in `%APPDATA%\Zed` on Windows (seen on this machine). Names only: no Zed code is copied.
 
-- [ ] **Step 2: Run them to make sure they fail.**
-- [ ] **Step 3: Implement.** Both tables are `const` slices in `zed.rs`. VS Code commands edoctsur doesn't have yet are still written: `keybindings.json` ignores unknown commands, and they start working when the command lands.
-- [ ] **Step 4: Run the tests, then the gates.**
+- [x] **Step 2: Run them to make sure they fail.**
+- [x] **Step 3: Implement.** Both tables are `const` slices in `zed.rs`. VS Code commands edoctsur doesn't have yet are still written: `keybindings.json` ignores unknown commands, and they start working when the command lands.
+- [x] **Step 4: Run the tests, then the gates.**
 - [ ] **Step 5: Commit.** `git commit -m "feat(import): Zed settings and keymap"`
 
 ---
