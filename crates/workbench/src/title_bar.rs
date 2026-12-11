@@ -418,8 +418,8 @@ impl Workbench {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .child(icon("vscode", 16. * s, color_or(cx, &["textLink.foreground", "titleBar.activeForeground"]))),
+                    .justify_center(),
+                // The app icon slot stays empty: the VS Code logo is not ours to ship (the main title bar has none either).
             )
             .child(
                 div()
