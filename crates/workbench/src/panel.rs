@@ -861,11 +861,20 @@ impl Workbench {
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
+                            if hidden.contains(&PanelAction::OutputChannelPicker) {
+                                sync_lsp_output_channels(cx);
+                            }
                             let mut entries: Vec<MenuEntry> = hidden
                                 .iter()
                                 .map(|a| {
                                     let (label, command) = match a {
-                                        PanelAction::OutputChannelPicker => ("Switch Output Channel", "workbench.actions.view.problems"),
+                                        // Code-OSS's overflow shows the channel picker as its "Switch Output" submenu.
+                                        PanelAction::OutputChannelPicker => {
+                                            return MenuEntry::Submenu {
+                                                label: "Switch Output".into(),
+                                                entries: build_output_channel_entries(cx),
+                                            };
+                                        }
                                         PanelAction::TerminalLabel => ("Focus Terminal", "workbench.action.terminal.focus"),
                                         PanelAction::NewTerminalSplit => ("New Terminal", "workbench.action.terminal.new"),
                                         PanelAction::SplitTerminal => ("Split Terminal", "workbench.action.terminal.split"),
@@ -1356,6 +1365,20 @@ mod tests {
 
     fn load_dark_2026() -> Theme {
         Theme::load(&crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json"), "vs-dark").unwrap()
+    }
+
+    #[gpui::test]
+    fn ctrl_shift_u_toggles_the_output_panel(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(ThemeGlobal(load_dark_2026()));
+            cx.set_global(UiScale(1.0));
+        });
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(None, window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("ctrl-shift-u");
+        assert!(wb.read_with(vcx, |w, _| w.layout.panel_visible && w.panel_tab == 1), "opens Output");
+        vcx.simulate_keystrokes("ctrl-shift-u");
+        assert!(wb.read_with(vcx, |w, _| !w.layout.panel_visible), "second press hides the panel");
     }
 
     #[gpui::test]

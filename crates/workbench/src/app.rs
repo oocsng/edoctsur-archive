@@ -904,6 +904,14 @@ impl Workbench {
                     self.layout.panel_visible = true;
                 }
             }
+            "workbench.action.output.toggleOutput" => {
+                if self.layout.panel_visible && self.panel_tab == 1 {
+                    self.layout.panel_visible = false;
+                } else {
+                    self.panel_tab = 1;
+                    self.layout.panel_visible = true;
+                }
+            }
             "workbench.view.explorer" => {
                 self.activity = 0;
                 self.show_references = false;
