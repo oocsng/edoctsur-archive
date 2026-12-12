@@ -64,6 +64,7 @@ pub enum QuickAction {
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
     SetDefaultProfile(edoctsur_terminal::Profile),
+    SetDefaultFormatter { lang_id: String, formatter_id: String },
     TerminalSendText(String),
     SetDecorationsEnabled(String),
     RunTask(usize),
@@ -1547,6 +1548,27 @@ impl Workbench {
             }
             QuickAction::SetDefaultProfile(profile) => {
                 self.set_default_terminal_profile(&profile, window, cx);
+            }
+            QuickAction::SetDefaultFormatter { lang_id, formatter_id } => {
+                let lang_key = format!("[{lang_id}]");
+                let val = serde_json::Value::String(formatter_id);
+                if self
+                    .edit_user_file(
+                        crate::app::UserFile::Settings,
+                        &[
+                            crate::json_edit::Seg::Key(&lang_key),
+                            crate::json_edit::Seg::Key("editor.defaultFormatter"),
+                        ],
+                        Some(&val),
+                        window,
+                        cx,
+                    )
+                    .is_ok()
+                    && let Some(text) = self.read_user_file_text(crate::app::UserFile::Settings, cx)
+                    && let Some(map) = crate::settings::parse_settings_json(&text).as_object().cloned()
+                {
+                    cx.set_global(crate::app::UserSettingsJson(map));
+                }
             }
             QuickAction::TerminalSendText(text) => {
                 if let Some(view) = self.terminals.active_view().cloned() {

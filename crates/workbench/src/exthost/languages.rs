@@ -30,6 +30,14 @@ pub enum ProviderKind {
     CodeAction,
     DocumentSemanticTokens,
     DocumentRangeSemanticTokens,
+    Completion,
+    SignatureHelp,
+    Definition,
+    Implementation,
+    References,
+    Rename,
+    DocumentFormatting,
+    RangeFormatting,
 }
 
 /// Extra registration metadata (display name, resolve support, provided kinds, legends, triggers).
@@ -756,7 +764,12 @@ pub fn handle_language_features(req: &Request, cx: &mut Context<Workbench>) -> R
             }
             Routed::Now(Ok(Reply::Empty))
         }
-        _ => Routed::Now(Err(format!("not implemented: {}.{}", req.actor, req.method))),
+        _ => {
+            if let Some(routed) = handle_language_features_t11(req, cx) {
+                return routed;
+            }
+            Routed::Now(Err(format!("not implemented: {}.{}", req.actor, req.method)))
+        }
     }
 }
 
@@ -802,6 +815,689 @@ pub fn handle_languages(req: &Request, _wb: &mut Workbench, cx: &mut Context<Wor
         }
         _ => Routed::Now(Err(format!("not implemented: {}.{}", req.actor, req.method))),
     }
+}
+
+// --- Task 11 providers: completion, signature help, locations, rename, formatting ---
+
+/// A completion list returned by one extension completion provider.
+pub struct ExtCompletionList {
+    pub handle: u32,
+    pub cache_id: Option<u32>,
+    pub items: Vec<lsp_types::CompletionItem>,
+    pub is_incomplete: bool,
+}
+
+/// A signature help reply returned by one extension signature-help provider.
+pub struct ExtSignatureHelp {
+    pub handle: u32,
+    pub cache_id: u32,
+    pub help: lsp_types::SignatureHelp,
+}
+
+/// Kind of location provider query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocationKind {
+    Definition,
+    Implementation,
+    References,
+}
+
+/// Result of preparing a rename via extension rename providers.
+pub enum ExtPrepareRename {
+    Prepared {
+        handle: u32,
+        range: lsp_types::Range,
+        text: String,
+    },
+    DefaultBehavior {
+        handle: u32,
+    },
+    Rejected(String),
+}
+
+fn ext_id_str(v: Option<&Value>) -> Option<String> {
+    let v = v?;
+    v.as_str()
+        .or_else(|| v.get("value").and_then(Value::as_str))
+        .map(str::to_owned)
+}
+
+fn handle_language_features_t11(req: &Request, cx: &mut Context<Workbench>) -> Option<Routed> {
+    let parse_handle = || {
+        req.args
+            .first()
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    let register = |cx: &mut Context<Workbench>, entry: ProviderEntry| {
+        if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+            eh.update(cx, |svc, _| svc.providers_mut().register(entry));
+        }
+        Routed::Now(Ok(Reply::Empty))
+    };
+
+    match req.method.as_str() {
+        "$registerCompletionsProvider" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerCompletionsProvider: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            let triggers = req.args.get(2).cloned().unwrap_or(json!([]));
+            let supports_resolve = req.args.get(3).and_then(Value::as_bool).unwrap_or(false);
+            let extension_id = ext_id_str(req.args.get(4));
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::Completion,
+                    selector,
+                    extension_id,
+                    extra: ProviderExtra {
+                        supports_resolve,
+                        metadata: json!({ "triggerCharacters": triggers }),
+                        ..Default::default()
+                    },
+                },
+            ))
+        }
+        "$registerSignatureHelpProvider" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerSignatureHelpProvider: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            let metadata = req.args.get(2).cloned().unwrap_or(Value::Null);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::SignatureHelp,
+                    selector,
+                    extension_id: None,
+                    extra: ProviderExtra {
+                        metadata,
+                        ..Default::default()
+                    },
+                },
+            ))
+        }
+        "$registerDefinitionSupport" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerDefinitionSupport: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::Definition,
+                    selector,
+                    extension_id: None,
+                    extra: ProviderExtra::default(),
+                },
+            ))
+        }
+        "$registerImplementationSupport" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerImplementationSupport: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::Implementation,
+                    selector,
+                    extension_id: None,
+                    extra: ProviderExtra::default(),
+                },
+            ))
+        }
+        "$registerReferenceSupport" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerReferenceSupport: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::References,
+                    selector,
+                    extension_id: None,
+                    extra: ProviderExtra::default(),
+                },
+            ))
+        }
+        "$registerRenameSupport" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerRenameSupport: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            let supports_resolve = req.args.get(2).and_then(Value::as_bool).unwrap_or(false);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::Rename,
+                    selector,
+                    extension_id: None,
+                    extra: ProviderExtra {
+                        supports_resolve,
+                        ..Default::default()
+                    },
+                },
+            ))
+        }
+        "$registerDocumentFormattingSupport" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerDocumentFormattingSupport: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            let extension_id = ext_id_str(req.args.get(2));
+            let display_name = req.args.get(3).and_then(Value::as_str).map(str::to_owned);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::DocumentFormatting,
+                    selector,
+                    extension_id,
+                    extra: ProviderExtra {
+                        display_name,
+                        ..Default::default()
+                    },
+                },
+            ))
+        }
+        "$registerRangeFormattingSupport" => {
+            let Some(handle) = parse_handle() else {
+                return Some(Routed::Now(Err("MainThreadLanguageFeatures.$registerRangeFormattingSupport: missing handle".into())));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            let extension_id = ext_id_str(req.args.get(2));
+            let display_name = req.args.get(3).and_then(Value::as_str).map(str::to_owned);
+            let supports_ranges = req.args.get(4).and_then(Value::as_bool).unwrap_or(false);
+            Some(register(
+                cx,
+                ProviderEntry {
+                    handle,
+                    kind: ProviderKind::RangeFormatting,
+                    selector,
+                    extension_id,
+                    extra: ProviderExtra {
+                        display_name,
+                        metadata: json!({ "supportsRanges": supports_ranges }),
+                        ..Default::default()
+                    },
+                },
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn matching_providers(kind: ProviderKind, doc: &DocMirror, cx: &App) -> Vec<ProviderEntry> {
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Vec::new();
+    };
+    let svc = eh.0.read(cx);
+    if !svc.is_running() {
+        return Vec::new();
+    }
+    let (scheme, path) = doc_scheme_and_path(doc);
+    svc.providers().matching(kind, scheme, path.as_deref(), &doc.lang)
+}
+
+/// Whether any extension completion provider matches `doc`.
+pub fn has_completion_providers(doc: &DocMirror, cx: &App) -> bool {
+    !matching_providers(ProviderKind::Completion, doc, cx).is_empty()
+}
+
+/// Returns trigger characters registered by extension completion providers matching `doc`.
+pub fn completion_trigger_characters(doc: &DocMirror, cx: &App) -> Vec<String> {
+    let mut out = Vec::new();
+    for p in matching_providers(ProviderKind::Completion, doc, cx) {
+        if let Some(arr) = p.extra.metadata.get("triggerCharacters").and_then(Value::as_array) {
+            for s in arr.iter().filter_map(Value::as_str) {
+                if !out.iter().any(|existing| existing == s) {
+                    out.push(s.to_owned());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Queries all matching extension completion providers for `doc` at `pos`.
+pub fn completion(
+    doc: &DocMirror,
+    pos: Position,
+    ctx: &lsp_types::CompletionContext,
+    cx: &App,
+) -> Task<Vec<ExtCompletionList>> {
+    let providers = matching_providers(ProviderKind::Completion, doc, cx);
+    if providers.is_empty() {
+        return Task::ready(Vec::new());
+    }
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(Vec::new());
+    };
+    let svc = eh.0.read(cx);
+    let ipos = convert::to_iposition(pos);
+    let trigger_kind: u32 = match ctx.trigger_kind {
+        lsp_types::CompletionTriggerKind::TRIGGER_CHARACTER => 1,
+        lsp_types::CompletionTriggerKind::TRIGGER_FOR_INCOMPLETE_COMPLETIONS => 2,
+        _ => 0,
+    };
+    let mut ctx_obj = Map::new();
+    ctx_obj.insert("triggerKind".into(), json!(trigger_kind));
+    if let Some(ch) = &ctx.trigger_character {
+        ctx_obj.insert("triggerCharacter".into(), json!(ch));
+    }
+    let ctx_val = Value::Object(ctx_obj);
+
+    let mut meta: Vec<(u32, bool)> = Vec::new();
+    let mut calls: Vec<Call> = Vec::new();
+    for p in providers {
+        if let Some(call) = svc.call_cancellable(
+            "ExtHostLanguageFeatures",
+            "$provideCompletionItems",
+            vec![json!(p.handle), doc.uri.clone(), ipos.clone(), ctx_val.clone()],
+        ) {
+            meta.push((p.handle, p.extra.supports_resolve));
+            calls.push(call);
+        }
+    }
+    if calls.is_empty() {
+        return Task::ready(Vec::new());
+    }
+
+    cx.background_executor().spawn(async move {
+        let replies = join_calls(calls).await;
+        let mut out = Vec::new();
+        for ((handle, supports_resolve), reply) in meta.into_iter().zip(replies) {
+            let Ok(Reply::Json(val)) = reply else {
+                continue;
+            };
+            if val.is_null() {
+                continue;
+            }
+            let default_range = val.get("a").filter(|v| !v.is_null());
+            let Some(completions) = val.get("b").and_then(Value::as_array) else {
+                continue;
+            };
+            let items: Vec<lsp_types::CompletionItem> = completions
+                .iter()
+                .filter_map(|d| convert::completion_item(d, default_range, handle, supports_resolve))
+                .collect();
+            let is_incomplete = val.get("c").and_then(Value::as_bool).unwrap_or(false);
+            let cache_id = val
+                .get("x")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok());
+            out.push(ExtCompletionList {
+                handle,
+                cache_id,
+                items,
+                is_incomplete,
+            });
+        }
+        out
+    })
+}
+
+/// Resolves a deferred extension completion item via `ExtHostLanguageFeatures.$resolveCompletionItem`.
+pub fn resolve_completion(
+    handle: u32,
+    cache_id: [u32; 2],
+    cx: &App,
+) -> Task<Option<lsp_types::CompletionItem>> {
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    let Some(call) = svc.call_cancellable(
+        "ExtHostLanguageFeatures",
+        "$resolveCompletionItem",
+        vec![json!(handle), json!(cache_id)],
+    ) else {
+        return Task::ready(None);
+    };
+    cx.background_executor().spawn(async move {
+        let Ok(Reply::Json(val)) = call.await else {
+            return None;
+        };
+        if val.is_null() {
+            return None;
+        }
+        convert::completion_item(&val, None, handle, false)
+    })
+}
+
+/// Releases a cached extension completion list via `ExtHostLanguageFeatures.$releaseCompletionItems`.
+pub fn release_completion(handle: u32, cache_id: u32, cx: &App) {
+    if let Some(eh) = cx.try_global::<ExtHostGlobal>() {
+        eh.0.read(cx).call_detached(
+            "ExtHostLanguageFeatures",
+            "$releaseCompletionItems",
+            vec![json!(handle), json!(cache_id)],
+            cx,
+        );
+    }
+}
+
+/// Whether any extension signature-help provider matches `doc`.
+pub fn has_signature_help_providers(doc: &DocMirror, cx: &App) -> bool {
+    !matching_providers(ProviderKind::SignatureHelp, doc, cx).is_empty()
+}
+
+/// Returns `(trigger_characters, retrigger_characters)` from matching extension signature-help providers.
+pub fn signature_help_triggers(doc: &DocMirror, cx: &App) -> (Vec<String>, Vec<String>) {
+    let mut triggers = Vec::new();
+    let mut retriggers = Vec::new();
+    for p in matching_providers(ProviderKind::SignatureHelp, doc, cx) {
+        if let Some(arr) = p.extra.metadata.get("triggerCharacters").and_then(Value::as_array) {
+            for s in arr.iter().filter_map(Value::as_str) {
+                if !triggers.iter().any(|e| e == s) {
+                    triggers.push(s.to_owned());
+                }
+            }
+        }
+        if let Some(arr) = p.extra.metadata.get("retriggerCharacters").and_then(Value::as_array) {
+            for s in arr.iter().filter_map(Value::as_str) {
+                if !retriggers.iter().any(|e| e == s) {
+                    retriggers.push(s.to_owned());
+                }
+            }
+        }
+    }
+    (triggers, retriggers)
+}
+
+/// Queries matching extension signature-help providers for `doc` at `pos`.
+pub fn signature_help(
+    doc: &DocMirror,
+    pos: Position,
+    ctx: &lsp_types::SignatureHelpContext,
+    cx: &App,
+) -> Task<Option<ExtSignatureHelp>> {
+    let providers = matching_providers(ProviderKind::SignatureHelp, doc, cx);
+    if providers.is_empty() {
+        return Task::ready(None);
+    }
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    let ipos = convert::to_iposition(pos);
+    let trigger_kind: u32 = match ctx.trigger_kind {
+        lsp_types::SignatureHelpTriggerKind::TRIGGER_CHARACTER => 2,
+        lsp_types::SignatureHelpTriggerKind::CONTENT_CHANGE => 3,
+        _ => 1,
+    };
+    let mut ctx_obj = Map::new();
+    ctx_obj.insert("triggerKind".into(), json!(trigger_kind));
+    if let Some(ch) = &ctx.trigger_character {
+        ctx_obj.insert("triggerCharacter".into(), json!(ch));
+    }
+    ctx_obj.insert("isRetrigger".into(), json!(ctx.is_retrigger));
+    let ctx_val = Value::Object(ctx_obj);
+
+    let mut handles = Vec::new();
+    let mut calls = Vec::new();
+    for p in providers {
+        if let Some(call) = svc.call_cancellable(
+            "ExtHostLanguageFeatures",
+            "$provideSignatureHelp",
+            vec![json!(p.handle), doc.uri.clone(), ipos.clone(), ctx_val.clone()],
+        ) {
+            handles.push(p.handle);
+            calls.push(call);
+        }
+    }
+    if calls.is_empty() {
+        return Task::ready(None);
+    }
+
+    cx.background_executor().spawn(async move {
+        let replies = join_calls(calls).await;
+        for (handle, reply) in handles.into_iter().zip(replies) {
+            if let Ok(Reply::Json(val)) = reply
+                && !val.is_null()
+                && let Some((cache_id, help)) = convert::signature_help(&val)
+                && !help.signatures.is_empty()
+            {
+                return Some(ExtSignatureHelp {
+                    handle,
+                    cache_id,
+                    help,
+                });
+            }
+        }
+        None
+    })
+}
+
+/// Releases a cached extension signature-help result via `ExtHostLanguageFeatures.$releaseSignatureHelp`.
+pub fn release_signature_help(handle: u32, cache_id: u32, cx: &App) {
+    if let Some(eh) = cx.try_global::<ExtHostGlobal>() {
+        eh.0.read(cx).call_detached(
+            "ExtHostLanguageFeatures",
+            "$releaseSignatureHelp",
+            vec![json!(handle), json!(cache_id)],
+            cx,
+        );
+    }
+}
+
+fn location_provider_kind(kind: LocationKind) -> ProviderKind {
+    match kind {
+        LocationKind::Definition => ProviderKind::Definition,
+        LocationKind::Implementation => ProviderKind::Implementation,
+        LocationKind::References => ProviderKind::References,
+    }
+}
+
+/// Whether any extension location provider of `kind` matches `doc`.
+pub fn has_location_providers(kind: LocationKind, doc: &DocMirror, cx: &App) -> bool {
+    !matching_providers(location_provider_kind(kind), doc, cx).is_empty()
+}
+
+/// Queries all matching extension definition/implementation/reference providers for `doc` at `pos`.
+pub fn locations(
+    kind: LocationKind,
+    doc: &DocMirror,
+    pos: Position,
+    include_declaration: bool,
+    cx: &App,
+) -> Task<Vec<lsp_types::Location>> {
+    let providers = matching_providers(location_provider_kind(kind), doc, cx);
+    if providers.is_empty() {
+        return Task::ready(Vec::new());
+    }
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(Vec::new());
+    };
+    let svc = eh.0.read(cx);
+    let ipos = convert::to_iposition(pos);
+    let method = match kind {
+        LocationKind::Definition => "$provideDefinition",
+        LocationKind::Implementation => "$provideImplementation",
+        LocationKind::References => "$provideReferences",
+    };
+
+    let calls: Vec<Call> = providers
+        .into_iter()
+        .filter_map(|p| {
+            let args = match kind {
+                LocationKind::References => vec![
+                    json!(p.handle),
+                    doc.uri.clone(),
+                    ipos.clone(),
+                    json!({ "includeDeclaration": include_declaration }),
+                ],
+                _ => vec![json!(p.handle), doc.uri.clone(), ipos.clone()],
+            };
+            svc.call_cancellable("ExtHostLanguageFeatures", method, args)
+        })
+        .collect();
+    if calls.is_empty() {
+        return Task::ready(Vec::new());
+    }
+
+    cx.background_executor().spawn(async move {
+        let replies = join_calls(calls).await;
+        let mut out = Vec::new();
+        for reply in replies {
+            if let Ok(Reply::Json(val)) = reply
+                && !val.is_null()
+            {
+                out.extend(convert::locations(&val));
+            }
+        }
+        out
+    })
+}
+
+/// Whether any extension rename provider matches `doc`.
+pub fn has_rename_providers(doc: &DocMirror, cx: &App) -> bool {
+    !matching_providers(ProviderKind::Rename, doc, cx).is_empty()
+}
+
+/// Prepares a rename at `pos` via matching extension rename providers.
+pub fn prepare_rename(doc: &DocMirror, pos: Position, cx: &App) -> Task<Option<ExtPrepareRename>> {
+    let providers = matching_providers(ProviderKind::Rename, doc, cx);
+    let Some(first) = providers.into_iter().next() else {
+        return Task::ready(None);
+    };
+    if !first.extra.supports_resolve {
+        return Task::ready(Some(ExtPrepareRename::DefaultBehavior {
+            handle: first.handle,
+        }));
+    }
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    let ipos = convert::to_iposition(pos);
+    let handle = first.handle;
+    let Some(call) = svc.call_cancellable(
+        "ExtHostLanguageFeatures",
+        "$resolveRenameLocation",
+        vec![json!(handle), doc.uri.clone(), ipos],
+    ) else {
+        return Task::ready(None);
+    };
+    cx.background_executor().spawn(async move {
+        match call.await {
+            Ok(Reply::Json(val)) if !val.is_null() => match convert::rename_location(&val)? {
+                Ok((range, text)) => Some(ExtPrepareRename::Prepared { handle, range, text }),
+                Err(reason) => Some(ExtPrepareRename::Rejected(reason)),
+            },
+            // the provider names no range: VS Code takes the word under the cursor
+            Ok(_) => Some(ExtPrepareRename::DefaultBehavior { handle }),
+            Err(_) => None,
+        }
+    })
+}
+
+/// Computes rename edits at `pos` via an extension rename provider.
+pub fn rename(
+    doc: &DocMirror,
+    pos: Position,
+    new_name: String,
+    handle: Option<u32>,
+    cx: &App,
+) -> Task<Option<Result<WorkspaceEdit, String>>> {
+    let target_handle = match handle {
+        Some(h) => h,
+        None => match matching_providers(ProviderKind::Rename, doc, cx).into_iter().next() {
+            Some(p) => p.handle,
+            None => return Task::ready(None),
+        },
+    };
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    let ipos = convert::to_iposition(pos);
+    let Some(call) = svc.call_cancellable(
+        "ExtHostLanguageFeatures",
+        "$provideRenameEdits",
+        vec![json!(target_handle), doc.uri.clone(), ipos, json!(new_name)],
+    ) else {
+        return Task::ready(None);
+    };
+    cx.background_executor().spawn(async move {
+        match call.await {
+            Ok(Reply::Json(val)) if !val.is_null() => {
+                if let Some(reason) = val
+                    .get("rejectReason")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    return Some(Err(reason.to_owned()));
+                }
+                convert::workspace_edit(&val).map(Ok)
+            }
+            Ok(_) => None,
+            Err(err) => Some(Err(err.to_string())),
+        }
+    })
+}
+
+/// Extension formatters that can format the whole of `doc`: document formatters, then range formatters of
+/// extensions that have no document formatter.
+pub fn format_providers(doc: &DocMirror, cx: &App) -> Vec<ProviderEntry> {
+    let mut out = matching_providers(ProviderKind::DocumentFormatting, doc, cx);
+    for p in matching_providers(ProviderKind::RangeFormatting, doc, cx) {
+        if !out.iter().any(|d| d.extension_id == p.extension_id) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Formats `doc` (or `range`) using a specific registered extension formatting provider `handle`.
+pub fn format_with_handle(
+    handle: u32,
+    doc: &DocMirror,
+    range: Option<Range>,
+    opts: &lsp_types::FormattingOptions,
+    cx: &App,
+) -> Task<Option<Vec<lsp_types::TextEdit>>> {
+    let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    if !svc.is_running() {
+        return Task::ready(None);
+    }
+    let opts_val = json!({
+        "tabSize": opts.tab_size,
+        "insertSpaces": opts.insert_spaces,
+    });
+    let (method, args) = match range {
+        Some(r) => (
+            "$provideDocumentRangeFormattingEdits",
+            vec![json!(handle), doc.uri.clone(), convert::to_irange(r), opts_val],
+        ),
+        None => (
+            "$provideDocumentFormattingEdits",
+            vec![json!(handle), doc.uri.clone(), opts_val],
+        ),
+    };
+    let Some(call) = svc.call_cancellable("ExtHostLanguageFeatures", method, args) else {
+        return Task::ready(None);
+    };
+    cx.background_executor().spawn(async move {
+        let Ok(Reply::Json(val)) = call.await else {
+            return None;
+        };
+        let arr = val.as_array()?;
+        let edits: Vec<lsp_types::TextEdit> = arr.iter().filter_map(convert::text_edit).collect();
+        Some(edits)
+    })
 }
 
 #[cfg(test)]
@@ -1374,5 +2070,497 @@ mod tests {
         assert_ne!(expected_macro, expected_string);
         assert_eq!(color_at(view_vcx, 0), expected_macro);
         assert_eq!(color_at(view_vcx, 6), expected_string);
+    }
+
+    #[gpui::test]
+    fn completion_lists_merge(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        std::fs::write(&file, "fn main() {\n    pr\n}\n").unwrap();
+
+        let (cmd, log) = write_script(
+            dir.path(),
+            "comp_merge.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"completionProvider": {}}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/completion"},
+                {"reply": {"isIncomplete": false, "items": [{"label": "println_lsp", "kind": 3}]}},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        let (_eh, _wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers.clone());
+
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 1,
+            actor: "MainThreadLanguageFeatures",
+            method: "$registerCompletionsProvider".into(),
+            args: vec![
+                json!(10),
+                json!([{"$serialized": true, "language": "*"}]),
+                json!(["."]),
+                json!(false),
+                json!({"value": "acme.lang", "_lower": "acme.lang"}),
+            ],
+            buffers: Vec::new(),
+        }));
+        vcx.run_until_parked();
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, view_vcx) =
+            cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+
+        wait_until_vcx(view_vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some())
+                && count_method(&log, "textDocument/didOpen") == 1
+        });
+        view.update(view_vcx, |v, cx| {
+            v.reveal_position(Position { line: 1, column: 6 }, cx);
+            v.suggest_request(crate::suggest::Trigger::Invoked, None, cx);
+        });
+        view_vcx.run_until_parked();
+
+        // Reply to extension $provideCompletionItems if sent.
+        let mut ext_called = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            view_vcx.run_until_parked();
+            while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+                if let FakeHostCmd::Call { actor, method, reply, .. } = cmd
+                    && actor == "ExtHostLanguageFeatures"
+                    && method == "$provideCompletionItems"
+                {
+                    reply.send(Ok(Reply::Json(json!({
+                        "a": {
+                            "insert": {"startLineNumber": 2, "startColumn": 5, "endLineNumber": 2, "endColumn": 7},
+                            "replace": {"startLineNumber": 2, "startColumn": 5, "endLineNumber": 2, "endColumn": 7}
+                        },
+                        "b": [
+                            {"a": "prefix_ext", "b": 1, "h": "prefix_ext"}
+                        ],
+                        "c": false,
+                        "d": 1,
+                        "x": 1
+                    }))));
+                    ext_called = true;
+                }
+            }
+            if ext_called && view.read_with(view_vcx, |v, _| v.suggest_labels().len() >= 2) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let labels = view.read_with(view_vcx, |v, _| v.suggest_labels());
+        assert!(ext_called, "extension $provideCompletionItems was not called");
+        assert!(labels.contains(&"println_lsp".to_owned()), "missing LSP item: {labels:?}");
+        assert!(labels.contains(&"prefix_ext".to_owned()), "missing extension item: {labels:?}");
+
+        let fut = servers.update(view_vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn definition_merges_locations(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        let target_lsp = dir.path().join("lsp_def.rs");
+        let target_ext = dir.path().join("ext_def.rs");
+        std::fs::write(&file, "fn main() { foo(); }\n").unwrap();
+        std::fs::write(&target_lsp, "fn foo() {}\n").unwrap();
+        std::fs::write(&target_ext, "fn foo() {}\n").unwrap();
+
+        let (cmd, log) = write_script(
+            dir.path(),
+            "def_merge.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"definitionProvider": true}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/definition"},
+                {"reply": [{
+                    "uri": edoctsur_lsp::uri::path_to_uri(&target_lsp).as_str(),
+                    "range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 6}}
+                }]},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        let (_eh, _wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers.clone());
+
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 1,
+            actor: "MainThreadLanguageFeatures",
+            method: "$registerDefinitionSupport".into(),
+            args: vec![json!(11), json!([{"$serialized": true, "language": "*"}])],
+            buffers: Vec::new(),
+        }));
+        vcx.run_until_parked();
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, view_vcx) =
+            cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+
+        wait_until_vcx(view_vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some())
+                && count_method(&log, "textDocument/didOpen") == 1
+        });
+
+        let nav_places: Rc<RefCell<Vec<crate::references::Place>>> = Rc::new(RefCell::new(Vec::new()));
+        let nav_c = nav_places.clone();
+        view_vcx.update(|_, cx| {
+            cx.subscribe(&view, move |_, ev: &crate::references::Navigate, _| {
+                nav_c.borrow_mut().extend(ev.places.clone());
+            })
+            .detach();
+        });
+
+        view.update(view_vcx, |v, cx| {
+            v.go_to(crate::references::GotoKind::Definition, Position { line: 0, column: 13 }, cx);
+        });
+        view_vcx.run_until_parked();
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            view_vcx.run_until_parked();
+            while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+                if let FakeHostCmd::Call { actor, method, reply, .. } = cmd
+                    && actor == "ExtHostLanguageFeatures"
+                    && method == "$provideDefinition"
+                {
+                    reply.send(Ok(Reply::Json(json!([{
+                        "uri": file_uri(&target_ext),
+                        "range": {"startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 12},
+                        "targetSelectionRange": {"startLineNumber": 1, "startColumn": 4, "endLineNumber": 1, "endColumn": 7}
+                    }]))));
+                }
+            }
+            if nav_places.borrow().len() >= 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let got = nav_places.borrow().clone();
+        assert_eq!(got.len(), 2, "expected merged LSP + extension locations, got {got:?}");
+        assert!(got.iter().any(|(p, _)| p.file_name() == target_lsp.file_name()));
+        assert!(got.iter().any(|(p, _)| p.file_name() == target_ext.file_name()));
+
+        let fut = servers.update(view_vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn default_formatter_choice(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let user_dir = dir.path().join("user");
+        std::fs::create_dir_all(&user_dir).unwrap();
+        std::fs::write(user_dir.join("settings.json"), "{}\n").unwrap();
+        let file = dir.path().join("a.rs");
+        std::fs::write(&file, "fn main(){}\n").unwrap();
+
+        let (cmd, log) = write_script(
+            dir.path(),
+            "fmt_choice.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"documentFormattingProvider": true}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/didChange"},
+                {"expect": "textDocument/formatting"},
+                {"reply": [{
+                    "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 12}},
+                    "newText": "fn lsp_fmt() {}"
+                }]},
+                {"expect": "textDocument/didChange"},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers.clone());
+        wb.update(vcx, |w, _| w.user_dir_override = Some(user_dir.clone()));
+
+        // Register extension formatter "acme.prettier".
+        fakes.borrow()[0].send_event(HostEvent::Request(Request {
+            req: 1,
+            actor: "MainThreadLanguageFeatures",
+            method: "$registerDocumentFormattingSupport".into(),
+            args: vec![
+                json!(12),
+                json!([{"$serialized": true, "language": "rust"}]),
+                json!({"value": "acme.prettier", "_lower": "acme.prettier"}),
+                json!("Prettier"),
+            ],
+            buffers: Vec::new(),
+        }));
+        vcx.run_until_parked();
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        wb.update_in(vcx, |w, window, cx| w.open_path(file.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |w, _| w.area.active_view().cloned().unwrap());
+
+        wait_until_vcx(vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some())
+                && count_method(&log, "textDocument/didOpen") == 1
+        });
+
+        // 1. editor.defaultFormatter naming an extension picks it.
+        vcx.update(|_, cx| {
+            let mut m = serde_json::Map::new();
+            m.insert("editor.defaultFormatter".into(), json!("acme.prettier"));
+            cx.set_global(crate::app::UserSettingsJson(m));
+        });
+        let fmt1 = vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx));
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            vcx.run_until_parked();
+            while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+                if let FakeHostCmd::Call { actor, method, reply, .. } = cmd
+                    && actor == "ExtHostLanguageFeatures"
+                    && method == "$provideDocumentFormattingEdits"
+                {
+                    reply.send(Ok(Reply::Json(json!([{
+                        "range": {"startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 12},
+                        "text": "fn ext_fmt()"
+                    }]))));
+                }
+            }
+            if view.read_with(vcx, |v, _| v.full_text() == "fn ext_fmt()\n") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(fmt1);
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "fn ext_fmt()\n");
+        assert_eq!(count_method(&log, "textDocument/formatting"), 0);
+
+        // 2. Naming a BUILTIN_COVERED id picks the built-in LSP server.
+        vcx.update(|_, cx| {
+            let mut m = serde_json::Map::new();
+            m.insert("editor.defaultFormatter".into(), json!("rust-lang.rust-analyzer"));
+            cx.set_global(crate::app::UserSettingsJson(m));
+        });
+        let fmt2 = vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx));
+        wait_until_vcx(vcx, |vcx| {
+            view.read_with(vcx, |v, _| v.full_text() == "fn lsp_fmt() {}\n")
+        });
+        drop(fmt2);
+        assert_eq!(count_method(&log, "textDocument/formatting"), 1);
+
+        // 3. With two candidates and no setting, show multiple-formatters notification with "Configure...".
+        vcx.update(|_, cx| {
+            cx.set_global(crate::app::UserSettingsJson(serde_json::Map::new()));
+        });
+        let fmt3 = vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx));
+        vcx.run_until_parked();
+        drop(fmt3);
+
+        let (msg, action_run) = wb.read_with(vcx, |w, _| {
+            let n = w.notifications.items.first().expect("multiple formatters notification");
+            assert!(
+                n.message.starts_with("There are multiple formatters for '")
+                    && n.message.ends_with("files. One of them should be configured as default formatter."),
+                "unexpected notification message: {}",
+                n.message
+            );
+            let act = n
+                .actions
+                .iter()
+                .find(|a| a.label == "Configure...")
+                .expect("Configure... action");
+            (n.message.clone(), act.run.clone())
+        });
+        assert!(!msg.is_empty());
+
+        // Clicking Configure... opens the quick pick, and accepting Prettier writes [rust].editor.defaultFormatter.
+        wb.update_in(vcx, |w, window, cx| (action_run)(w, window, cx));
+        vcx.run_until_parked();
+        let prettier_idx = wb.read_with(vcx, |w, _| {
+            let q = w.quick.as_ref().expect("quick pick should open");
+            q.items
+                .iter()
+                .position(|it| it.label == "Prettier")
+                .expect("Prettier should be in quick pick")
+        });
+        wb.update_in(vcx, |w, window, cx| {
+            w.quick_accept(prettier_idx, window, cx);
+        });
+        vcx.run_until_parked();
+
+        let saved = std::fs::read_to_string(user_dir.join("settings.json")).unwrap();
+        let parsed = crate::settings::parse_settings_json(&saved);
+        assert_eq!(parsed["[rust]"]["editor.defaultFormatter"], json!("acme.prettier"));
+
+        // 4. Another language's built-in id does not pick this server: it is reported as unavailable.
+        vcx.update(|_, cx| {
+            let mut m = serde_json::Map::new();
+            m.insert("editor.defaultFormatter".into(), json!("golang.go"));
+            cx.set_global(crate::app::UserSettingsJson(m));
+        });
+        vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx)).detach();
+        vcx.run_until_parked();
+        wb.read_with(vcx, |w, _| {
+            let want = "Extension 'golang.go' is configured as formatter but not available. Select a different default formatter to continue.";
+            assert!(w.notifications.items.iter().any(|n| n.message == want), "no 'not available' notification");
+        });
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    fn host_request(fake: &FakeHost, req: u32, actor: &'static str, method: &str, args: Vec<Value>) {
+        fake.send_event(HostEvent::Request(Request { req, actor, method: method.into(), args, buffers: Vec::new() }));
+    }
+
+    /// The item's command may point at arguments the host cached with the list, so it must go out before the release.
+    #[gpui::test]
+    fn completion_command_runs_before_release(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "pr").unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        let selector = json!([{"$serialized": true, "language": "*"}]);
+        host_request(&fakes.borrow()[0], 1, "MainThreadLanguageFeatures", "$registerCompletionsProvider", vec![
+            json!(10), selector, json!([]), json!(false), json!({"value": "acme.lang"}),
+        ]);
+        host_request(&fakes.borrow()[0], 2, "MainThreadCommands", "$registerCommand", vec![json!("acme.after")]);
+        vcx.run_until_parked();
+        wb.update_in(vcx, |w, window, cx| w.open_path(file.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |w, _| w.area.active_view().cloned().unwrap());
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        view.update(vcx, |v, cx| {
+            v.reveal_position(Position { line: 0, column: 2 }, cx);
+            v.suggest_request(crate::suggest::Trigger::Invoked, None, cx);
+        });
+        vcx.run_until_parked();
+        let range = json!({"startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 3});
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Call { method, reply, .. } = cmd
+                && method == "$provideCompletionItems"
+            {
+                reply.send(Ok(Reply::Json(json!({
+                    "a": {"insert": range, "replace": range},
+                    "b": [{"a": "prefix", "o": "acme.after", "x": [1, 0]}],
+                    "x": 1
+                }))));
+            }
+        }
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.suggest_labels()), ["prefix"]);
+
+        // Accept from inside a window update, as a key press does.
+        wb.update_in(vcx, |_, _, cx| view.update(cx, |v, cx| v.suggest_key("tab", cx)));
+        vcx.run_until_parked();
+        let mut sent = Vec::new();
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Call { method, .. } = cmd
+                && (method == "$executeContributedCommand" || method == "$releaseCompletionItems")
+            {
+                sent.push(method.to_string());
+            }
+        }
+        assert_eq!(sent, ["$executeContributedCommand", "$releaseCompletionItems"]);
+    }
+
+    /// As in VS Code, a range formatter also serves Format Document.
+    #[gpui::test]
+    fn range_formatter_formats_document(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "one\nti\u{1EBF}ng \u{1F980}").unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        host_request(&fakes.borrow()[0], 1, "MainThreadLanguageFeatures", "$registerRangeFormattingSupport", vec![
+            json!(13),
+            json!([{"$serialized": true, "language": "*"}]),
+            json!({"value": "acme.range"}),
+            json!("Range"),
+            json!(false),
+        ]);
+        vcx.run_until_parked();
+        wb.update_in(vcx, |w, window, cx| w.open_path(file.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |w, _| w.area.active_view().cloned().unwrap());
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx)).detach();
+        vcx.run_until_parked();
+        let mut asked = None;
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Call { method, args, reply, .. } = cmd
+                && method == "$provideDocumentRangeFormattingEdits"
+            {
+                asked = Some(args[2].clone());
+                reply.send(Ok(Reply::Json(json!([{"range": args[2], "text": "done"}]))));
+            }
+        }
+        vcx.run_until_parked();
+        assert_eq!(
+            asked.expect("range formatter was not asked"),
+            json!({"startLineNumber": 1, "startColumn": 1, "endLineNumber": 2, "endColumn": 9})
+        );
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "done");
+    }
+
+    /// A rename provider that has no range of its own falls back to the word under the cursor.
+    #[gpui::test]
+    fn rename_without_a_resolved_range_uses_the_word(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "word").unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        host_request(&fakes.borrow()[0], 1, "MainThreadLanguageFeatures", "$registerRenameSupport", vec![
+            json!(14), json!([{"$serialized": true, "language": "*"}]), json!(true),
+        ]);
+        vcx.run_until_parked();
+        wb.update_in(vcx, |w, window, cx| w.open_path(file.clone(), false, window, cx));
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |w, _| w.area.active_view().cloned().unwrap());
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        view.update(vcx, |v, cx| v.rename_start(cx));
+        vcx.run_until_parked();
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Call { method, reply, .. } = cmd
+                && method == "$resolveRenameLocation"
+            {
+                reply.send(Ok(Reply::Empty));
+            }
+        }
+        vcx.run_until_parked();
+        assert!(view.update(vcx, |v, _| v.rename_input().is_some()), "rename box did not open");
     }
 }

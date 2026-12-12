@@ -90,6 +90,14 @@ pub fn route(
             | "$registerDocumentRangeSemanticTokensProvider"
             | "$emitDocumentSemanticTokensEvent"
             | "$emitDocumentRangeSemanticTokensEvent"
+            | "$registerCompletionsProvider"
+            | "$registerSignatureHelpProvider"
+            | "$registerDefinitionSupport"
+            | "$registerImplementationSupport"
+            | "$registerReferenceSupport"
+            | "$registerRenameSupport"
+            | "$registerDocumentFormattingSupport"
+            | "$registerRangeFormattingSupport"
             | "$unregister",
         ) => languages::handle_language_features(&req, cx),
         (

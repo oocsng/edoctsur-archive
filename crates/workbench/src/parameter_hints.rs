@@ -77,6 +77,8 @@ pub(crate) struct HintsState {
     request: Option<Task<()>>,
     /// The character a plain keystroke has just typed.
     pub(crate) typed: Option<char>,
+    /// Cached extension signature-help result `(provider_handle, cache_id)` to release on close/replace.
+    ext_release: Option<(u32, u32)>,
 }
 
 impl HintsState {
@@ -201,58 +203,113 @@ impl HintsState {
     }
 }
 
-type Begun = (Stamp, Position, Pending<Option<SignatureHelp>>);
+struct BegunHints {
+    stamp: Stamp,
+    at: Position,
+    lsp_reply: Option<Pending<Option<SignatureHelp>>>,
+    ext_reply: Option<Task<Option<crate::exthost::languages::ExtSignatureHelp>>>,
+}
 
 impl EditorView {
-    /// Asks the server for the signature at the cursor; a newer request replaces this one.
+    /// Asks the server and extension providers for the signature at the cursor; a newer request replaces this one.
     pub(crate) fn hints_request(&mut self, kind: SignatureHelpTriggerKind, trigger: Option<char>, cx: &mut Context<Self>) {
-        let Some((stamp, at, reply)) = self.begin_hints(kind, trigger, cx) else { return };
+        let Some(BegunHints { stamp, at, lsp_reply, ext_reply }) = self.begin_hints(kind, trigger, cx) else { return };
         self.hints.active = true;
         self.hints.request = Some(cx.spawn(async move |this, cx| {
-            let reply = reply.await;
-            let _ = this.update(cx, |v, cx| v.finish_hints(stamp, at, reply, cx));
+            let lsp_res = match lsp_reply {
+                Some(p) => Some(p.await),
+                None => None,
+            };
+            let ext_res = match ext_reply {
+                Some(t) => t.await,
+                None => None,
+            };
+            let _ = this.update(cx, |v, cx| v.finish_hints(stamp, at, lsp_res, ext_res, cx));
         }));
     }
 
-    fn begin_hints(&mut self, kind: SignatureHelpTriggerKind, trigger: Option<char>, cx: &mut Context<Self>) -> Option<Begun> {
-        let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
-        lsp.update(cx, |s, _| s.flush(doc));
-        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
-        caps.signature_help_provider.as_ref()?;
+    fn begin_hints(&mut self, kind: SignatureHelpTriggerKind, trigger: Option<char>, cx: &mut Context<Self>) -> Option<BegunHints> {
         let at = self.state.primary().head;
-        // what is showing goes back to the server, with the signature the user has cycled to
         let showing = self.hints.model.as_ref().map(|m| SignatureHelp { active_signature: Some(m.current as u32), ..m.help.clone() });
-        let reply = client.request::<SignatureHelpRequest>(SignatureHelpParams {
-            context: Some(SignatureHelpContext {
-                trigger_kind: kind,
-                trigger_character: trigger.map(String::from),
-                is_retrigger: showing.is_some(),
-                active_signature_help: showing,
-            }),
-            text_document_position_params: TextDocumentPositionParams {
-                text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
-                position: lsp_types::Position { line: at.line, character: at.column },
-            },
-            work_done_progress_params: Default::default(),
-        });
-        Some((Stamp { doc, lsp_version, buf_version: self.state.buffer.version() }, at, reply))
+        let ctx = SignatureHelpContext {
+            trigger_kind: kind,
+            trigger_character: trigger.map(String::from),
+            is_retrigger: showing.is_some(),
+            active_signature_help: showing,
+        };
+        let mut stamp = Stamp { doc: None, lsp_version: None, buf_version: self.state.buffer.version() };
+
+        let lsp_reply = (|| {
+            let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
+            lsp.update(cx, |s, _| s.flush(doc));
+            let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+            caps.signature_help_provider.as_ref()?;
+            stamp.doc = Some(doc);
+            stamp.lsp_version = Some(lsp_version);
+            Some(client.request::<SignatureHelpRequest>(SignatureHelpParams {
+                context: Some(ctx.clone()),
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
+                    position: lsp_types::Position { line: at.line, character: at.column },
+                },
+                work_done_progress_params: Default::default(),
+            }))
+        })();
+
+        let ext_reply = crate::exthost::languages::has_signature_help_providers(self.ext_doc(), cx)
+            .then(|| crate::exthost::languages::signature_help(self.ext_doc(), at, &ctx, cx));
+
+        if lsp_reply.is_none() && ext_reply.is_none() {
+            return None;
+        }
+        Some(BegunHints { stamp, at, lsp_reply, ext_reply })
+    }
+
+    fn release_ext_hints(&mut self, cx: &App) {
+        if let Some((handle, id)) = self.hints.ext_release.take() {
+            crate::exthost::languages::release_signature_help(handle, id, cx);
+        }
     }
 
     /// Shows the reply, unless the text or the cursor has moved since the request; none or no signatures closes.
-    fn finish_hints(&mut self, stamp: Stamp, at: Position, reply: Result<Option<SignatureHelp>, RpcError>, cx: &mut Context<Self>) {
+    fn finish_hints(
+        &mut self,
+        stamp: Stamp,
+        at: Position,
+        lsp_reply: Option<Result<Option<SignatureHelp>, RpcError>>,
+        ext_reply: Option<crate::exthost::languages::ExtSignatureHelp>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.is_current(stamp, cx) || self.state.primary().head != at {
+            if let Some(ext) = ext_reply {
+                crate::exthost::languages::release_signature_help(ext.handle, ext.cache_id, cx);
+            }
             return;
         }
-        match reply {
-            Ok(Some(help)) if !help.signatures.is_empty() => {
-                self.hints.model = Some(Model::new(help));
-                cx.notify();
+        self.release_ext_hints(cx);
+        if let Some(Ok(Some(help))) = lsp_reply
+            && !help.signatures.is_empty()
+        {
+            if let Some(ext) = ext_reply {
+                crate::exthost::languages::release_signature_help(ext.handle, ext.cache_id, cx);
             }
-            _ => self.hints_close(cx),
+            self.hints.model = Some(Model::new(help));
+            cx.notify();
+            return;
         }
+        if let Some(ext) = ext_reply
+            && !ext.help.signatures.is_empty()
+        {
+            self.hints.ext_release = Some((ext.handle, ext.cache_id));
+            self.hints.model = Some(Model::new(ext.help));
+            cx.notify();
+            return;
+        }
+        self.hints_close(cx);
     }
 
     pub(crate) fn hints_close(&mut self, cx: &mut Context<Self>) {
+        self.release_ext_hints(cx);
         if self.hints.active {
             self.hints = HintsState::default();
             cx.notify();
@@ -263,14 +320,25 @@ impl EditorView {
     /// open, and anything else asks again while it is open so that leaving the call closes it.
     pub(crate) fn hints_sync(&mut self, cx: &mut Context<Self>) {
         let typed = self.hints.typed.take();
-        let provider = match (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) {
+        let lsp_opts = match (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) {
             (Some(doc), Some(lsp)) => lsp.0.read(cx).server_for(doc).and_then(|(_, caps, _)| caps.signature_help_provider),
             _ => None,
         };
-        let Some(opts) = provider else { return self.hints_close(cx) };
-        let listed = |chars: &Option<Vec<String>>, c: char| chars.as_ref().is_some_and(|t| t.iter().any(|s| s.chars().eq([c])));
+        let (ext_triggers, ext_retriggers) = crate::exthost::languages::signature_help_triggers(self.ext_doc(), cx);
+        if lsp_opts.is_none() && ext_triggers.is_empty() && ext_retriggers.is_empty() {
+            return self.hints_close(cx);
+        }
+        let listed = |chars: &[String], c: char| chars.iter().any(|s| s.chars().eq([c]));
+        let is_trigger = |c: char| {
+            lsp_opts.as_ref().and_then(|o| o.trigger_characters.as_deref()).is_some_and(|t| listed(t, c))
+                || listed(&ext_triggers, c)
+        };
+        let is_retrigger = |c: char| {
+            lsp_opts.as_ref().and_then(|o| o.retrigger_characters.as_deref()).is_some_and(|t| listed(t, c))
+                || listed(&ext_retriggers, c)
+        };
         match typed {
-            Some(c) if listed(&opts.trigger_characters, c) || (self.hints.active && listed(&opts.retrigger_characters, c)) => {
+            Some(c) if is_trigger(c) || (self.hints.active && is_retrigger(c)) => {
                 self.hints_request(SignatureHelpTriggerKind::TRIGGER_CHARACTER, Some(c), cx)
             }
             _ if self.hints.active => self.hints_request(SignatureHelpTriggerKind::CONTENT_CHANGE, None, cx),

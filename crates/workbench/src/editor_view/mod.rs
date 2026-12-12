@@ -645,6 +645,10 @@ impl EditorView {
         &self.lang.id
     }
 
+    pub(crate) fn language_name(&self) -> &str {
+        &self.lang.name
+    }
+
     pub(crate) fn set_language_id(&mut self, id: &str, cx: &mut Context<Self>) {
         self.semantic_reset();
         self.lang = ViewLanguage::with_id(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, id);

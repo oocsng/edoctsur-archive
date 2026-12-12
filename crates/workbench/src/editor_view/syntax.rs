@@ -577,7 +577,7 @@ impl EditorView {
                     work_done_progress_params: Default::default(),
                     partial_result_params: Default::default(),
                 });
-                Some((Stamp { doc, lsp_version, buf_version }, legend, reply))
+                Some((Stamp { doc: Some(doc), lsp_version: Some(lsp_version), buf_version }, legend, reply))
             } else {
                 None
             }

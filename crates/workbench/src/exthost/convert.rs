@@ -463,6 +463,300 @@ pub fn ext_code_action_meta(action: &CodeAction) -> Option<(u32, Option<[u32; 2]
     Some((handle, cache_id, supports_resolve))
 }
 
+fn ext_completion_kind(kind: u64) -> lsp_types::CompletionItemKind {
+    use lsp_types::CompletionItemKind as K;
+    match kind {
+        0 => K::METHOD,
+        1 => K::FUNCTION,
+        2 => K::CONSTRUCTOR,
+        3 => K::FIELD,
+        4 => K::VARIABLE,
+        5 => K::CLASS,
+        6 => K::STRUCT,
+        7 => K::INTERFACE,
+        8 => K::MODULE,
+        9 => K::PROPERTY,
+        10 => K::EVENT,
+        11 => K::OPERATOR,
+        12 => K::UNIT,
+        13 => K::VALUE,
+        14 => K::CONSTANT,
+        15 => K::ENUM,
+        16 => K::ENUM_MEMBER,
+        17 => K::KEYWORD,
+        18 => K::TEXT,
+        19 | 22 => K::COLOR,
+        20 => K::FILE,
+        21 => K::REFERENCE,
+        23 => K::FOLDER,
+        24 => K::TYPE_PARAMETER,
+        28 => K::SNIPPET,
+        _ => K::TEXT,
+    }
+}
+
+fn documentation_dto(v: &Value) -> Option<lsp_types::Documentation> {
+    if let Some(s) = v.as_str() {
+        return Some(lsp_types::Documentation::String(s.to_owned()));
+    }
+    let val = v.get("value").and_then(Value::as_str)?;
+    Some(lsp_types::Documentation::MarkupContent(lsp_types::MarkupContent {
+        kind: lsp_types::MarkupKind::Markdown,
+        value: val.to_owned(),
+    }))
+}
+
+/// Converts a Code-OSS `languages.TextEdit` (`{ range, text }`) into an `lsp_types::TextEdit`.
+pub fn text_edit(v: &Value) -> Option<TextEdit> {
+    let range = to_lsp_range(v.get("range")?)?;
+    let new_text = v
+        .get("text")
+        .or_else(|| v.get("newText"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    Some(TextEdit { range, new_text })
+}
+
+/// Converts a compact Code-OSS `ISuggestDataDto` into an `lsp_types::CompletionItem`.
+pub fn completion_item(
+    data: &Value,
+    default_range: Option<&Value>,
+    handle: u32,
+    supports_resolve: bool,
+) -> Option<lsp_types::CompletionItem> {
+    let label_val = data.get("a")?;
+    let (label, label_details) = if let Some(s) = label_val.as_str() {
+        (s.to_owned(), None)
+    } else {
+        let obj = label_val.as_object()?;
+        let lbl = obj.get("label")?.as_str()?.to_owned();
+        let detail = obj.get("detail").and_then(Value::as_str).map(str::to_owned);
+        let description = obj.get("description").and_then(Value::as_str).map(str::to_owned);
+        let ld = (detail.is_some() || description.is_some()).then_some(
+            lsp_types::CompletionItemLabelDetails { detail, description },
+        );
+        (lbl, ld)
+    };
+
+    let kind = Some(
+        data.get("b")
+            .and_then(Value::as_u64)
+            .map_or(lsp_types::CompletionItemKind::PROPERTY, ext_completion_kind),
+    );
+    let detail = data.get("c").and_then(Value::as_str).map(str::to_owned);
+    let documentation = data.get("d").and_then(documentation_dto);
+    let sort_text = data.get("e").and_then(Value::as_str).map(str::to_owned);
+    let filter_text = data.get("f").and_then(Value::as_str).map(str::to_owned);
+    let preselect = data.get("g").and_then(Value::as_bool);
+    let insert_text = data.get("h").and_then(Value::as_str).map(str::to_owned);
+    let insert_text_format = data
+        .get("i")
+        .and_then(Value::as_u64)
+        .and_then(|rules| ((rules & 0b100) != 0).then_some(lsp_types::InsertTextFormat::SNIPPET));
+
+    let effective_text = insert_text.clone().unwrap_or_else(|| label.clone());
+    let range_val = data.get("j").filter(|v| !v.is_null()).or(default_range);
+    let text_edit = range_val.and_then(|rv| {
+        if let (Some(ins), Some(rep)) = (
+            rv.get("insert").and_then(to_lsp_range),
+            rv.get("replace").and_then(to_lsp_range),
+        ) {
+            Some(lsp_types::CompletionTextEdit::InsertAndReplace(
+                lsp_types::InsertReplaceEdit {
+                    new_text: effective_text.clone(),
+                    insert: ins,
+                    replace: rep,
+                },
+            ))
+        } else {
+            to_lsp_range(rv).map(|range| {
+                lsp_types::CompletionTextEdit::Edit(TextEdit {
+                    range,
+                    new_text: effective_text.clone(),
+                })
+            })
+        }
+    });
+
+    let commit_characters = data
+        .get("k")
+        .and_then(Value::as_str)
+        .map(|s| s.chars().map(|c| c.to_string()).collect::<Vec<_>>());
+    let additional_text_edits = data
+        .get("l")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(self::text_edit).collect::<Vec<_>>())
+        .filter(|v| !v.is_empty());
+    let tags = data
+        .get("m")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|t| match t.as_u64() {
+                    Some(1) => Some(lsp_types::CompletionItemTag::DEPRECATED),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
+
+    let command = data.get("o").and_then(Value::as_str).map(|cmd_id| {
+        let arguments = if let Some(ident) = data.get("n").and_then(Value::as_str) {
+            Some(vec![json!(ident)])
+        } else {
+            data.get("p").and_then(Value::as_array).cloned()
+        };
+        Command {
+            title: String::new(),
+            command: cmd_id.to_owned(),
+            arguments,
+        }
+    });
+
+    let cache_id = data.get("x").and_then(Value::as_array).and_then(|arr| {
+        if arr.len() == 2 {
+            Some([
+                u32::try_from(arr[0].as_u64()?).ok()?,
+                u32::try_from(arr[1].as_u64()?).ok()?,
+            ])
+        } else {
+            None
+        }
+    });
+    let meta = Some(json!({
+        "__exthost": {
+            "handle": handle,
+            "cacheId": cache_id,
+            "supportsResolve": supports_resolve,
+        }
+    }));
+
+    Some(lsp_types::CompletionItem {
+        label,
+        label_details,
+        kind,
+        detail,
+        documentation,
+        sort_text,
+        filter_text,
+        preselect,
+        insert_text,
+        insert_text_format,
+        text_edit,
+        commit_characters,
+        additional_text_edits,
+        tags,
+        command,
+        data: meta,
+        ..Default::default()
+    })
+}
+
+/// Extracts `(provider_handle, Option<cache_id>, supports_resolve)` attached by `convert::completion_item`.
+pub fn ext_completion_meta(item: &lsp_types::CompletionItem) -> Option<(u32, Option<[u32; 2]>, bool)> {
+    let meta = item.data.as_ref()?.get("__exthost")?;
+    let handle = u32::try_from(meta.get("handle")?.as_u64()?).ok()?;
+    let supports_resolve = meta
+        .get("supportsResolve")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let cache_id = meta.get("cacheId").and_then(Value::as_array).and_then(|arr| {
+        if arr.len() == 2 {
+            Some([
+                u32::try_from(arr[0].as_u64()?).ok()?,
+                u32::try_from(arr[1].as_u64()?).ok()?,
+            ])
+        } else {
+            None
+        }
+    });
+    Some((handle, cache_id, supports_resolve))
+}
+
+/// Converts a Code-OSS `ISignatureHelpDto` into `(cache_id, lsp_types::SignatureHelp)`.
+pub fn signature_help(v: &Value) -> Option<(u32, lsp_types::SignatureHelp)> {
+    let id = v.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+    let sigs_arr = v.get("signatures")?.as_array()?;
+    let mut signatures = Vec::with_capacity(sigs_arr.len());
+    for s in sigs_arr {
+        let label = s.get("label")?.as_str()?.to_owned();
+        let documentation = s.get("documentation").and_then(documentation_dto);
+        let active_parameter = s
+            .get("activeParameter")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok());
+        let parameters = s.get("parameters").and_then(Value::as_array).map(|params| {
+            params
+                .iter()
+                .filter_map(|p| {
+                    let plabel = match p.get("label")? {
+                        Value::String(st) => lsp_types::ParameterLabel::Simple(st.clone()),
+                        Value::Array(arr) if arr.len() == 2 => lsp_types::ParameterLabel::LabelOffsets([
+                            u32::try_from(arr[0].as_u64()?).ok()?,
+                            u32::try_from(arr[1].as_u64()?).ok()?,
+                        ]),
+                        _ => return None,
+                    };
+                    Some(lsp_types::ParameterInformation {
+                        label: plabel,
+                        documentation: p.get("documentation").and_then(documentation_dto),
+                    })
+                })
+                .collect()
+        });
+        signatures.push(lsp_types::SignatureInformation {
+            label,
+            documentation,
+            parameters,
+            active_parameter,
+        });
+    }
+    let active_signature = v
+        .get("activeSignature")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok());
+    let active_parameter = v
+        .get("activeParameter")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok());
+    Some((
+        id,
+        lsp_types::SignatureHelp {
+            signatures,
+            active_signature,
+            active_parameter,
+        },
+    ))
+}
+
+/// Converts a Code-OSS `ILocationDto` / `ILocationLinkDto` (single or array) into `Vec<lsp_types::Location>`.
+pub fn locations(v: &Value) -> Vec<Location> {
+    let one = |item: &Value| -> Option<Location> {
+        let uri = to_lsp_uri(item.get("uri")?)?;
+        let range = item
+            .get("targetSelectionRange")
+            .and_then(to_lsp_range)
+            .or_else(|| item.get("range").and_then(to_lsp_range))?;
+        Some(Location { uri, range })
+    };
+    match v {
+        Value::Array(arr) => arr.iter().filter_map(one).collect(),
+        Value::Object(_) => one(v).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Converts a Code-OSS `RenameLocation & Rejection` into `Result<(Range, placeholder), reject_reason>`.
+pub fn rename_location(v: &Value) -> Option<Result<(lsp_types::Range, String), String>> {
+    if let Some(reason) = v.get("rejectReason").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        return Some(Err(reason.to_owned()));
+    }
+    let range = to_lsp_range(v.get("range")?)?;
+    let text = v.get("text").and_then(Value::as_str).unwrap_or("").to_owned();
+    Some(Ok((range, text)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -618,5 +912,61 @@ mod tests {
         };
         assert_eq!(ca.is_preferred, Some(true));
         assert_eq!(ext_code_action_meta(&ca), Some((3, Some([9, 0]), true)));
+    }
+
+    #[test]
+    fn completion_dto_fields() {
+        let dto = json!({
+            "a": { "label": "ti\u{1EBF}ng", "detail": "(x: i32)", "description": "demo" },
+            "b": 1, // Code-OSS CompletionItemKind.Function -> LSP FUNCTION
+            "c": "fn(i32)",
+            "d": { "value": "**doc**" },
+            "e": "0001",
+            "f": "tieng",
+            "g": true,
+            "h": "ti\u{1EBF}ng($1)",
+            "i": 4, // InsertAsSnippet (0b100)
+            "j": {
+                "insert": { "startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 3 },
+                "replace": { "startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 6 }
+            },
+            "k": ".;",
+            "l": [{
+                "range": { "startLineNumber": 2, "startColumn": 1, "endLineNumber": 2, "endColumn": 1 },
+                "text": "use foo;\n"
+            }],
+            "m": [1],
+            "o": "acme.postComplete",
+            "p": ["arg1"],
+            "x": [42, 7]
+        });
+        let item = completion_item(&dto, None, 5, true).expect("completion item converts");
+        assert_eq!(item.label, "ti\u{1EBF}ng");
+        let details = item.label_details.as_ref().expect("label_details");
+        assert_eq!(details.detail.as_deref(), Some("(x: i32)"));
+        assert_eq!(details.description.as_deref(), Some("demo"));
+        assert_eq!(item.kind, Some(lsp_types::CompletionItemKind::FUNCTION));
+        assert_eq!(item.detail.as_deref(), Some("fn(i32)"));
+        assert_eq!(item.sort_text.as_deref(), Some("0001"));
+        assert_eq!(item.filter_text.as_deref(), Some("tieng"));
+        assert_eq!(item.preselect, Some(true));
+        assert_eq!(item.insert_text.as_deref(), Some("ti\u{1EBF}ng($1)"));
+        assert_eq!(item.insert_text_format, Some(lsp_types::InsertTextFormat::SNIPPET));
+        match item.text_edit.as_ref().expect("text_edit") {
+            lsp_types::CompletionTextEdit::InsertAndReplace(ir) => {
+                assert_eq!(ir.new_text, "ti\u{1EBF}ng($1)");
+                assert_eq!(ir.insert.start.line, 0);
+                assert_eq!(ir.insert.start.character, 0);
+                assert_eq!(ir.insert.end.character, 2);
+                assert_eq!(ir.replace.end.character, 5);
+            }
+            other => panic!("expected InsertAndReplace, got {other:?}"),
+        }
+        assert_eq!(item.commit_characters, Some(vec![".".to_owned(), ";".to_owned()]));
+        assert_eq!(item.additional_text_edits.as_ref().map(Vec::len), Some(1));
+        assert_eq!(item.tags, Some(vec![lsp_types::CompletionItemTag::DEPRECATED]));
+        let cmd = item.command.as_ref().expect("command");
+        assert_eq!(cmd.command, "acme.postComplete");
+        assert_eq!(cmd.arguments, Some(vec![json!("arg1")]));
     }
 }

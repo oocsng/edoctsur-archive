@@ -36,6 +36,8 @@ pub(crate) struct Rename {
     pub(crate) input: Option<LineModel>,
     pub(crate) message: Option<String>,
     stamp: Stamp,
+    /// Extension rename provider handle when rename is backed by an extension rather than LSP.
+    ext_handle: Option<u32>,
     /// The running request; dropping it cancels it.
     task: Option<Task<()>>,
 }
@@ -124,41 +126,89 @@ impl EditorView {
         self.rename.as_mut()?.input.as_mut()
     }
 
-    /// F2: asks prepareRename where the server has it, else takes the word at the cursor.
+    /// F2: asks prepareRename where the server or extension has it, else takes the word at the cursor.
     pub(crate) fn rename_start(&mut self, cx: &mut Context<Self>) {
         self.rename = None;
         self.suggest_close(cx);
         self.hints_close(cx);
-        let (Some(doc), Some(path), Some(lsp)) = (self.lsp_doc(), self.path.as_deref(), cx.try_global::<LanguageServersGlobal>().map(|g| g.0.clone())) else { return };
-        lsp.update(cx, |s, _| s.flush(doc));
-        let Some((client, caps, lsp_version)) = lsp.read(cx).server_for(doc) else { return };
-        let prepare = match caps.rename_provider {
-            Some(OneOf::Left(true)) => false,
-            Some(OneOf::Right(o)) => o.prepare_provider == Some(true),
-            _ => return,
-        };
         let pos = self.state.primary().head;
-        let stamp = Stamp { doc, lsp_version, buf_version: self.state.buffer.version() };
-        let mut rename = Rename { at: pos, pos, old: String::new(), input: None, message: None, stamp, task: None };
-        if prepare {
-            let reply = client.request::<PrepareRenameRequest>(TextDocumentPositionParams {
-                text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
-                position: lsp_types::Position { line: pos.line, character: pos.column },
-            });
+
+        let lsp_ready = (|| {
+            let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
+            lsp.update(cx, |s, _| s.flush(doc));
+            let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+            let prepare = match caps.rename_provider {
+                Some(OneOf::Left(true)) => false,
+                Some(OneOf::Right(o)) => o.prepare_provider == Some(true),
+                _ => return None,
+            };
+            Some((doc, path.to_path_buf(), client, lsp_version, prepare))
+        })();
+
+        if let Some((doc, path, client, lsp_version, prepare)) = lsp_ready {
+            let stamp = Stamp { doc: Some(doc), lsp_version: Some(lsp_version), buf_version: self.state.buffer.version() };
+            let mut rename = Rename { at: pos, pos, old: String::new(), input: None, message: None, stamp, ext_handle: None, task: None };
+            if prepare {
+                let reply = client.request::<PrepareRenameRequest>(TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: path_to_uri(&path) },
+                    position: lsp_types::Position { line: pos.line, character: pos.column },
+                });
+                rename.task = Some(cx.spawn(async move |this, cx| {
+                    let reply = reply.await;
+                    let _ = this.update(cx, |v, cx| {
+                        if v.is_current(stamp, cx) {
+                            v.rename_prepared(reply, cx);
+                        }
+                    });
+                }));
+                self.rename = Some(rename);
+            } else {
+                self.rename = Some(rename);
+                self.rename_prepared(Ok(Some(PrepareRenameResponse::DefaultBehavior { default_behavior: true })), cx);
+            }
+            cx.notify();
+            return;
+        }
+
+        if crate::exthost::languages::has_rename_providers(self.ext_doc(), cx) {
+            let stamp = Stamp { doc: None, lsp_version: None, buf_version: self.state.buffer.version() };
+            let mut rename = Rename { at: pos, pos, old: String::new(), input: None, message: None, stamp, ext_handle: None, task: None };
+            let task = crate::exthost::languages::prepare_rename(self.ext_doc(), pos, cx);
             rename.task = Some(cx.spawn(async move |this, cx| {
-                let reply = reply.await;
+                let res = task.await;
                 let _ = this.update(cx, |v, cx| {
-                    if v.is_current(stamp, cx) {
-                        v.rename_prepared(reply, cx);
+                    if !v.is_current(stamp, cx) {
+                        return;
+                    }
+                    match res {
+                        Some(crate::exthost::languages::ExtPrepareRename::Prepared { handle, range, text }) => {
+                            if let Some(r) = v.rename.as_mut() {
+                                r.ext_handle = Some(handle);
+                            }
+                            v.rename_prepared(
+                                Ok(Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder: text })),
+                                cx,
+                            );
+                        }
+                        Some(crate::exthost::languages::ExtPrepareRename::DefaultBehavior { handle }) => {
+                            if let Some(r) = v.rename.as_mut() {
+                                r.ext_handle = Some(handle);
+                            }
+                            v.rename_prepared(
+                                Ok(Some(PrepareRenameResponse::DefaultBehavior { default_behavior: true })),
+                                cx,
+                            );
+                        }
+                        Some(crate::exthost::languages::ExtPrepareRename::Rejected(msg)) => {
+                            v.rename_prepared(Err(RpcError { code: 0, message: msg }), cx);
+                        }
+                        None => v.rename_prepared(Ok(None), cx),
                     }
                 });
             }));
             self.rename = Some(rename);
-        } else {
-            self.rename = Some(rename);
-            self.rename_prepared(Ok(Some(PrepareRenameResponse::DefaultBehavior { default_behavior: true })), cx);
+            cx.notify();
         }
-        cx.notify();
     }
 
     /// Opens the box on the symbol the server named, or shows why not.
@@ -203,9 +253,39 @@ impl EditorView {
             return self.rename_close(cx);
         }
         rename.message = None;
-        let (stamp, pos) = (rename.stamp, rename.pos);
-        let (Some(path), Some(lsp)) = (self.path.as_deref(), cx.try_global::<LanguageServersGlobal>().map(|g| g.0.clone())) else { return };
-        let Some((client, _, _)) = lsp.read(cx).server_for(stamp.doc) else { return self.rename_close(cx) };
+        let (stamp, pos, ext_handle) = (rename.stamp, rename.pos, rename.ext_handle);
+        if let Some(handle) = ext_handle {
+            let ext_task = crate::exthost::languages::rename(self.ext_doc(), pos, name, Some(handle), cx);
+            let task = cx.spawn(async move |this, cx| {
+                let reply = ext_task.await;
+                let Ok(true) = this.update(cx, |v, cx| v.is_current(stamp, cx)) else {
+                    let _ = this.update(cx, |v, cx| v.rename_close(cx));
+                    return;
+                };
+                let applied = match reply {
+                    Some(Ok(edit)) => cx.update(|cx| apply_workspace_edit(edit, cx)),
+                    Some(Err(msg)) => Err(msg),
+                    None => Err("No result.".to_string()),
+                };
+                let _ = this.update(cx, |v, cx| match applied {
+                    Ok(()) => v.rename_close(cx),
+                    Err(message) => {
+                        if let Some(r) = v.rename.as_mut() {
+                            r.task = None;
+                            r.message = Some(message);
+                        }
+                        cx.notify();
+                    }
+                });
+            });
+            if let Some(r) = self.rename.as_mut() {
+                r.task = Some(task);
+            }
+            cx.notify();
+            return;
+        }
+        let (Some(doc), Some(path), Some(lsp)) = (stamp.doc, self.path.as_deref(), cx.try_global::<LanguageServersGlobal>().map(|g| g.0.clone())) else { return };
+        let Some((client, _, _)) = lsp.read(cx).server_for(doc) else { return self.rename_close(cx) };
         let reply = client.request::<RenameRequest>(RenameParams {
             text_document_position: TextDocumentPositionParams {
                 text_document: TextDocumentIdentifier { uri: path_to_uri(path) },

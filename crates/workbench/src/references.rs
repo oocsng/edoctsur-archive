@@ -89,8 +89,8 @@ type Reply = Pin<Box<dyn Future<Output = Result<Option<GotoDefinitionResponse>, 
 /// The document versions a request was made against; an answer for older ones is stale.
 #[derive(Clone, Copy)]
 pub(crate) struct Stamp {
-    pub(crate) doc: DocId,
-    pub(crate) lsp_version: i32,
+    pub(crate) doc: Option<DocId>,
+    pub(crate) lsp_version: Option<i32>,
     pub(crate) buf_version: u64,
 }
 
@@ -105,44 +105,100 @@ pub(crate) fn found(reply: &Result<Option<GotoDefinitionResponse>, RpcError>) ->
 }
 
 impl EditorView {
-    /// Sends the request for `kind` at a position; None when there is no server that offers it.
+    /// Sends the request for `kind` at a position; None when neither LSP nor any extension offers it.
     pub(crate) fn begin_goto(&self, kind: GotoKind, at: Position, cx: &mut Context<Self>) -> Option<Request> {
-        let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
-        lsp.update(cx, |s, _| s.flush(doc));
-        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
-        if !kind.offered_by(&caps) {
+        let mut stamp = Stamp { doc: None, lsp_version: None, buf_version: self.state.buffer.version() };
+
+        let lsp_reply: Option<Reply> = (|| {
+            let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
+            lsp.update(cx, |s, _| s.flush(doc));
+            let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+            if !kind.offered_by(&caps) {
+                return None;
+            }
+            stamp.doc = Some(doc);
+            stamp.lsp_version = Some(lsp_version);
+            let position = TextDocumentPositionParams {
+                text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
+                position: lsp_types::Position { line: at.line, character: at.column },
+            };
+            let params = GotoDefinitionParams {
+                text_document_position_params: position.clone(),
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            };
+            let reply: Reply = match kind {
+                GotoKind::Definition => Box::pin(client.request::<GotoDefinition>(params)),
+                GotoKind::Implementation => Box::pin(client.request::<GotoImplementation>(params)),
+                GotoKind::TypeDefinition => Box::pin(client.request::<GotoTypeDefinition>(params)),
+                GotoKind::References => {
+                    let pending = client.request::<References>(ReferenceParams {
+                        text_document_position: position,
+                        work_done_progress_params: Default::default(),
+                        partial_result_params: Default::default(),
+                        context: ReferenceContext { include_declaration: true },
+                    });
+                    Box::pin(async move { pending.await.map(|r| r.map(GotoDefinitionResponse::Array)) })
+                }
+            };
+            Some(reply)
+        })();
+
+        let ext_kind = match kind {
+            GotoKind::Definition => Some(crate::exthost::languages::LocationKind::Definition),
+            GotoKind::Implementation => Some(crate::exthost::languages::LocationKind::Implementation),
+            GotoKind::References => Some(crate::exthost::languages::LocationKind::References),
+            GotoKind::TypeDefinition => None,
+        };
+        let ext_task = ext_kind
+            .filter(|&k| crate::exthost::languages::has_location_providers(k, self.ext_doc(), cx))
+            .map(|k| crate::exthost::languages::locations(k, self.ext_doc(), at, true, cx));
+
+        if lsp_reply.is_none() && ext_task.is_none() {
             return None;
         }
-        let position = TextDocumentPositionParams {
-            text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
-            position: lsp_types::Position { line: at.line, character: at.column },
+
+        let reply: Reply = match (lsp_reply, ext_task) {
+            (Some(lsp), None) => lsp,
+            (None, Some(ext)) => Box::pin(async move {
+                let locs = ext.await;
+                Ok((!locs.is_empty()).then_some(GotoDefinitionResponse::Array(locs)))
+            }),
+            (Some(lsp), Some(ext)) => Box::pin(async move {
+                let (lsp_res, ext_locs) = (lsp.await, ext.await);
+                let mut merged: Vec<lsp_types::Location> = match lsp_res {
+                    Ok(Some(GotoDefinitionResponse::Scalar(l))) => vec![l],
+                    Ok(Some(GotoDefinitionResponse::Array(ls))) => ls,
+                    Ok(Some(GotoDefinitionResponse::Link(ls))) => ls
+                        .into_iter()
+                        .map(|l| lsp_types::Location { uri: l.target_uri, range: l.target_selection_range })
+                        .collect(),
+                    Ok(None) | Err(_) => Vec::new(),
+                };
+                for loc in ext_locs {
+                    if !merged.iter().any(|m| m.uri == loc.uri && m.range == loc.range) {
+                        merged.push(loc);
+                    }
+                }
+                Ok((!merged.is_empty()).then_some(GotoDefinitionResponse::Array(merged)))
+            }),
+            (None, None) => unreachable!(),
         };
-        let params = GotoDefinitionParams {
-            text_document_position_params: position.clone(),
-            work_done_progress_params: Default::default(),
-            partial_result_params: Default::default(),
-        };
-        let reply: Reply = match kind {
-            GotoKind::Definition => Box::pin(client.request::<GotoDefinition>(params)),
-            GotoKind::Implementation => Box::pin(client.request::<GotoImplementation>(params)),
-            GotoKind::TypeDefinition => Box::pin(client.request::<GotoTypeDefinition>(params)),
-            GotoKind::References => {
-                let pending = client.request::<References>(ReferenceParams {
-                    text_document_position: position,
-                    work_done_progress_params: Default::default(),
-                    partial_result_params: Default::default(),
-                    context: ReferenceContext { include_declaration: true },
-                });
-                Box::pin(async move { pending.await.map(|r| r.map(GotoDefinitionResponse::Array)) })
-            }
-        };
-        Some(Request { stamp: Stamp { doc, lsp_version, buf_version: self.state.buffer.version() }, reply })
+        Some(Request { stamp, reply })
     }
 
     /// False when the text changed since the request was made.
     pub(crate) fn is_current(&self, stamp: Stamp, cx: &App) -> bool {
-        let lsp_version = cx.try_global::<LanguageServersGlobal>().and_then(|g| g.0.read(cx).server_for(stamp.doc).map(|(_, _, v)| v));
-        self.state.buffer.version() == stamp.buf_version && lsp_version == Some(stamp.lsp_version)
+        if self.state.buffer.version() != stamp.buf_version {
+            return false;
+        }
+        match (stamp.doc, stamp.lsp_version) {
+            (Some(doc), Some(v)) => {
+                let lsp_version = cx.try_global::<LanguageServersGlobal>().and_then(|g| g.0.read(cx).server_for(doc).map(|(_, _, ver)| ver));
+                lsp_version == Some(v)
+            }
+            _ => true,
+        }
     }
 
     pub(crate) fn go_to(&mut self, kind: GotoKind, at: Position, cx: &mut Context<Self>) {
