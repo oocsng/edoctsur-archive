@@ -84,7 +84,17 @@ pub fn route(
         ("MainThreadDiagnostics", "$changeMany" | "$clear") => diagnostics::handle(&req, wb, cx),
         (
             "MainThreadLanguageFeatures",
-            "$registerHoverProvider" | "$registerCodeActionSupport" | "$unregister",
+            "$registerHoverProvider"
+            | "$registerCodeActionSupport"
+            | "$registerCompletionsProvider"
+            | "$registerSignatureHelpProvider"
+            | "$registerDefinitionSupport"
+            | "$registerImplementationSupport"
+            | "$registerReferenceSupport"
+            | "$registerRenameSupport"
+            | "$registerDocumentFormattingSupport"
+            | "$registerRangeFormattingSupport"
+            | "$unregister",
         ) => languages::handle_language_features(&req, cx),
         (
             "MainThreadLanguages",

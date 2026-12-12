@@ -439,7 +439,7 @@ impl EditorView {
             partial_result_params: Default::default(),
         });
         Some(BegunSemantic {
-            stamp: Stamp { doc, lsp_version, buf_version: self.state.buffer.version() },
+            stamp: Stamp { doc: Some(doc), lsp_version: Some(lsp_version), buf_version: self.state.buffer.version() },
             legend,
             reply,
         })

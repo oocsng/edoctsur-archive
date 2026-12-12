@@ -207,11 +207,21 @@ pub(crate) struct SuggestState {
     /// The delayed or running request; dropping it cancels it.
     request: Option<Task<()>>,
     resolve: Option<Task<()>>,
+    /// Cached extension completion lists `(provider_handle, cache_id)` to release on close/replace.
+    ext_releases: Vec<(u32, u32)>,
 }
 
 impl SuggestState {
     pub(crate) fn is_visible(&self) -> bool {
         self.model.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn labels(&self) -> Vec<String> {
+        self.model
+            .as_ref()
+            .map(|m| m.shown.iter().map(|&i| m.entries[i].item.label.clone()).collect())
+            .unwrap_or_default()
     }
 
     /// The (line, column) the list is anchored at.
@@ -353,36 +363,45 @@ struct Begun {
     stamp: Stamp,
     at: Position,
     word_start: u32,
-    reply: Pending<Option<CompletionResponse>>,
+    lsp_reply: Option<Pending<Option<CompletionResponse>>>,
+    ext_reply: Option<Task<Vec<crate::exthost::languages::ExtCompletionList>>>,
 }
 
 impl EditorView {
+    #[cfg(test)]
+    pub(crate) fn suggest_labels(&self) -> Vec<String> {
+        self.suggest.labels()
+    }
+
     fn suggest_settings(cx: &App) -> SuggestSettings {
         cx.try_global::<SuggestSettings>().copied().unwrap_or_default()
     }
 
-    /// Asks the server for completions at the cursor, after delay when there is one; a newer request replaces this one.
+    /// Asks the server and extension providers for completions at the cursor, after delay when there is one; a newer request replaces this one.
     pub(crate) fn suggest_request(&mut self, trigger: Trigger, delay: Option<Duration>, cx: &mut Context<Self>) {
         self.suggest.request = Some(cx.spawn(async move |this, cx| {
             if let Some(d) = delay {
                 cx.background_executor().timer(d).await;
             }
-            let Ok(Some(Begun { stamp, at, word_start, reply })) = this.update(cx, |v, cx| v.begin_completion(trigger, cx)) else { return };
-            let reply = reply.await;
-            let _ = this.update(cx, |v, cx| v.finish_completion(stamp, at, word_start, reply, cx));
+            let Ok(Some(Begun { stamp, at, word_start, lsp_reply, ext_reply })) = this.update(cx, |v, cx| v.begin_completion(trigger, cx)) else { return };
+            let lsp_res = match lsp_reply {
+                Some(p) => Some(p.await),
+                None => None,
+            };
+            let ext_res = match ext_reply {
+                Some(t) => t.await,
+                None => Vec::new(),
+            };
+            let _ = this.update(cx, |v, cx| v.finish_completion(stamp, at, word_start, lsp_res, ext_res, cx));
         }));
     }
 
     fn begin_completion(&mut self, trigger: Trigger, cx: &mut Context<Self>) -> Option<Begun> {
-        let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
         let sel = self.state.primary();
         let at = sel.head;
         if !sel.is_empty() {
             return None;
         }
-        lsp.update(cx, |s, _| s.flush(doc));
-        let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
-        caps.completion_provider.as_ref()?;
         let line = self.state.buffer.line(at.line);
         let word_start = word_at(&line, at.column, &self.state.options.word_separators).map_or(at.column, |(a, _)| a.min(at.column));
         let (trigger_kind, trigger_character) = match trigger {
@@ -390,28 +409,84 @@ impl EditorView {
             Trigger::Character(c) => (CompletionTriggerKind::TRIGGER_CHARACTER, Some(c.to_string())),
             Trigger::Incomplete => (CompletionTriggerKind::TRIGGER_FOR_INCOMPLETE_COMPLETIONS, None),
         };
-        let reply = client.request::<Completion>(CompletionParams {
-            text_document_position: TextDocumentPositionParams {
-                text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
-                position: lsp_types::Position { line: at.line, character: at.column },
-            },
-            work_done_progress_params: Default::default(),
-            partial_result_params: Default::default(),
-            context: Some(CompletionContext { trigger_kind, trigger_character }),
-        });
-        Some(Begun { stamp: Stamp { doc, lsp_version, buf_version: self.state.buffer.version() }, at, word_start, reply })
+        let ctx = CompletionContext { trigger_kind, trigger_character };
+        let mut stamp = Stamp { doc: None, lsp_version: None, buf_version: self.state.buffer.version() };
+
+        let lsp_reply = (|| {
+            let (doc, path, lsp) = (self.lsp_doc()?, self.path.as_deref()?, cx.try_global::<LanguageServersGlobal>()?.0.clone());
+            lsp.update(cx, |s, _| s.flush(doc));
+            let (client, caps, lsp_version) = lsp.read(cx).server_for(doc)?;
+            caps.completion_provider.as_ref()?;
+            stamp.doc = Some(doc);
+            stamp.lsp_version = Some(lsp_version);
+            Some(client.request::<Completion>(CompletionParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: path_to_uri(path) },
+                    position: lsp_types::Position { line: at.line, character: at.column },
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+                context: Some(ctx.clone()),
+            }))
+        })();
+
+        let ext_reply = crate::exthost::languages::has_completion_providers(self.ext_doc(), cx)
+            .then(|| crate::exthost::languages::completion(self.ext_doc(), at, &ctx, cx));
+
+        if lsp_reply.is_none() && ext_reply.is_none() {
+            return None;
+        }
+
+        Some(Begun { stamp, at, word_start, lsp_reply, ext_reply })
+    }
+
+    fn release_ext_completions(&mut self, cx: &App) {
+        for (handle, id) in self.suggest.ext_releases.drain(..) {
+            crate::exthost::languages::release_completion(handle, id, cx);
+        }
     }
 
     /// Shows the list for a reply, unless the text or the cursor has moved since the request.
-    fn finish_completion(&mut self, stamp: Stamp, at: Position, word_start: u32, reply: Result<Option<CompletionResponse>, RpcError>, cx: &mut Context<Self>) {
+    fn finish_completion(
+        &mut self,
+        stamp: Stamp,
+        at: Position,
+        word_start: u32,
+        lsp_reply: Option<Result<Option<CompletionResponse>, RpcError>>,
+        ext_lists: Vec<crate::exthost::languages::ExtCompletionList>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.is_current(stamp, cx) || self.state.primary().head != at {
+            for list in ext_lists {
+                if let Some(id) = list.cache_id {
+                    crate::exthost::languages::release_completion(list.handle, id, cx);
+                }
+            }
             return;
         }
-        let Ok(Some(reply)) = reply else { return };
-        let (items, incomplete) = match reply {
-            CompletionResponse::Array(items) => (items, false),
-            CompletionResponse::List(list) => (list.items, list.is_incomplete),
-        };
+        // no provider answered: leave what is showing
+        if ext_lists.is_empty() && !matches!(lsp_reply, Some(Ok(Some(_)))) {
+            return;
+        }
+        let mut items = Vec::new();
+        let mut incomplete = false;
+        if let Some(Ok(Some(reply))) = lsp_reply {
+            match reply {
+                CompletionResponse::Array(arr) => items.extend(arr),
+                CompletionResponse::List(list) => {
+                    items.extend(list.items);
+                    incomplete |= list.is_incomplete;
+                }
+            }
+        }
+        self.release_ext_completions(cx);
+        for list in ext_lists {
+            if let Some(id) = list.cache_id {
+                self.suggest.ext_releases.push((list.handle, id));
+            }
+            incomplete |= list.is_incomplete;
+            items.extend(list.items);
+        }
         let mut model = SuggestModel::new(items, incomplete, at.line, word_start, at.column);
         model.details = self.suggest.model.as_ref().is_some_and(|m| m.details);
         model.refilter(&self.state.buffer.line(at.line), at.column);
@@ -420,7 +495,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Asks the server for the documentation and detail of the focused item; the others are left alone.
+    /// Asks the server or extension provider for the documentation and detail of the focused item; the others are left alone.
     fn resolve_focused(&mut self, cx: &mut Context<Self>) {
         self.suggest.resolve = None;
         let Some(m) = &self.suggest.model else { return };
@@ -428,12 +503,45 @@ impl EditorView {
         if m.entries[idx].resolved {
             return;
         }
+        if let Some((handle, cache_id, supports_resolve)) = crate::exthost::convert::ext_completion_meta(&m.entries[idx].item) {
+            if !supports_resolve {
+                return;
+            }
+            let Some(cache_id) = cache_id else { return };
+            let stamp = Stamp { doc: None, lsp_version: None, buf_version: self.state.buffer.version() };
+            let task = crate::exthost::languages::resolve_completion(handle, cache_id, cx);
+            self.suggest.resolve = Some(cx.spawn(async move |this, cx| {
+                let reply = task.await;
+                let _ = this.update(cx, |v, cx| {
+                    if let Some(item) = reply
+                        && v.is_current(stamp, cx)
+                        && let Some(e) = v.suggest.model.as_mut().and_then(|m| m.entries.get_mut(idx))
+                    {
+                        if item.documentation.is_some() {
+                            e.item.documentation = item.documentation;
+                        }
+                        if item.detail.is_some() {
+                            e.item.detail = item.detail;
+                        }
+                        if item.additional_text_edits.is_some() {
+                            e.item.additional_text_edits = item.additional_text_edits;
+                        }
+                        if item.command.is_some() {
+                            e.item.command = item.command;
+                        }
+                        e.resolved = true;
+                        cx.notify();
+                    }
+                });
+            }));
+            return;
+        }
         let (Some(doc), Some(lsp)) = (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) else { return };
         let Some((client, caps, lsp_version)) = lsp.0.read(cx).server_for(doc) else { return };
         if !caps.completion_provider.is_some_and(|c| c.resolve_provider == Some(true)) {
             return;
         }
-        let stamp = Stamp { doc, lsp_version, buf_version: self.state.buffer.version() };
+        let stamp = Stamp { doc: Some(doc), lsp_version: Some(lsp_version), buf_version: self.state.buffer.version() };
         let pending = client.request::<ResolveCompletionItem>(m.entries[idx].item.clone());
         self.suggest.resolve = Some(cx.spawn(async move |this, cx| {
             let reply = pending.await;
@@ -453,6 +561,7 @@ impl EditorView {
     }
 
     pub(crate) fn suggest_close(&mut self, cx: &mut Context<Self>) {
+        self.release_ext_completions(cx);
         if self.suggest.model.is_some() || self.suggest.request.is_some() {
             self.suggest = SuggestState::default();
             cx.notify();
@@ -465,7 +574,7 @@ impl EditorView {
         let mut chars = typed.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return };
         let (settings, head) = (Self::suggest_settings(cx), self.state.primary().head);
-        let trigger = match (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) {
+        let lsp_trigger = match (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) {
             (Some(doc), Some(lsp)) => lsp
                 .0
                 .read(cx)
@@ -474,7 +583,10 @@ impl EditorView {
                 .is_some_and(|t| t.iter().any(|s| s.chars().eq([c]))),
             _ => false,
         };
-        if trigger {
+        let ext_trigger = crate::exthost::languages::completion_trigger_characters(self.ext_doc(), cx)
+            .iter()
+            .any(|s| s.chars().eq([c]));
+        if lsp_trigger || ext_trigger {
             return self.suggest_request(Trigger::Character(c), None, cx);
         }
         if c.is_whitespace() || self.state.options.word_separators.contains(c) {
@@ -554,9 +666,28 @@ impl EditorView {
     /// Inserts the focused item at every cursor that has the same text before it as the primary cursor, together with the
     /// item's additional edits, as one undo step.
     fn accept_suggestion(&mut self, cx: &mut Context<Self>) {
-        let Some(m) = self.suggest.model.take() else { return };
+        let releases = std::mem::take(&mut self.suggest.ext_releases);
+        let command = self.insert_suggestion(cx);
+        // deferred: a command can't reach the window while a key press is updating it. It goes out before the
+        // release, which drops the arguments the host cached for it.
+        cx.defer(move |cx| {
+            if let Some(cmd) = command
+                && let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>().map(|g| g.0.clone())
+            {
+                crate::exthost::ExtHostService::execute_command(&eh, cmd.command, cmd.arguments.unwrap_or_default(), cx);
+            }
+            for (handle, id) in releases {
+                crate::exthost::languages::release_completion(handle, id, cx);
+            }
+        });
+    }
+
+    /// The edit half of accepting; returns the command the item asks to run afterwards.
+    fn insert_suggestion(&mut self, cx: &mut Context<Self>) -> Option<lsp_types::Command> {
+        let m = self.suggest.model.take()?;
         self.suggest = SuggestState::default();
-        let Some(e) = m.focused() else { return };
+        let e = m.focused()?;
+        let post_cmd = e.item.command.clone();
         let head = self.state.primary().head;
         // the item's range was made for the text at the request: it follows what was typed since
         let end = if e.end >= m.request_col { (e.end + head.column).saturating_sub(m.request_col) } else { e.end };
@@ -575,7 +706,10 @@ impl EditorView {
         }
         edits.extend(e.item.additional_text_edits.clone().unwrap_or_default());
         match to_buffer_edits(buffer, &edits) {
-            Ok(edits) => self.apply_server_edits(&edits, false, cx),
+            Ok(edits) => {
+                self.apply_server_edits(&edits, false, cx);
+                post_cmd
+            }
             Err(err) => {
                 if let (Some(doc), Some(lsp)) = (self.lsp_doc(), cx.try_global::<LanguageServersGlobal>()) {
                     let lsp = lsp.0.clone();
@@ -583,6 +717,7 @@ impl EditorView {
                         lsp.update(cx, |s, cx| s.log_output(id, format!("completion edits rejected: {err}"), cx));
                     }
                 }
+                None
             }
         }
     }
