@@ -199,8 +199,12 @@ impl EditorView {
         })
         .detach();
         cx.observe_global::<SyntaxGlobal>(|v, cx| {
-            if let Some(s) = cx.try_global::<SyntaxGlobal>() {
-                v.lang.set_syntax(s.0.clone(), &mut v.state.buffer);
+            if let Some(s) = cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()) {
+                if v.lang.same_languages(&s) {
+                    v.lang.set_syntax(s, &mut v.state.buffer);
+                } else {
+                    v.reload_language(s, cx);
+                }
             }
             v.semantic_restyle(cx);
             cx.notify();
@@ -647,6 +651,19 @@ impl EditorView {
 
     pub(crate) fn language_name(&self) -> &str {
         &self.lang.name
+    }
+
+    /// Languages were added or removed: the file keeps its language if that still exists, else it
+    /// is detected again (plain text when nothing claims it).
+    fn reload_language(&mut self, syntax: std::sync::Arc<Syntax>, cx: &mut Context<Self>) {
+        self.lang.set_syntax(syntax.clone(), &mut self.state.buffer);
+        let id = if self.lang.id != "plaintext" && syntax.has_language(&self.lang.id) {
+            self.lang.id.clone()
+        } else {
+            let path = self.path.clone().unwrap_or_default();
+            syntax.detect_language(&path, &self.state.buffer.line(0))
+        };
+        self.set_language_id(&id, cx);
     }
 
     pub(crate) fn set_language_id(&mut self, id: &str, cx: &mut Context<Self>) {

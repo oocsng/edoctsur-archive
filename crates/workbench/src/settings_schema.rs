@@ -79,6 +79,30 @@ mod tests {
     }
 
     #[test]
+    fn extension_settings() {
+        use serde_json::json;
+        let auto = def("extensions.autoUpdate").expect("extensions.autoUpdate in schema");
+        assert_eq!((auto.label.as_str(), auto.category.as_str()), ("Auto Update", "Extensions"));
+        assert_eq!(auto.default, json!("on"));
+        assert_eq!(auto.description, "Controls the automatic update behavior of extensions. The updates are fetched from Open VSX.");
+        assert_eq!(auto.control, Control::Enum {
+            values: vec![json!("on"), json!("off")],
+            descriptions: vec![
+                "Download and install updates automatically only for enabled extensions.".into(),
+                "Extensions are not automatically updated.".into(),
+            ],
+            markdown: false,
+        });
+        let delay = def("extensions.autoUpdateDelay").expect("extensions.autoUpdateDelay in schema");
+        assert_eq!(delay.default, json!(12));
+        assert_eq!(delay.control, Control::Number { integer: false, min: Some(0.0), max: None });
+        assert!(delay.markdown && delay.description.starts_with("Controls the delay in hours"));
+        let check = def("extensions.autoCheckUpdates").expect("extensions.autoCheckUpdates in schema");
+        assert_eq!((&check.default, &check.control), (&json!(true), &Control::Bool));
+        assert!(check.description.starts_with("When enabled, automatically checks extensions for updates."));
+    }
+
+    #[test]
     fn font_size_def() {
         let d = def("editor.fontSize").expect("editor.fontSize in schema");
         assert_eq!(d.label, "Font Size");

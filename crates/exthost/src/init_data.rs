@@ -32,6 +32,47 @@ pub struct InitParams {
     pub parent_pid: u32,
 }
 
+/// `ExtensionIdentifier`.
+fn identifier(id: &str) -> Value {
+    json!({ "value": id, "_lower": id.to_lowercase() })
+}
+
+/// The identifier and `IExtensionDescription` of `ext`.
+fn description(ext: &ExtDesc) -> (Value, Value) {
+    let identifier = identifier(&ext.id);
+    let mut desc = match ext.manifest.clone() {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    desc.insert("identifier".into(), identifier.clone());
+    desc.insert("extensionLocation".into(), file_uri(&ext.dir));
+    desc.insert("isBuiltin".into(), json!(ext.builtin));
+    desc.insert("isUserBuiltin".into(), json!(false));
+    desc.insert("isUnderDevelopment".into(), json!(false));
+    desc.insert("targetPlatform".into(), json!("undefined"));
+    desc.insert("preRelease".into(), json!(false));
+    (identifier, Value::Object(desc))
+}
+
+/// Code-OSS `IExtensionDescriptionDelta`, the argument of `$deltaExtensions`. `version_id` counts up
+/// from the 1 of `init_data`.
+pub fn extensions_delta(version_id: u64, added: &[ExtDesc], removed: &[String]) -> Value {
+    let to_remove: Vec<Value> = removed.iter().map(|id| identifier(id)).collect();
+    let (ids, descriptions): (Vec<Value>, Vec<Value>) = added.iter().map(description).unzip();
+    let events: Map<String, Value> = added
+        .iter()
+        .map(|e| (e.id.clone(), json!(activation_events(&e.manifest))))
+        .collect();
+    json!({
+        "versionId": version_id,
+        "toRemove": to_remove.clone(),
+        "toAdd": descriptions,
+        "addActivationEvents": events,
+        "myToRemove": to_remove,
+        "myToAdd": ids,
+    })
+}
+
 /// Builds the `IWorkspaceData` payload for `init_data` and `ExtHostWorkspace.$initializeWorkspace`.
 pub fn workspace_dto(w: &WorkspaceDesc) -> Value {
     json!({
@@ -52,22 +93,8 @@ pub fn init_data(p: &InitParams) -> Value {
     let mut my_extensions = Vec::with_capacity(p.extensions.len());
 
     for ext in &p.extensions {
-        let lower = ext.id.to_lowercase();
-        let identifier = json!({ "value": ext.id, "_lower": lower });
-
-        let mut desc = match ext.manifest.clone() {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
-        desc.insert("identifier".into(), identifier.clone());
-        desc.insert("extensionLocation".into(), file_uri(&ext.dir));
-        desc.insert("isBuiltin".into(), json!(ext.builtin));
-        desc.insert("isUserBuiltin".into(), json!(false));
-        desc.insert("isUnderDevelopment".into(), json!(false));
-        desc.insert("targetPlatform".into(), json!("undefined"));
-        desc.insert("preRelease".into(), json!(false));
-
-        all_extensions.push(Value::Object(desc));
+        let (identifier, desc) = description(ext);
+        all_extensions.push(desc);
         activation_map.insert(ext.id.clone(), json!(activation_events(&ext.manifest)));
         my_extensions.push(identifier);
     }
@@ -78,7 +105,7 @@ pub fn init_data(p: &InitParams) -> Value {
         .unwrap_or(&p.global_storage);
 
     json!({
-        "version": "1.143.1",
+        "version": edoctsur_extensions::CODE_OSS_VERSION,
         "parentPid": p.parent_pid,
         "autoStart": true,
         "uiKind": 1,
@@ -117,6 +144,24 @@ pub fn init_data(p: &InitParams) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extensions_delta_has_code_oss_fields() {
+        let added = ExtDesc {
+            id: "acme.new".into(),
+            dir: PathBuf::from("C:/fixture/new"),
+            manifest: json!({"name": "new", "publisher": "acme", "activationEvents": ["onStartupFinished"]}),
+            builtin: false,
+        };
+        let delta = extensions_delta(2, &[added], &["Acme.Old".to_string()]);
+        assert_eq!(delta["versionId"], 2);
+        let old = json!({"value": "Acme.Old", "_lower": "acme.old"});
+        assert_eq!(delta["toRemove"], json!([old]));
+        assert_eq!(delta["myToRemove"], delta["toRemove"]);
+        assert_eq!(delta["toAdd"][0]["identifier"]["value"], "acme.new");
+        assert_eq!(delta["myToAdd"][0]["_lower"], "acme.new");
+        assert_eq!(delta["addActivationEvents"]["acme.new"], json!(["onStartupFinished"]));
+    }
 
     #[test]
     fn init_data_has_spike_fields() {

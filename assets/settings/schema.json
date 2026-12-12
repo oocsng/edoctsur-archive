@@ -240,6 +240,54 @@
    "order": 13
   },
   {
+   "key": "extensions.autoUpdate",
+   "category": "Extensions",
+   "label": "Auto Update",
+   "description": "Controls the automatic update behavior of extensions. The updates are fetched from Open VSX.",
+   "markdown": false,
+   "default": "on",
+   "control": {
+    "kind": "enum",
+    "values": [
+     "on",
+     "off"
+    ],
+    "descriptions": [
+     "Download and install updates automatically only for enabled extensions.",
+     "Extensions are not automatically updated."
+    ],
+    "markdown": false
+   },
+   "order": 25
+  },
+  {
+   "key": "extensions.autoUpdateDelay",
+   "category": "Extensions",
+   "label": "Auto Update Delay",
+   "description": "Controls the delay in hours after an extension update is published before it is automatically installed. Only applies when `#extensions.autoUpdate#` is set to `on`. This delay helps avoid installing potentially problematic updates immediately after release.",
+   "markdown": true,
+   "default": 12,
+   "control": {
+    "kind": "number",
+    "integer": false,
+    "min": 0,
+    "max": null
+   },
+   "order": 26
+  },
+  {
+   "key": "extensions.autoCheckUpdates",
+   "category": "Extensions",
+   "label": "Auto Check Updates",
+   "description": "When enabled, automatically checks extensions for updates. If an extension has an update, it is marked as outdated in the Extensions view. The updates are fetched from Open VSX.",
+   "markdown": false,
+   "default": true,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 24
+  },
+  {
    "key": "workbench.colorTheme",
    "category": "Workbench",
    "label": "Color Theme",
@@ -370,7 +418,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 30
+   "order": 33
   },
   {
    "key": "terminal.integrated.fontSize",
@@ -385,7 +433,7 @@
     "min": 6,
     "max": 100
    },
-   "order": 31
+   "order": 34
   },
   {
    "key": "terminal.integrated.lineHeight",
@@ -400,7 +448,7 @@
     "min": null,
     "max": null
    },
-   "order": 32
+   "order": 35
   },
   {
    "key": "terminal.integrated.cursorStyle",
@@ -423,7 +471,7 @@
     ],
     "markdown": false
    },
-   "order": 27
+   "order": 30
   },
   {
    "key": "terminal.integrated.cursorBlinking",
@@ -435,7 +483,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 26
+   "order": 29
   },
   {
    "key": "terminal.integrated.scrollback",
@@ -450,7 +498,7 @@
     "min": null,
     "max": null
    },
-   "order": 35
+   "order": 38
   },
   {
    "key": "terminal.integrated.copyOnSelection",
@@ -462,7 +510,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 25
+   "order": 28
   },
   {
    "key": "terminal.integrated.rightClickBehavior",
@@ -489,7 +537,7 @@
     ],
     "markdown": false
    },
-   "order": 34
+   "order": 37
   },
   {
    "key": "terminal.integrated.wordSeparators",
@@ -501,7 +549,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 37
+   "order": 40
   },
   {
    "key": "terminal.integrated.defaultProfile.windows",
@@ -513,7 +561,7 @@
    "control": {
     "kind": "defaultProfile"
    },
-   "order": 29
+   "order": 32
   },
   {
    "key": "terminal.integrated.profiles.windows",
@@ -542,7 +590,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 33
+   "order": 36
   },
   {
    "key": "terminal.integrated.useWslProfiles",
@@ -554,7 +602,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 36
+   "order": 39
   },
   {
    "key": "terminal.integrated.cwd",
@@ -566,7 +614,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 28
+   "order": 31
   },
   {
    "key": "terminal.integrated.commandsToSkipShell",
@@ -578,7 +626,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 24
+   "order": 27
   }
  ],
  "toc": [
@@ -673,6 +721,16 @@
       "search.searchOnTypeDebouncePeriod",
       "search.smartCase",
       "search.useIgnoreFiles"
+     ]
+    },
+    {
+     "id": "features/extensions",
+     "label": "Extensions",
+     "children": [],
+     "settings": [
+      "extensions.autoCheckUpdates",
+      "extensions.autoUpdate",
+      "extensions.autoUpdateDelay"
      ]
     },
     {

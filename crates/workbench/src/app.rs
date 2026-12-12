@@ -104,6 +104,9 @@ pub struct Workbench {
     chord_timeout: Option<gpui::Task<()>>,
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
     pub(crate) dialog: Option<crate::dialog::ActiveDialog>,
+    pub(crate) dialog_checked: bool,
+    /// The "Extension Bisect is active" notification.
+    pub(crate) bisect_prompt: Option<u64>,
     pub(crate) language_status_hover: bool,
     pub(crate) command_history: crate::quick_input::CommandHistory,
     pub(crate) context_menu: Option<crate::context_menu::ContextMenu>,
@@ -252,6 +255,8 @@ impl Workbench {
             chord_timeout: None,
             quick: None,
             dialog: None,
+            dialog_checked: false,
+            bisect_prompt: None,
             language_status_hover: false,
             command_history: crate::quick_input::CommandHistory::new(
                 cx.try_global::<CommandPaletteHistoryLimit>().map_or(50, |h| h.0),
@@ -828,12 +833,13 @@ impl Workbench {
 
     /// Schedules extension-host startup activation hooks after the first frame is painted:
     /// `*` on the first frame, `onStartupFinished` 1 s later, and `workspaceContains:` on a background thread.
-    pub(crate) fn start_exthost_hooks(&self, window: &mut Window, _cx: &mut Context<Self>) {
+    pub(crate) fn start_exthost_hooks(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.auxiliary {
             return;
         }
         let folder = self.folder.clone();
-        window.on_next_frame(move |_window, cx| {
+        let workbench = cx.entity().downgrade();
+        window.on_next_frame(move |window, cx| {
             let Some(g) = cx.try_global::<crate::exthost::ExtHostGlobal>() else {
                 return;
             };
@@ -852,32 +858,23 @@ impl Workbench {
             .detach();
 
             if let Some(root) = folder {
-                let svc_ws = svc.clone();
-                cx.spawn(async move |cx| {
-                    let files = cx
-                        .background_spawn(async move {
-                            let cancel = std::sync::atomic::AtomicBool::new(false);
-                            let mut list = edoctsur_search::list_files(
-                                &root,
-                                &edoctsur_search::SearchOptions::default(),
-                                &cancel,
-                            );
-                            list.truncate(20_000);
-                            list
-                        })
-                        .await;
-                    cx.update(|cx| {
-                        svc_ws.update(cx, |s, cx| s.fire_workspace_contains(&files, cx));
-                    });
-                })
-                .detach();
+                svc.update(cx, |s, cx| s.scan_workspace_contains(root, cx));
             }
+
+            // Extension updates are checked only now, after the first frame.
+            if let Some(installed) = cx.try_global::<crate::extensions::InstalledGlobal>().map(|g| g.0.clone()) {
+                installed.update(cx, |s, cx| s.start_update_checks(cx));
+            }
+            let _ = workbench.update(cx, |wb, cx| wb.show_bisect_prompt(window, cx));
         });
     }
 
     /// Runs a command by its VS Code id; false when nothing here handles it.
     pub fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match id {
+            "extension.bisect.start" => self.start_bisect(window, cx),
+            "extension.bisect.next" => self.next_bisect(None, window, cx),
+            "extension.bisect.stop" => self.stop_bisect(window, cx),
             "workbench.action.restartExtensionHost" => {
                 if let Some(g) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
                     let svc = g.0.clone();
@@ -2128,17 +2125,22 @@ pub fn run(folder: Option<PathBuf>) {
         cx.text_system()
             .add_fonts(vec![Cow::Borrowed(include_bytes!("../../../assets/codicons/codicon.ttf").as_slice())])
             .expect("codicon.ttf is a valid font");
-        let mut ext_dirs = vec![(crate::resources::resources_dir().join("extensions"), true)];
-        if let Some(user_dir) = edoctsur_extensions::user_extensions_dir() {
-            ext_dirs.push((user_dir, false));
+        // The extension host keeps global storage, where the disabled extensions are listed.
+        let output_channels = cx.new(|_| crate::exthost::OutputChannels::new());
+        cx.set_global(crate::exthost::OutputChannelsGlobal(output_channels));
+        let exthost = cx.new(|_| crate::exthost::ExtHostService::new());
+        cx.set_global(crate::exthost::ExtHostGlobal(exthost));
+        let user_dir = edoctsur_extensions::user_extensions_dir();
+        if let Some(dir) = &user_dir {
+            for failure in edoctsur_import::install::purge_obsolete(dir) {
+                eprintln!("edoctsur: {failure}");
+            }
         }
-        let (exts, warnings) = edoctsur_extensions::scan(&ext_dirs);
-        for w in &warnings {
-            eprintln!("edoctsur: {w}");
-        }
-        let contribs = edoctsur_extensions::contributions(&exts);
-        cx.set_global(crate::exthost::ExtensionsGlobal(exts));
-        cx.set_global(ContributionsGlobal(contribs.clone()));
+        let builtin_dir = crate::resources::resources_dir().join("extensions");
+        let fetch: crate::extensions::Fetch = std::sync::Arc::new(edoctsur_import::http_get);
+        let installed = cx.new(|cx| crate::extensions::InstalledExtensions::new(builtin_dir, user_dir, fetch, cx));
+        cx.set_global(crate::extensions::InstalledGlobal(installed));
+        let contribs = cx.global::<ContributionsGlobal>().0.clone();
         let wb_settings = crate::settings::load_workbench_settings();
         cx.set_global(CommandPaletteHistoryLimit(wb_settings.command_palette_history));
         let lsp_settings = crate::settings::load_user_settings_json();
@@ -2154,9 +2156,8 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(crate::editor_view::EditorFont::resolve(&font_settings, &cx.text_system().all_font_names(), scale));
         let ext_bindings = crate::keybindings::from_contributions(&contribs.keybindings);
         let extra_cmds: Vec<&str> = contribs.commands.iter().map(|c| c.command.as_str()).collect();
-        let keymap = crate::keybindings::load_user_keymap_with_extensions(ext_bindings, &extra_cmds);
-        cx.set_global(keymap.clone());
-        crate::reload::watch(cx, contribs, crate::settings::Settings { workbench: wb_settings, font: font_settings }, keymap);
+        cx.set_global(crate::keybindings::load_user_keymap_with_extensions(ext_bindings, &extra_cmds));
+        crate::reload::watch(cx, crate::settings::Settings { workbench: wb_settings, font: font_settings });
         cx.set_global(UserSettingsJson(lsp_settings.as_object().cloned().unwrap_or_default()));
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));
@@ -2177,10 +2178,6 @@ pub fn run(folder: Option<PathBuf>) {
             servers
         });
         cx.set_global(crate::lsp::LanguageServersGlobal(lsp));
-        let output_channels = cx.new(|_| crate::exthost::OutputChannels::new());
-        cx.set_global(crate::exthost::OutputChannelsGlobal(output_channels));
-        let exthost = cx.new(|_| crate::exthost::ExtHostService::new());
-        cx.set_global(crate::exthost::ExtHostGlobal(exthost));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 quit_with_lsp_shutdown(cx);

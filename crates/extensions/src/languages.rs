@@ -53,6 +53,10 @@ pub struct LanguageRegistry {
 }
 
 impl LanguageRegistry {
+    pub fn contains(&self, id: &str) -> bool {
+        self.languages.contains_key(id)
+    }
+
     pub fn new(langs: &[LanguageContribution]) -> Self {
         let mut languages = HashMap::new();
         let mut filenames = HashMap::new();

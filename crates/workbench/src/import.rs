@@ -62,7 +62,7 @@ fn same_keybinding(a: &Value, b: &Value) -> bool {
         && field(a, "args") == field(b, "args")
 }
 
-fn format_report(source: Source, lines: &[ReportLine], any_extension_installed: bool) -> String {
+fn format_report(source: Source, lines: &[ReportLine]) -> String {
     let mut out = format!("# Import from {}\n", source.name());
     let sections = [
         (ReportKind::Imported, "Imported"),
@@ -83,9 +83,6 @@ fn format_report(source: Source, lines: &[ReportLine], any_extension_installed: 
                 out.push_str(&format!("- {}: {}\n", line.item, line.note));
             }
         }
-    }
-    if any_extension_installed {
-        out.push_str("\nRestart edoctsur to load newly installed extensions.\n");
     }
     out
 }
@@ -426,7 +423,7 @@ impl Workbench {
         }
 
         if to_install.is_empty() {
-            self.open_import_report(source, &report, false, window, cx);
+            self.open_import_report(source, &report, window, cx);
             return;
         }
 
@@ -469,7 +466,10 @@ impl Workbench {
                 report.extend(ext_lines);
                 wb.import.running = false;
                 wb.import.task = None;
-                wb.open_import_report(source, &report, any_installed, window, cx);
+                if any_installed {
+                    crate::extensions::apply_change(cx);
+                }
+                wb.open_import_report(source, &report, window, cx);
             })
             .ok();
         });
@@ -480,11 +480,10 @@ impl Workbench {
         &mut self,
         source: Source,
         report: &[ReportLine],
-        any_extension_installed: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let md = format_report(source, report, any_extension_installed);
+        let md = format_report(source, report);
         self.open_untitled_text(&md, "markdown", window, cx);
     }
 }
@@ -801,10 +800,10 @@ mod tests {
                     Ok(serde_json::to_vec(&json!({
                         "version": "1.0.0",
                         "targetPlatform": "universal",
-                        "files": { "download": "https://example.test/acme.demo.vsix" }
+                        "files": { "download": "https://open-vsx.org/api/acme/demo/file/acme.demo.vsix" }
                     }))
                     .unwrap())
-                } else if url == "https://example.test/acme.demo.vsix" {
+                } else if url == "https://open-vsx.org/api/acme/demo/file/acme.demo.vsix" {
                     Ok(vsix.clone())
                 } else {
                     Err(format!("unexpected url: {url}"))
@@ -836,10 +835,10 @@ mod tests {
                     Ok(serde_json::to_vec(&json!({
                         "version": "2.0.0",
                         "targetPlatform": "universal",
-                        "files": { "download": "https://example.test/acme.demo.vsix" }
+                        "files": { "download": "https://open-vsx.org/api/acme/demo/file/acme.demo.vsix" }
                     }))
                     .unwrap())
-                } else if url == "https://example.test/acme.demo.vsix" {
+                } else if url == "https://open-vsx.org/api/acme/demo/file/acme.demo.vsix" {
                     Ok(vsix.clone())
                 } else {
                     Err("HTTP 500".to_string())
@@ -877,14 +876,10 @@ mod tests {
             assert!(text.contains("## Skipped"), "missing Skipped: {text}");
             assert!(text.contains("## Not available"), "missing Not available: {text}");
             assert!(text.contains("## Failed"), "missing Failed: {text}");
-            assert_eq!(
-                text.trim_end().lines().last(),
-                Some("Restart edoctsur to load newly installed extensions."),
-                "missing restart line: {text}"
-            );
+            assert!(!text.contains("Restart edoctsur"), "imports apply live: {text}");
         });
 
-        // Empty sections and restart line are omitted when nothing was installed.
+        // Empty sections are omitted.
         let md = format_report(
             Source::Zed,
             &[ReportLine {
@@ -892,14 +887,12 @@ mod tests {
                 item: "settings.json".into(),
                 note: "1 setting".into(),
             }],
-            false,
         );
         assert!(md.contains("# Import from Zed"));
         assert!(md.contains("## Imported"));
         assert!(!md.contains("## Skipped"));
         assert!(!md.contains("## Not available"));
         assert!(!md.contains("## Failed"));
-        assert!(!md.contains("Restart edoctsur"));
     }
 
     #[gpui::test]

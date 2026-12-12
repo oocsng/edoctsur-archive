@@ -15,14 +15,16 @@ pub mod router;
 pub mod status;
 pub mod storage;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use edoctsur_exthost::activation::{self, is_code_extension};
 use edoctsur_exthost::host::{self, Call, HostConfig, HostEvent, HostHandle, StartError};
-use edoctsur_exthost::init_data::{ExtDesc, InitParams, WorkspaceDesc, init_data, workspace_dto};
+use edoctsur_exthost::init_data::{
+    ExtDesc, InitParams, WorkspaceDesc, extensions_delta, init_data, workspace_dto,
+};
 use edoctsur_exthost::locate::locate_code_oss;
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, WeakEntity};
 use serde_json::{Value, json};
@@ -153,7 +155,12 @@ pub struct ExtHostService {
     state: HostState,
     handle: Option<HostHandle>,
     generation: u64,
-    queued_events: Vec<String>,
+    /// Every activation event fired, in order.
+    requested: Vec<String>,
+    /// What the running host was given, by lowercased id.
+    host_extensions: HashMap<String, PathBuf>,
+    activated: HashSet<String>,
+    delta_version: u64,
     crash_tracker: CrashTracker,
     missing_notified: bool,
     storage: storage::ExtensionStorage,
@@ -180,7 +187,10 @@ impl ExtHostService {
             state: HostState::Stopped,
             handle: None,
             generation: 0,
-            queued_events: Vec::new(),
+            requested: Vec::new(),
+            host_extensions: HashMap::new(),
+            activated: HashSet::new(),
+            delta_version: 1,
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
             storage,
@@ -215,7 +225,10 @@ impl ExtHostService {
             state: HostState::Stopped,
             handle: None,
             generation: 0,
-            queued_events: Vec::new(),
+            requested: Vec::new(),
+            host_extensions: HashMap::new(),
+            activated: HashSet::new(),
+            delta_version: 1,
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
             storage,
@@ -432,23 +445,133 @@ impl ExtHostService {
         }
     }
 
+    /// The host has started activating `id`, so it can't be removed without a restart.
+    pub fn mark_activated(&mut self, id: &str) {
+        self.activated.insert(id.to_lowercase());
+    }
+
+    pub fn is_started(&self) -> bool {
+        self.state != HostState::Stopped
+    }
+
+    /// True when the host runs a version of `id` that is disabled, uninstalled or replaced.
+    pub fn needs_restart(&self, id: &str, cx: &App) -> bool {
+        let id = id.to_lowercase();
+        self.activated.contains(&id)
+            && code_extensions(cx)
+                .iter()
+                .find(|e| e.id.to_lowercase() == id)
+                .map(|e| &e.dir)
+                != self.host_extensions.get(&id)
+    }
+
+    /// Code-OSS `_deltaExtensions`: tells the running host what was added and removed. What it has
+    /// activated stays until a restart.
+    pub fn sync_extensions(&mut self, cx: &mut Context<Self>) {
+        let desired = code_extensions(cx);
+        match self.state {
+            // Sent once the host is ready.
+            HostState::Starting => return,
+            HostState::Stopped => {
+                for event in self.requested.clone() {
+                    self.fire(&event, cx);
+                }
+                self.check_workspace_contains(&desired, cx);
+                return;
+            }
+            HostState::Running => {}
+        }
+        let wanted: HashMap<String, &ExtDesc> =
+            desired.iter().map(|e| (e.id.to_lowercase(), e)).collect();
+        let removed: Vec<String> = self
+            .host_extensions
+            .iter()
+            .filter(|(id, dir)| {
+                !self.activated.contains(*id) && wanted.get(*id).map(|e| &e.dir) != Some(*dir)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &removed {
+            self.host_extensions.remove(id);
+        }
+        let added: Vec<ExtDesc> = desired
+            .iter()
+            .filter(|e| !self.host_extensions.contains_key(&e.id.to_lowercase()))
+            .cloned()
+            .collect();
+        if removed.is_empty() && added.is_empty() {
+            return;
+        }
+        for ext in &added {
+            self.host_extensions.insert(ext.id.to_lowercase(), ext.dir.clone());
+        }
+        self.delta_version += 1;
+        let delta = extensions_delta(self.delta_version, &added, &removed);
+        self.call_detached("ExtHostExtensionService", "$deltaExtensions", vec![delta], cx);
+
+        // Code-OSS `_activateAddedExtensionIfNeeded`.
+        let mut events: Vec<String> = Vec::new();
+        for event in added.iter().flat_map(|e| activation::activation_events(&e.manifest)) {
+            if (event == "*" || event == "onStartupFinished" || self.requested.contains(&event))
+                && !events.contains(&event)
+            {
+                events.push(event);
+            }
+        }
+        for event in events {
+            self.send_activate_by_event(&event, cx);
+        }
+        self.check_workspace_contains(&added, cx);
+    }
+
+    /// Lists the folder's files when one of `exts` waits for a `workspaceContains:` match.
+    fn check_workspace_contains(&mut self, exts: &[ExtDesc], cx: &mut Context<Self>) {
+        let waits = exts.iter().any(|e| {
+            activation::activation_events(&e.manifest)
+                .iter()
+                .any(|ev| ev.starts_with("workspaceContains:"))
+        });
+        if let Some(root) = self.folder.clone().filter(|_| waits) {
+            self.scan_workspace_contains(root, cx);
+        }
+    }
+
+    /// Matches `workspaceContains:` against the files of `root`, listed off the UI thread.
+    pub(crate) fn scan_workspace_contains(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let files = cx
+                .background_spawn(async move {
+                    let cancel = std::sync::atomic::AtomicBool::new(false);
+                    let mut list = edoctsur_search::list_files(
+                        &root,
+                        &edoctsur_search::SearchOptions::default(),
+                        &cancel,
+                    );
+                    list.truncate(20_000);
+                    list
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| s.fire_workspace_contains(&files, cx));
+        })
+        .detach();
+    }
+
     /// Fires an activation event. Starts the host lazily if any code extension listens to it.
     pub fn fire(&mut self, event: &str, cx: &mut Context<Self>) {
+        // Remembered for extensions added later and for the next host (Code-OSS
+        // `_allRequestedActivateEvents`).
+        if !self.requested.iter().any(|e| e == event) {
+            self.requested.push(event.to_owned());
+        }
         let exts = code_extensions(cx);
         if activation::matching(&exts, event).is_empty() {
             return;
         }
         match self.state {
-            HostState::Running => {
-                self.send_activate_by_event(event, cx);
-            }
-            HostState::Starting => {
-                self.queued_events.push(event.to_owned());
-            }
-            HostState::Stopped => {
-                self.queued_events.push(event.to_owned());
-                self.start_host(cx);
-            }
+            HostState::Running => self.send_activate_by_event(event, cx),
+            // Sent once the host is ready.
+            HostState::Starting => {}
+            HostState::Stopped => self.start_host(cx),
         }
     }
 
@@ -514,6 +637,8 @@ impl ExtHostService {
     fn stop_current(&mut self) {
         self.generation += 1;
         self.state = HostState::Stopped;
+        self.host_extensions.clear();
+        self.activated.clear();
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
@@ -594,6 +719,13 @@ impl ExtHostService {
         }
         let _ = std::fs::create_dir_all(&logs);
 
+        self.host_extensions = exts
+            .iter()
+            .map(|e| (e.id.to_lowercase(), e.dir.clone()))
+            .collect();
+        self.activated.clear();
+        self.delta_version = 1;
+
         let data = init_data(&InitParams {
             extensions: exts,
             workspace: ws,
@@ -665,7 +797,6 @@ impl ExtHostService {
             }
             Err(err) => {
                 self.state = HostState::Stopped;
-                self.queued_events.clear();
                 self.handle_start_error(err, cx);
             }
         }
@@ -738,10 +869,11 @@ impl ExtHostService {
             vec![initial_delta],
             cx,
         );
-        // 4. Queued activation events in order
-        let queued = std::mem::take(&mut self.queued_events);
-        for ev in queued {
-            self.send_activate_by_event(&ev, cx);
+        // 4. What changed while the host was starting, so that nothing removed gets activated.
+        self.sync_extensions(cx);
+        // 5. The activation events so far, in order
+        for ev in &self.requested {
+            self.send_activate_by_event(ev, cx);
         }
         // Forward any pre-existing non-exthost diagnostics (e.g. from LSP servers).
         let existing_uris = cx
@@ -781,6 +913,8 @@ impl ExtHostService {
     fn handle_exited(&mut self, code: Option<i32>, stderr_tail: String, cx: &mut Context<Self>) {
         self.state = HostState::Stopped;
         self.handle = None;
+        self.host_extensions.clear();
+        self.activated.clear();
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
@@ -831,11 +965,16 @@ impl ExtHostService {
                     wb.run_command("workbench.action.restartExtensionHost", window, cx);
                 }),
             };
+            let bisect_action = NotificationAction {
+                id: "extension.bisect.start",
+                label: "Start Extension Bisect".to_owned(),
+                run: Rc::new(|wb, window, cx| wb.start_bisect(window, cx)),
+            };
             self.notify_workbench(
                 Severity::Error,
                 "Extension host terminated unexpectedly 3 times within the last 5 minutes."
                     .to_owned(),
-                vec![restart_action],
+                vec![bisect_action, restart_action],
                 cx,
             );
         }
@@ -1249,7 +1388,7 @@ mod tests {
         assert_eq!(starts.load(Ordering::SeqCst), 3);
         assert!(wb.read_with(vcx, |wb, _| wb.notifications.items.is_empty()));
 
-        // Crash 3 does NOT auto-restart and shows one Error notification with "Restart Extension Host".
+        // Crash 3 does NOT auto-restart and shows one Error notification with "Start Extension Bisect" and "Restart Extension Host".
         fakes.borrow()[2].send_event(HostEvent::Exited {
             code: Some(1),
             stderr_tail: String::new(),
@@ -1266,8 +1405,8 @@ mod tests {
                 n.message,
                 "Extension host terminated unexpectedly 3 times within the last 5 minutes."
             );
-            assert_eq!(n.actions.len(), 1);
-            assert_eq!(n.actions[0].label, "Restart Extension Host");
+            let labels: Vec<&str> = n.actions.iter().map(|a| a.label.as_str()).collect();
+            assert_eq!(labels, ["Start Extension Bisect", "Restart Extension Host"]);
         });
     }
 

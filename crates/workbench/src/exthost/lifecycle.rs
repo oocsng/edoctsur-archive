@@ -32,7 +32,15 @@ pub fn handle_logger(req: &Request, cx: &mut App) -> Routed {
 
 pub fn handle_extension_service(req: &Request, cx: &mut App) -> Routed {
     match req.method.as_str() {
-        "$onWillActivateExtension" | "$onDidActivateExtension" | "$setPerformanceMarks" => {
+        "$onWillActivateExtension" => {
+            let id = extract_ext_id(req.args.first());
+            if let Some(g) = cx.try_global::<ExtHostGlobal>() {
+                let svc = g.0.clone();
+                svc.update(cx, |s, _| s.mark_activated(&id));
+            }
+            Routed::Now(Ok(Reply::Empty))
+        }
+        "$onDidActivateExtension" | "$setPerformanceMarks" => {
             Routed::Now(Ok(Reply::Empty))
         }
         "$onExtensionActivationError" => {

@@ -501,7 +501,7 @@ fn select_options_and_index(def: &SettingDef, val: &Value, cx: &App) -> (Vec<Sel
 }
 
 /// (settings id, label) of every color theme, sorted by label (localeCompare) like Code-OSS's color theme enum.
-fn sorted_color_themes(cx: &App) -> Vec<(String, String)> {
+pub(crate) fn sorted_color_themes(cx: &App) -> Vec<(String, String)> {
     let mut themes: Vec<(String, String)> = cx
         .try_global::<ContributionsGlobal>()
         .map(|c| {

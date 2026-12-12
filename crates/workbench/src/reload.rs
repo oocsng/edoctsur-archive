@@ -1,10 +1,13 @@
 //! Live settings: polls the user's settings file and system text scale, applying what changed to the running editor.
-use crate::app::{install_icons, load_theme};
+use crate::app::{ContributionsGlobal, UserSettingsJson, install_icons, load_theme};
 use crate::colors::ThemeGlobal;
-use crate::editor_view::{EditorFont, SyntaxGlobal};
+use crate::editor_view::{EditorFont, Syntax, SyntaxGlobal};
 use crate::keymap::Keymap;
 use crate::scale::{UiScale, system_scale, ui_scale};
-use crate::settings::{EditorFontSettings, Reloaded, Settings, reload, user_keybindings_path, user_settings_path};
+use crate::settings::{
+    EditorFontSettings, Reloaded, Settings, parse_workbench_settings, reload, user_keybindings_path,
+    user_settings_path,
+};
 use edoctsur_extensions::Contributions;
 use gpui::{App, px};
 use std::path::Path;
@@ -19,8 +22,8 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
 }
 
 /// Re-reads the settings file, keybindings file and Windows TextScaleFactor whenever any changes and applies the difference.
-/// `current` and `current_keymap` are what the startup code loaded.
-pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut current_keymap: Keymap) {
+/// `current` is what the startup code loaded.
+pub fn watch(cx: &mut App, mut current: Settings) {
     let path = user_settings_path();
     let kb_path = user_keybindings_path();
     let mut last_scale = ui_scale(cx);
@@ -79,27 +82,15 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                     }
                 }
             }
-            let mut reloaded_keymap = None;
+            // `Some(None)` when the keybindings file is gone.
+            let mut keys_text: Option<Option<String>> = None;
             if kb_changed {
                 last_kb = kb_now;
                 if let Some(p) = &kb_path {
-                    let extra_cmds: Vec<&str> = contribs.commands.iter().map(|c| c.command.as_str()).collect();
-                    let next = match std::fs::read_to_string(p) {
-                        Ok(t) => Some(crate::keybindings::reload_with_commands(Some(&t), &current_keymap, &extra_cmds)),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            Some(crate::keybindings::reload_with_commands(None, &current_keymap, &extra_cmds))
-                        }
-                        Err(e) => {
-                            eprintln!("edoctsur: can't read {}: {e}", p.display());
-                            None
-                        }
-                    };
-                    if let Some((km, warnings)) = next {
-                        for w in warnings {
-                            eprintln!("edoctsur: {}: {w}", p.display());
-                        }
-                        current_keymap = km.clone();
-                        reloaded_keymap = Some(km);
+                    match std::fs::read_to_string(p) {
+                        Ok(t) => keys_text = Some(Some(t)),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => keys_text = Some(None),
+                        Err(e) => eprintln!("edoctsur: can't read {}: {e}", p.display()),
                     }
                 }
             }
@@ -113,6 +104,11 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
             }
             let font_settings = current.font.clone();
             cx.update(|cx| {
+                // Read each time: installing or disabling an extension changes them.
+                let contribs = cx
+                    .try_global::<ContributionsGlobal>()
+                    .map(|g| g.0.clone())
+                    .unwrap_or_default();
                 if scale_changed {
                     apply_scale(cx, scale_now, &font_settings);
                 }
@@ -120,6 +116,11 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                     apply(cx, &contribs, r);
                 }
                 if let Some(user_json) = reloaded_user_json {
+                    let updates_changed = cx.try_global::<UserSettingsJson>().is_some_and(|old| {
+                        ["extensions.autoUpdate", "extensions.autoCheckUpdates"]
+                            .iter()
+                            .any(|key| old.0.get(*key) != user_json.get(*key))
+                    });
                     let val = serde_json::Value::Object(user_json.clone());
                     let next_term = crate::settings::terminal_settings_from_json(&val);
                     let profiles_changed = cx
@@ -134,7 +135,10 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                         edoctsur_terminal::refresh_wsl_distros();
                     }
                     cx.set_global(next_term);
-                    cx.set_global(crate::app::UserSettingsJson(user_json));
+                    cx.set_global(UserSettingsJson(user_json));
+                    if updates_changed {
+                        crate::extensions::check_for_updates(cx);
+                    }
                     let next_syntax = cx
                         .try_global::<SyntaxGlobal>()
                         .map(|s| s.0.with_theme_and_settings(&cx.global::<ThemeGlobal>().0, &val));
@@ -149,14 +153,41 @@ pub fn watch(cx: &mut App, contribs: Contributions, mut current: Settings, mut c
                 {
                     eh.update(cx, |svc, cx| svc.notify_configuration_changed(cx));
                 }
-                if let Some(km) = reloaded_keymap {
-                    cx.set_global(km);
+                if let Some(text) = keys_text {
+                    let current_keymap = cx.try_global::<Keymap>().cloned().unwrap_or_default();
+                    let commands: Vec<&str> = contribs.commands.iter().map(|c| c.command.as_str()).collect();
+                    let (keymap, warnings) = crate::keybindings::reload_with_commands(text.as_deref(), &current_keymap, &commands);
+                    for w in warnings {
+                        eprintln!("edoctsur: keybindings.json: {w}");
+                    }
+                    cx.set_global(keymap);
                     cx.refresh_windows();
                 }
             });
         }
     })
     .detach();
+}
+
+/// Reapplies the themes, icons, grammars, languages and keybindings after extensions changed.
+pub(crate) fn apply_contributions(cx: &mut App) {
+    let Some(contribs) = cx.try_global::<ContributionsGlobal>().map(|g| g.0.clone()) else {
+        return;
+    };
+    let user = cx
+        .try_global::<UserSettingsJson>()
+        .map(|u| serde_json::Value::Object(u.0.clone()))
+        .unwrap_or(serde_json::Value::Null);
+    // The settings file is left as it is: a theme that is gone falls back to the default.
+    let wb = parse_workbench_settings(&user.to_string()).unwrap_or_default();
+    let theme = load_theme(&contribs.themes, &wb.color_theme);
+    install_icons(cx, &contribs, wb.icon_theme.as_deref(), theme.kind);
+    cx.set_global(SyntaxGlobal(Arc::new(Syntax::new_with_settings(&contribs, &theme, &user))));
+    cx.set_global(ThemeGlobal(theme));
+    let bindings = crate::keybindings::from_contributions(&contribs.keybindings);
+    let commands: Vec<&str> = contribs.commands.iter().map(|c| c.command.as_str()).collect();
+    cx.set_global(crate::keybindings::load_user_keymap_with_extensions(bindings, &commands));
+    cx.refresh_windows();
 }
 
 /// Updates the UI scale global, re-resolves the editor font at the new scale, updates each window's rem size, and refreshes.
@@ -175,7 +206,7 @@ pub(crate) fn apply(cx: &mut App, contribs: &Contributions, r: &Reloaded) {
     if r.theme {
         let theme = load_theme(&contribs.themes, &wb.color_theme);
         let user_val = cx
-            .try_global::<crate::app::UserSettingsJson>()
+            .try_global::<UserSettingsJson>()
             .map(|u| serde_json::Value::Object(u.0.clone()))
             .unwrap_or(serde_json::Value::Null);
         let syntax = cx

@@ -150,6 +150,10 @@ impl Syntax {
         self.lang_semantic_enabled.get(language).copied()
     }
 
+    pub fn has_language(&self, id: &str) -> bool {
+        self.languages.contains(id)
+    }
+
     pub fn detect_language(&self, path: &Path, first_line: &str) -> String {
         self.languages.detect(&path.to_string_lossy(), first_line).to_owned()
     }
@@ -264,6 +268,11 @@ impl ViewLanguage {
     }
 
     /// Switches to another `Syntax` with the same grammars: the cache holds resolved colours, so it starts over.
+    /// False when `syntax` knows other languages and grammars, not just other colours.
+    pub fn same_languages(&self, syntax: &Syntax) -> bool {
+        self.syntax.as_ref().is_some_and(|old| Arc::ptr_eq(&old.languages, &syntax.languages))
+    }
+
     pub fn set_syntax(&mut self, syntax: Arc<Syntax>, buffer: &mut Buffer) {
         buffer.take_line_edits();
         self.cache = TokenCache::new(buffer.line_count());

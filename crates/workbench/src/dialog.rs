@@ -2,6 +2,7 @@
 
 use crate::app::Workbench;
 use crate::colors::{color, color_or, hsla, rgba_or};
+use crate::controls::checkbox;
 use crate::icons::icon;
 use crate::notifications::Severity;
 use crate::scale::ui_scale;
@@ -24,6 +25,8 @@ pub(crate) struct ActiveDialog {
     pub message: String,
     pub detail: Option<String>,
     pub buttons: Vec<String>,
+    /// Label and state of a checkbox under the detail.
+    pub checkbox: Option<(String, bool)>,
     pub focused: usize,
     focus: FocusHandle,
     prev_focus: Option<FocusHandle>,
@@ -77,6 +80,7 @@ pub fn show_dialog(
         message,
         detail,
         buttons,
+        checkbox: None,
         focused: 0,
         focus,
         prev_focus,
@@ -87,6 +91,13 @@ pub fn show_dialog(
 }
 
 impl Workbench {
+    /// Gives the dialog just shown a checkbox; `dialog_checked` holds its state once closed.
+    pub(crate) fn add_dialog_checkbox(&mut self, label: &str, checked: bool) {
+        if let Some(dlg) = self.dialog.as_mut() {
+            dlg.checkbox = Some((label.to_owned(), checked));
+        }
+    }
+
     pub(crate) fn close_dialog(
         &mut self,
         choice: Option<usize>,
@@ -94,6 +105,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if let Some(mut dlg) = self.dialog.take() {
+            self.dialog_checked = dlg.checkbox.as_ref().is_some_and(|c| c.1);
             dlg.resolve(choice);
             if let Some(prev) = dlg.prev_focus.take() {
                 window.focus(&prev, cx);
@@ -205,6 +217,18 @@ impl Workbench {
             })
             .collect();
 
+        let check_row = dlg.checkbox.as_ref().map(|(label, checked)| {
+            let toggle = checkbox("dialog-checkbox", *checked, cx)
+                .debug_selector(|| "dialog-checkbox".into())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(c) = this.dialog.as_mut().and_then(|d| d.checkbox.as_mut()) {
+                        c.1 = !c.1;
+                        cx.notify();
+                    }
+                }));
+            div().flex().items_center().pt(px(12.0 * s)).child(toggle).child(label.clone())
+        });
+
         let has_detail = dlg.detail.is_some();
         let message_text = dlg.message.clone();
         let detail_text = dlg.detail.clone().unwrap_or_else(|| dlg.message.clone());
@@ -315,7 +339,8 @@ impl Workbench {
                                                 .line_height(px(20.0 * s))
                                                 .whitespace_normal()
                                                 .child(detail_text),
-                                        ),
+                                        )
+                                        .children(check_row),
                                 ),
                         )
                         // Buttons row

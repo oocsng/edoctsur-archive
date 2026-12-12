@@ -104,6 +104,24 @@
   },
   {
    "query": "font",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -332,6 +350,24 @@
   },
   {
    "query": "font size",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -555,6 +591,24 @@
   {
    "query": "find",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -788,6 +842,24 @@
   },
   {
    "query": "loop",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1016,6 +1088,24 @@
   },
   {
    "query": "seed",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1244,6 +1334,24 @@
   },
   {
    "query": "search",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1472,6 +1580,24 @@
   },
   {
    "query": "exclude",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1700,6 +1826,24 @@
   },
   {
    "query": "theme",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
    "key": "workbench.colorTheme",
    "matchType": 192,
    "keyMatchScore": 0
@@ -1923,6 +2067,24 @@
   {
    "query": "color theme",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2156,6 +2318,24 @@
   },
   {
    "query": "delay",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2379,6 +2559,24 @@
   {
    "query": "format on save",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2612,6 +2810,24 @@
   },
   {
    "query": "ignore",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2840,6 +3056,24 @@
   },
   {
    "query": "suggest",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3063,6 +3297,24 @@
   {
    "query": "history",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -3296,6 +3548,24 @@
   },
   {
    "query": "editor.fontSize",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3524,6 +3794,24 @@
   },
   {
    "query": "fontsize",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3752,6 +4040,24 @@
   },
   {
    "query": "quick",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3980,6 +4286,24 @@
   },
   {
    "query": "semantic",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4203,6 +4527,24 @@
   {
    "query": "max",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -4436,6 +4778,24 @@
   },
   {
    "query": "xyz",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4659,6 +5019,24 @@
   {
    "query": "smart",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -4892,6 +5270,24 @@
   },
   {
    "query": "on",
+   "key": "extensions.autoUpdate",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
    "key": "workbench.colorTheme",
    "matchType": 4,
    "keyMatchScore": 0
@@ -5120,6 +5516,24 @@
   },
   {
    "query": "selection",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5348,6 +5762,24 @@
   },
   {
    "query": "word sep",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5572,6 +6004,24 @@
    "query": "files",
    "key": "files.exclude",
    "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
    "keyMatchScore": 0
   },
   {
@@ -5804,6 +6254,24 @@
   },
   {
    "query": "search exclude",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6032,6 +6500,24 @@
   },
   {
    "query": "seed search",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6260,6 +6746,24 @@
   },
   {
    "query": "loop font",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6488,6 +6992,24 @@
   },
   {
    "query": "font find",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6711,6 +7233,24 @@
   {
    "query": "search delay",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -6944,6 +7484,24 @@
   },
   {
    "query": "quick delay",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7167,6 +7725,24 @@
   {
    "query": "format file",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -7400,6 +7976,24 @@
   },
   {
    "query": "editor find",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7628,6 +8222,24 @@
   },
   {
    "query": "size font",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7851,6 +8463,24 @@
   {
    "query": "theme icon color",
    "key": "files.exclude",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "extensions.autoUpdate",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "extensions.autoUpdateDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "extensions.autoCheckUpdates",
    "matchType": 0,
    "keyMatchScore": 0
   },

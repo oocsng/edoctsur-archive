@@ -1,4 +1,7 @@
+use crate::engine::is_engine_valid;
+use crate::gallery::asset;
 use crate::install::{Installed, extract, live_folders};
+use edoctsur_extensions::CODE_OSS_VERSION;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
@@ -75,7 +78,7 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
 }
 
 /// A version of an extension on Open VSX.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Meta {
     pub id: String,
     pub version: String,
@@ -83,6 +86,9 @@ pub struct Meta {
     pub sha256: Option<String>,
     pub manifest: String,
     pub target_platform: Option<String>,
+    /// When this version was published (ISO 8601).
+    pub published: Option<String>,
+    pub pre_release: bool,
 }
 
 /// The version of `id` to install: the newest release, or with `pre_release` the newest of all.
@@ -94,8 +100,8 @@ pub fn latest(
     newest(id, &|| Ok(pre_release), fetch)
 }
 
-/// As `latest`; `pre_release` is only asked when the newest of all is a pre-release, and its
-/// error fails the lookup.
+/// As `latest`; `pre_release` is only asked when the newest of all is a pre-release or doesn't fit
+/// this `engines.vscode`, and its error fails the lookup.
 /// Matches Code-OSS `abstractExtensionManagementService.ts:708-790`.
 pub(crate) fn newest(
     id: &str,
@@ -132,14 +138,25 @@ pub(crate) fn newest(
         },
         Err(err) => return Err(err),
     };
-    if top["preRelease"] != true || pre_release()? {
+    let compatible = |v: &Value| {
+        v["engines"]["vscode"]
+            .as_str()
+            .is_none_or(|engine| engine.is_empty() || is_engine_valid(engine))
+    };
+    let (top_pre, top_ok) = (top["preRelease"] == true, compatible(&top));
+    if top_ok && !top_pre {
+        return meta(id_lower, &top);
+    }
+    let pre_release = pre_release()?;
+    if top_ok && pre_release {
         return meta(id_lower, &top);
     }
 
-    // The newest release is somewhere below; only the query lists `preRelease` per version.
+    // The newest one that fits is somewhere below; only the query lists `preRelease` per version.
     // shortcut: platform builds are searched before universal ones, so a history that moved
     // from platform builds to universal ones gives the older release; compare both then.
     let query_id = format!("{namespace}.{name}").replace('+', "%2B");
+    let mut has_release = !top_pre;
     for platform in platforms {
         let mut offset = 0;
         loop {
@@ -151,8 +168,12 @@ pub(crate) fn newest(
                 .as_array()
                 .ok_or("Invalid Open VSX metadata: no extensions.")?;
             // Newest first.
-            if let Some(release) = versions.iter().find(|v| v["preRelease"] != true) {
-                return meta(id_lower, release);
+            for version in versions {
+                let release = version["preRelease"] != true;
+                has_release |= release;
+                if (release || pre_release) && compatible(version) {
+                    return meta(id_lower, version);
+                }
             }
             offset += versions.len() as u64;
             if versions.is_empty() || offset >= page["totalSize"].as_u64().unwrap_or(0) {
@@ -160,9 +181,14 @@ pub(crate) fn newest(
             }
         }
     }
-    let display_name = top["displayName"].as_str().unwrap_or(&id_lower);
+    if !pre_release && !has_release {
+        let display_name = top["displayName"].as_str().unwrap_or(&id_lower);
+        return Err(format!(
+            "Can't install release version of '{display_name}' extension because it has no release version."
+        ));
+    }
     Err(format!(
-        "Can't install release version of '{display_name}' extension because it has no release version."
+        "Can't install '{id_lower}' extension because it is not compatible with the current version of edoctsur (version {CODE_OSS_VERSION})."
     ))
 }
 
@@ -197,6 +223,8 @@ fn meta(id: String, meta: &Value) -> Result<Meta, String> {
         sha256: file("sha256"),
         manifest: file("manifest").unwrap_or_default(),
         target_platform: target_platform(meta),
+        published: meta["timestamp"].as_str().map(str::to_string),
+        pre_release: meta["preRelease"] == true,
         id,
     })
 }
@@ -210,10 +238,10 @@ pub fn install_meta(
     ext_dir: &Path,
     fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<Installed, String> {
-    let vsix = fetch(&meta.download)?;
+    let vsix = asset(&meta.download, fetch)?;
     if let Some(url) = &meta.sha256 {
         // The published file is the hex digest, optionally followed by a file name.
-        let published = fetch(url)?;
+        let published = asset(url, fetch)?;
         let actual = format!("{:x}", Sha256::digest(&vsix));
         if !String::from_utf8_lossy(&published)
             .split_whitespace()
@@ -286,7 +314,7 @@ pub(crate) mod tests {
         format!(
             r#"{{"displayName":"Demo","version":"{version}","preRelease":{pre_release},
                 "targetPlatform":"{platform}",
-                "files":{{"download":"https://example.invalid/{version}.vsix"}}}}"#
+                "files":{{"download":"https://open-vsx.org/api/f/{version}.vsix"}}}}"#
         )
     }
 
@@ -344,7 +372,7 @@ pub(crate) mod tests {
         let meta = latest("Acme.Demo", false, &fetch).unwrap();
         assert_eq!(meta.version, "1.5.0");
         assert_eq!(meta.id, "acme.demo");
-        assert_eq!(meta.download, "https://example.invalid/1.5.0.vsix");
+        assert_eq!(meta.download, "https://open-vsx.org/api/f/1.5.0.vsix");
         assert_eq!(meta.target_platform, None);
         assert_eq!(asked.take(), [WIN, PLAIN, &list("universal", 0)]);
 
@@ -402,6 +430,50 @@ pub(crate) mod tests {
             Err("Can't install release version of 'Demo' extension because it has no release version.".into())
         );
         assert_eq!(latest("acme.demo", true, &fetch).unwrap().version, "0.1.0");
+    }
+
+    fn engine_build(version: &str, pre_release: bool, engine: &str) -> String {
+        build(version, pre_release, "universal")
+            .replacen('{', &format!(r#"{{"engines":{{"vscode":"{engine}"}},"#), 1)
+    }
+
+    #[test]
+    fn newest_compatible_version_is_picked() {
+        let asked = RefCell::new(Vec::new());
+        let versions = list("universal", 0);
+        let top = engine_build("3.0.0", false, "^1.200.0");
+        let pages = [
+            (PLAIN, top.clone()),
+            (
+                &*versions,
+                page(
+                    3,
+                    &[
+                        top.clone(),
+                        engine_build("2.5.0", true, "^1.100.0"),
+                        engine_build("2.0.0", false, "^1.100.0"),
+                    ],
+                ),
+            ),
+        ];
+        let fetch = recorded(&pages, &asked);
+        assert_eq!(latest("acme.demo", false, &fetch).unwrap().version, "2.0.0");
+        assert_eq!(latest("acme.demo", true, &fetch).unwrap().version, "2.5.0");
+    }
+
+    #[test]
+    fn no_compatible_version_at_all() {
+        let asked = RefCell::new(Vec::new());
+        let versions = list("universal", 0);
+        let top = engine_build("3.0.0", false, "^1.200.0");
+        let pages = [
+            (PLAIN, top.clone()),
+            (&*versions, page(1, std::slice::from_ref(&top))),
+        ];
+        assert_eq!(
+            latest("acme.demo", false, &recorded(&pages, &asked)),
+            Err("Can't install 'acme.demo' extension because it is not compatible with the current version of edoctsur (version 1.143.1).".into())
+        );
     }
 
     #[test]
@@ -516,10 +588,10 @@ pub(crate) mod tests {
             ),
             (
                 "https://open-vsx.org/api/a/b",
-                Ok(br#"{"version":"1.2.3","targetPlatform":"universal","files":{"download":"https://example.invalid/a.b-1.2.3.vsix"}}"#.to_vec()),
+                Ok(br#"{"version":"1.2.3","targetPlatform":"universal","files":{"download":"https://open-vsx.org/api/f/a.b-1.2.3.vsix"}}"#.to_vec()),
             ),
             (
-                "https://example.invalid/a.b-1.2.3.vsix",
+                "https://open-vsx.org/api/f/a.b-1.2.3.vsix",
                 Ok(vsix),
             ),
         ]);
@@ -563,10 +635,10 @@ pub(crate) mod tests {
         let responses: HashMap<&str, Result<Vec<u8>, String>> = HashMap::from([
             (
                 "https://open-vsx.org/api/a/b/win32-x64",
-                Ok(br#"{"version":"1.2.3","targetPlatform":"win32-x64","files":{"download":"https://example.invalid/a.b-win.vsix"}}"#.to_vec()),
+                Ok(br#"{"version":"1.2.3","targetPlatform":"win32-x64","files":{"download":"https://open-vsx.org/api/f/a.b-win.vsix"}}"#.to_vec()),
             ),
             (
-                "https://example.invalid/a.b-win.vsix",
+                "https://open-vsx.org/api/f/a.b-win.vsix",
                 Ok(win_vsix),
             ),
             (
@@ -575,10 +647,10 @@ pub(crate) mod tests {
             ),
             (
                 "https://open-vsx.org/api/c/d",
-                Ok(br#"{"version":"2.0.0","targetPlatform":"universal","files":{"download":"https://example.invalid/c.d-uni.vsix"}}"#.to_vec()),
+                Ok(br#"{"version":"2.0.0","targetPlatform":"universal","files":{"download":"https://open-vsx.org/api/f/c.d-uni.vsix"}}"#.to_vec()),
             ),
             (
-                "https://example.invalid/c.d-uni.vsix",
+                "https://open-vsx.org/api/f/c.d-uni.vsix",
                 Ok(uni_vsix),
             ),
         ]);
@@ -622,9 +694,9 @@ pub(crate) mod tests {
                 ),
                 (
                     "https://open-vsx.org/api/a/b",
-                    Ok(br#"{"version":"1.0.0","targetPlatform":"universal","files":{"download":"https://example.invalid/bad.vsix"}}"#.to_vec()),
+                    Ok(br#"{"version":"1.0.0","targetPlatform":"universal","files":{"download":"https://open-vsx.org/api/f/bad.vsix"}}"#.to_vec()),
                 ),
-                ("https://example.invalid/bad.vsix", Ok(vsix)),
+                ("https://open-vsx.org/api/f/bad.vsix", Ok(vsix)),
             ]);
 
             let res = install("a.b", &ext_dir, &|url| {
@@ -668,10 +740,10 @@ pub(crate) mod tests {
             ),
             (
                 "https://open-vsx.org/api/a/b",
-                Ok(br#"{"version":"1.0.0","targetPlatform":"universal","files":{"download":"https://example.invalid/a.b.vsix"}}"#.to_vec()),
+                Ok(br#"{"version":"1.0.0","targetPlatform":"universal","files":{"download":"https://open-vsx.org/api/f/a.b.vsix"}}"#.to_vec()),
             ),
             (
-                "https://example.invalid/a.b.vsix",
+                "https://open-vsx.org/api/f/a.b.vsix",
                 Err("connection reset".into()),
             ),
         ]);

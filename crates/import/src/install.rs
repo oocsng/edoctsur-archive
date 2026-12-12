@@ -1,7 +1,11 @@
 //! `.vsix` install, dependency and pack resolution, and uninstall through `.obsolete`.
 
-use crate::openvsx::{ExtAction, classify, installed, is_safe_segment};
+use crate::engine::is_engine_valid;
+use crate::gallery::{Fetch, text_asset};
+use crate::openvsx::{ExtAction, Meta, classify, installed, is_safe_segment, latest};
+use edoctsur_extensions::{CODE_OSS_VERSION, Extension};
 use serde_json::{Map, Value};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Seek};
@@ -137,6 +141,169 @@ fn microsoft_only(replacement: Option<&str>) -> String {
     }
 }
 
+/// `resolve` against Open VSX, every id in the root's channel. The second value holds what to
+/// install, with `install_meta`, in the plan's order.
+pub fn plan_gallery(
+    root: &str,
+    pre_release: bool,
+    ext_dir: &Path,
+    fetch: &Fetch<'_>,
+) -> Result<(Plan, Vec<Meta>), String> {
+    let found = RefCell::new(HashMap::new());
+    let plan = resolve(root, ext_dir, &|id| {
+        let meta = latest(id, pre_release, fetch)?;
+        let manifest = serde_json::from_str(&text_asset(&meta.manifest, fetch)?)
+            .map_err(|e| format!("Invalid manifest of '{id}': {e}"))?;
+        found.borrow_mut().insert(id.to_string(), meta);
+        Ok(manifest)
+    })?;
+    let mut found = found.into_inner();
+    let metas = plan.install.iter().filter_map(|id| found.remove(id)).collect();
+    Ok((plan, metas))
+}
+
+/// `id` and the installed members of its pack, recursively; built-ins are left alone.
+/// Code-OSS `getAllPackedExtensions`.
+pub fn pack_closure<'a>(id: &str, installed: &'a [Extension]) -> Vec<&'a Extension> {
+    let user = |id: &str| {
+        installed
+            .iter()
+            .find(|e| !e.builtin && e.id.eq_ignore_ascii_case(id))
+    };
+    let mut set: Vec<&Extension> = user(id).into_iter().collect();
+    let mut next = 0;
+    while let Some(ext) = set.get(next).copied() {
+        for member in names(ext, "extensionPack").filter_map(user) {
+            if !set.iter().any(|e| e.id == member.id) {
+                set.push(member);
+            }
+        }
+        next += 1;
+    }
+    set
+}
+
+fn names<'a>(ext: &'a Extension, key: &str) -> impl Iterator<Item = &'a str> {
+    let list = ext.manifest.get(key).and_then(Value::as_array);
+    list.into_iter().flatten().filter_map(Value::as_str)
+}
+
+fn depends_on(ext: &Extension, id: &str) -> bool {
+    names(ext, "extensionDependencies").any(|dep| dep.eq_ignore_ascii_case(id))
+}
+
+fn display_name(ext: &Extension) -> &str {
+    ["displayName", "name"]
+        .iter()
+        .find_map(|key| ext.manifest[key].as_str().filter(|s| !s.is_empty()))
+        .unwrap_or(&ext.id)
+}
+
+/// `'A'`, `'A' and 'B'`, or `'A', 'B' and other`, with the verb and noun as Code-OSS words them.
+fn who(dependents: &[&Extension], others: &str) -> String {
+    let name = |i: usize| display_name(dependents[i]);
+    match dependents.len() {
+        1 => format!("'{}' extension depends", name(0)),
+        2 => format!("'{}' and '{}' extensions depend", name(0), name(1)),
+        _ => format!("'{}', '{}' {others} depend", name(0), name(1)),
+    }
+}
+
+/// Refuses when one of `others` outside `set` depends on a member of it. `set[0]` is what the
+/// user asked to uninstall. The messages are `getDependentsErrorMessage`'s.
+pub fn check_dependents(set: &[&Extension], others: &[&Extension]) -> Result<(), String> {
+    for ext in set {
+        let left: Vec<&Extension> = others
+            .iter()
+            .copied()
+            .filter(|o| depends_on(o, &ext.id) && !set.iter().any(|s| s.id == o.id))
+            .collect();
+        if left.is_empty() {
+            continue;
+        }
+        let root = set[0];
+        let name = display_name(root);
+        return Err(if ext.id == root.id {
+            format!(
+                "Cannot uninstall '{name}' extension. {} on this.",
+                who(&left, "and other extension")
+            )
+        } else {
+            // Code-OSS has a stray space after "extension" in the one-dependent message.
+            let space = if left.len() == 1 { " " } else { "" };
+            format!(
+                "Cannot uninstall '{name}' extension{space}. It includes uninstalling '{}' extension and {} on this.",
+                display_name(ext),
+                who(&left, "and other extensions")
+            )
+        });
+    }
+    Ok(())
+}
+
+/// Everything "Uninstall All" removes, and the question to ask first.
+/// Code-OSS `extensionsWorkbenchService.uninstall`.
+pub fn uninstall_all<'a>(
+    mut set: Vec<&'a Extension>,
+    others: &[&'a Extension],
+) -> (Vec<&'a Extension>, Option<String>) {
+    let mut dependents = Vec::new();
+    let mut next = 0;
+    while let Some(ext) = set.get(next).copied() {
+        for &other in others {
+            if depends_on(other, &ext.id) && !set.iter().any(|s| s.id == other.id) {
+                dependents.push(other);
+                set.push(other);
+            }
+        }
+        next += 1;
+    }
+    let prompt = (!dependents.is_empty()).then(|| {
+        format!(
+            "Cannot uninstall '{}' extension alone. {} on this. Do you want to uninstall all these extensions?",
+            display_name(set[0]),
+            who(&dependents, "and other extensions")
+        )
+    });
+    (set, prompt)
+}
+
+/// Everything "Disable All" turns off, and the questions to ask first, in order. `set` is what the
+/// user asked to disable (`set[0]`) with its pack; `enabled` is every enabled extension.
+/// Code-OSS `extensionsWorkbenchService.checkAndSetEnablement`.
+pub fn disable_all<'a>(
+    set: Vec<&'a Extension>,
+    enabled: &[&'a Extension],
+) -> (Vec<&'a Extension>, Vec<String>) {
+    let mut all = set.clone();
+    let mut level = set;
+    let mut questions = Vec::new();
+    loop {
+        let dependents: Vec<&Extension> = enabled
+            .iter()
+            .copied()
+            .filter(|e| !all.iter().any(|a| a.id == e.id) && level.iter().any(|l| depends_on(e, &l.id)))
+            .collect();
+        // Named in the question: the first of this level that something depends on.
+        let asked = level.iter().find_map(|of| {
+            let by: Vec<&Extension> = dependents.iter().copied().filter(|d| depends_on(d, &of.id)).collect();
+            (!by.is_empty()).then_some((*of, by))
+        });
+        let Some((of, by)) = asked else {
+            return (all, questions);
+        };
+        questions.push(format!(
+            "Cannot disable '{}' extension alone. {} on this. Do you want to disable all these extensions?",
+            display_name(of),
+            who(&by, "and other extensions")
+        ));
+        all.extend(&dependents);
+        let parent = level[0];
+        level = dependents;
+        level.push(parent);
+    }
+}
+
 /// Installs a local `.vsix` file.
 pub fn install_vsix(file: &Path, ext_dir: &Path) -> Result<Installed, String> {
     let file = fs::File::open(file).map_err(|e| format!("Failed to open VSIX: {e}"))?;
@@ -262,6 +429,14 @@ pub(crate) fn extract<R: Read + Seek>(
         return Err("VSIX invalid: package.json has no valid publisher or version.".into());
     }
     let id = format!("{publisher}.{name}");
+    if let Some(engine) = package["engines"]["vscode"].as_str()
+        && !engine.is_empty()
+        && !is_engine_valid(engine)
+    {
+        return Err(format!(
+            "Unable to install extension '{id}' as it is not compatible with VS Code '{CODE_OSS_VERSION}'."
+        ));
+    }
     if expect.is_some_and(|(want_id, want_version)| want_id != id || want_version != version) {
         return Err(format!(
             "Cannot install '{id}' extension because of manifest mismatch with Marketplace"
@@ -747,11 +922,11 @@ mod tests {
     }
 
     fn served(vsix: Vec<u8>, sha256: String) -> impl Fn(&str) -> Result<Vec<u8>, String> {
-        let meta = br#"{"version":"1.0.0","targetPlatform":"universal","files":{"download":"https://example.invalid/d.vsix","sha256":"https://example.invalid/d.sha256","manifest":"https://example.invalid/package.json"}}"#;
+        let meta = br#"{"version":"1.0.0","targetPlatform":"universal","files":{"download":"https://open-vsx.org/api/f/d.vsix","sha256":"https://open-vsx.org/api/f/d.sha256","manifest":"https://open-vsx.org/api/f/package.json"}}"#;
         let responses: HashMap<&str, Vec<u8>> = HashMap::from([
             ("https://open-vsx.org/api/acme/demo", meta.to_vec()),
-            ("https://example.invalid/d.vsix", vsix),
-            ("https://example.invalid/d.sha256", sha256.into_bytes()),
+            ("https://open-vsx.org/api/f/d.vsix", vsix),
+            ("https://open-vsx.org/api/f/d.sha256", sha256.into_bytes()),
         ]);
         move |url| responses.get(url).cloned().ok_or_else(|| "HTTP 404".into())
     }
@@ -762,7 +937,7 @@ mod tests {
         let ext_dir = dir.path().join("extensions");
         let fetch = served(package("demo", "1.0.0"), "0".repeat(64));
         let meta = latest("acme.demo", false, &fetch).unwrap();
-        assert_eq!(meta.manifest, "https://example.invalid/package.json");
+        assert_eq!(meta.manifest, "https://open-vsx.org/api/f/package.json");
         assert_eq!(
             install_meta(&meta, &ext_dir, &fetch),
             Err("The downloaded extension is corrupt.".to_string())
@@ -798,6 +973,188 @@ mod tests {
         assert!(folder.join("marker").exists());
         assert!(installed(dir.path(), "acme.demo"));
         assert!(!dir.path().join(".obsolete").exists());
+    }
+
+    fn engine_package(engine: &str) -> Vec<u8> {
+        let json = format!(
+            r#"{{"publisher":"Acme","name":"demo","version":"1.0.0","engines":{{"vscode":"{engine}"}}}}"#
+        );
+        build_vsix(&[("extension/package.json", json.as_bytes())])
+    }
+
+    #[test]
+    fn incompatible_engine_refused() {
+        let dir = tempdir().unwrap();
+        let ext_dir = dir.path().join("extensions");
+        let message = "Unable to install extension 'acme.demo' as it is not compatible with VS Code '1.143.1'.";
+        let file = vsix_file(&dir, &engine_package("^1.200.0"));
+        assert_eq!(install_vsix(&file, &ext_dir), Err(message.to_string()));
+        let vsix = engine_package("^1.200.0");
+        let sum = format!("{:x}", Sha256::digest(&vsix));
+        let fetch = served(vsix, sum);
+        let meta = latest("acme.demo", false, &fetch).unwrap();
+        assert_eq!(install_meta(&meta, &ext_dir, &fetch), Err(message.to_string()));
+        assert!(!ext_dir.exists());
+    }
+
+    #[test]
+    fn off_host_download_urls_are_not_followed() {
+        let dir = tempdir().unwrap();
+        let mut meta = Meta {
+            id: "acme.demo".into(),
+            version: "1.0.0".into(),
+            download: "https://example.invalid/d.vsix".into(),
+            sha256: None,
+            manifest: String::new(),
+            target_platform: None,
+            published: None,
+            pre_release: false,
+        };
+        let never = |url: &str| -> Result<Vec<u8>, String> { panic!("fetched {url}") };
+        assert!(install_meta(&meta, dir.path(), &never).unwrap_err().starts_with("Not an Open VSX URL"));
+        meta.download = "https://open-vsx.org/api/d.vsix".into();
+        meta.sha256 = Some("http://open-vsx.org/api/d.sha256".into());
+        let first_only = |url: &str| -> Result<Vec<u8>, String> {
+            assert_eq!(url, "https://open-vsx.org/api/d.vsix");
+            Ok(Vec::new())
+        };
+        assert!(install_meta(&meta, dir.path(), &first_only).unwrap_err().starts_with("Not an Open VSX URL"));
+    }
+
+    #[test]
+    fn dependencies_resolve_in_the_roots_channel() {
+        let dir = tempdir().unwrap();
+        let api = "https://open-vsx.org/api";
+        let version = |name: &str, v: &str, pre: bool| {
+            format!(
+                r#"{{"version":"{v}","preRelease":{pre},"files":{{"download":"{api}/{name}/{v}.vsix","manifest":"{api}/{name}/{v}/package.json"}}}}"#
+            )
+        };
+        let mut pages: HashMap<String, String> = HashMap::new();
+        for name in ["root", "dep"] {
+            pages.insert(format!("{api}/acme/{name}"), version(name, "2.0.0", true));
+            pages.insert(
+                format!("{api}/v2/-/query?extensionId=acme.{name}&includeAllVersions=true&targetPlatform=universal&size=1000&offset=0"),
+                format!(r#"{{"totalSize":2,"extensions":[{},{}]}}"#, version(name, "2.0.0", true), version(name, "1.0.0", false)),
+            );
+        }
+        for v in ["1.0.0", "2.0.0"] {
+            pages.insert(format!("{api}/root/{v}/package.json"), r#"{"extensionDependencies":["acme.dep"]}"#.into());
+            pages.insert(format!("{api}/dep/{v}/package.json"), "{}".into());
+        }
+        let fetch = |url: &str| pages.get(url).map(|p| p.clone().into_bytes()).ok_or_else(|| "HTTP 404".into());
+        for (pre, want) in [(false, "1.0.0"), (true, "2.0.0")] {
+            let (plan, metas) = plan_gallery("Acme.Root", pre, dir.path(), &fetch).unwrap();
+            assert_eq!(plan.install, ["acme.dep", "acme.root"]);
+            let got: Vec<_> = metas.iter().map(|m| (m.id.as_str(), m.version.as_str())).collect();
+            assert_eq!(got, [("acme.dep", want), ("acme.root", want)]);
+        }
+    }
+
+    fn ext(id: &str, display: &str, deps: &[&str], pack: &[&str]) -> Extension {
+        Extension {
+            id: id.into(),
+            dir: PathBuf::from(id),
+            builtin: false,
+            manifest: json!({"name": id, "displayName": display, "extensionDependencies": deps, "extensionPack": pack}),
+        }
+    }
+
+    fn ids(set: &[&Extension]) -> Vec<String> {
+        set.iter().map(|e| e.id.clone()).collect()
+    }
+
+    #[test]
+    fn uninstalling_a_pack_takes_its_members() {
+        let mut built_in = ext("a.builtin", "Built", &[], &[]);
+        built_in.builtin = true;
+        let all = [
+            ext("a.pack", "Pack", &[], &["A.Member", "a.inner", "a.builtin", "a.absent"]),
+            ext("a.member", "Member", &[], &[]),
+            ext("a.inner", "Inner", &[], &["a.leaf", "a.pack"]),
+            ext("a.leaf", "Leaf", &[], &[]),
+            built_in,
+            ext("a.other", "Other", &[], &[]),
+        ];
+        assert_eq!(ids(&pack_closure("a.pack", &all)), ["a.pack", "a.member", "a.inner", "a.leaf"]);
+        assert_eq!(ids(&pack_closure("a.other", &all)), ["a.other"]);
+        assert!(pack_closure("a.builtin", &all).is_empty());
+    }
+
+    #[test]
+    fn dependents_refuse_with_code_oss_messages() {
+        let all = [
+            ext("a.base", "Base", &[], &[]),
+            ext("a.one", "One", &["A.Base"], &[]),
+            ext("a.two", "Two", &["a.base"], &[]),
+            ext("a.three", "Three", &["a.base"], &[]),
+            ext("a.pack", "Pack", &[], &["a.base"]),
+        ];
+        let refs: Vec<&Extension> = all.iter().collect();
+        let check = |set: &[usize], others: &[usize]| {
+            let set: Vec<_> = set.iter().map(|&i| refs[i]).collect();
+            let others: Vec<_> = others.iter().map(|&i| refs[i]).collect();
+            check_dependents(&set, &others)
+        };
+        assert_eq!(check(&[0], &[0]), Ok(()));
+        assert_eq!(check(&[0], &[1]), Err("Cannot uninstall 'Base' extension. 'One' extension depends on this.".into()));
+        assert_eq!(check(&[0], &[1, 2]), Err("Cannot uninstall 'Base' extension. 'One' and 'Two' extensions depend on this.".into()));
+        assert_eq!(check(&[0], &[1, 2, 3]), Err("Cannot uninstall 'Base' extension. 'One', 'Two' and other extension depend on this.".into()));
+        assert_eq!(check(&[0, 1], &[1]), Ok(()));
+        assert_eq!(check(&[4, 0], &[1]), Err("Cannot uninstall 'Pack' extension . It includes uninstalling 'Base' extension and 'One' extension depends on this.".into()));
+        assert_eq!(check(&[4, 0], &[1, 2]), Err("Cannot uninstall 'Pack' extension. It includes uninstalling 'Base' extension and 'One' and 'Two' extensions depend on this.".into()));
+        assert_eq!(check(&[4, 0], &[1, 2, 3]), Err("Cannot uninstall 'Pack' extension. It includes uninstalling 'Base' extension and 'One', 'Two' and other extensions depend on this.".into()));
+    }
+
+    #[test]
+    fn uninstall_all_asks_about_transitive_dependents() {
+        let all = [
+            ext("a.base", "Base", &[], &[]),
+            ext("a.one", "One", &["a.base"], &[]),
+            ext("a.two", "Two", &["a.one"], &[]),
+        ];
+        let refs: Vec<&Extension> = all.iter().collect();
+        let (set, prompt) = uninstall_all(vec![refs[0]], &refs);
+        assert_eq!(ids(&set), ["a.base", "a.one", "a.two"]);
+        assert_eq!(prompt.unwrap(), "Cannot uninstall 'Base' extension alone. 'One' and 'Two' extensions depend on this. Do you want to uninstall all these extensions?");
+        assert_eq!(uninstall_all(vec![refs[2]], &refs).1, None);
+    }
+
+    #[test]
+    fn disabling_asks_as_code_oss() {
+        let all = [
+            ext("a.base", "Base", &[], &[]),
+            ext("a.one", "One", &["A.Base"], &[]),
+            ext("a.two", "Two", &["a.base"], &[]),
+            ext("a.three", "Three", &["a.base"], &[]),
+            ext("a.top", "Top", &["a.one"], &[]),
+            ext("a.pack", "Pack", &[], &["a.base", "a.member"]),
+            ext("a.member", "Member", &["a.base"], &[]),
+        ];
+        let refs: Vec<&Extension> = all.iter().collect();
+        let ask = |set: &[usize], enabled: &[usize]| {
+            let set: Vec<_> = set.iter().map(|&i| refs[i]).collect();
+            let enabled: Vec<_> = enabled.iter().map(|&i| refs[i]).collect();
+            let (set, questions) = disable_all(set, &enabled);
+            (ids(&set), questions)
+        };
+        let question = |of: &str, rest: &str| {
+            format!("Cannot disable '{of}' extension alone. {rest} on this. Do you want to disable all these extensions?")
+        };
+        assert_eq!(ask(&[0], &[0]).1, Vec::<String>::new());
+        assert_eq!(ask(&[0], &[0, 1]).1, [question("Base", "'One' extension depends")]);
+        assert_eq!(ask(&[0], &[0, 1, 2]).1, [question("Base", "'One' and 'Two' extensions depend")]);
+        assert_eq!(ask(&[0], &[0, 1, 2, 3]).1, [question("Base", "'One', 'Two' and other extensions depend")]);
+        // Each level asks again about what depends on the previous one.
+        assert_eq!(
+            ask(&[0], &[0, 1, 4]),
+            (
+                vec!["a.base".to_string(), "a.one".into(), "a.top".into()],
+                vec![question("Base", "'One' extension depends"), question("One", "'Top' extension depends")]
+            )
+        );
+        // A pack member needing another member of the same set isn't asked about.
+        assert_eq!(ask(&[5, 0, 6], &[0, 5, 6]).1, Vec::<String>::new());
     }
 
     #[test]

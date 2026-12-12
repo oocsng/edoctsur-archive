@@ -155,20 +155,25 @@ pub fn icon_path(
     Ok(path)
 }
 
-/// What to install, with `install_meta`, for each installed `(id, version)` that has a newer
-/// version on its channel. An id that can't be checked is left out.
-pub fn updates(installed: &[(String, String)], fetch: &Fetch<'_>) -> Vec<Meta> {
+/// What to install, with `install_meta`, for each installed `(id, version, pre_release)` that has a
+/// newer version on its channel; the answer's `pre_release` is that channel. An id that can't be
+/// checked is left out.
+pub fn updates(installed: &[(String, String, bool)], fetch: &Fetch<'_>) -> Vec<Meta> {
     installed
         .iter()
-        .filter_map(|(id, current)| update_for(id, current, fetch))
+        .filter_map(|(id, current, pre_release)| update_for(id, current, *pre_release, fetch))
         .collect()
 }
 
-fn update_for(id: &str, current: &str, fetch: &Fetch<'_>) -> Option<Meta> {
+fn update_for(id: &str, current: &str, pre_release: bool, fetch: &Fetch<'_>) -> Option<Meta> {
     let base = api_url(id).ok()?;
-    // The installed version's channel. One the gallery doesn't know (a local VSIX) is a release;
-    // any other failure skips the id, so an update never moves someone off pre-releases.
+    // The installed channel: the one remembered, else the installed version's. One the gallery
+    // doesn't know (a local VSIX) is a release; any other failure skips the id, so an update never
+    // moves someone off pre-releases.
     let on_pre_release = || {
+        if pre_release {
+            return Ok(true);
+        }
         if !is_safe_segment(current) {
             return Ok(false);
         }
@@ -178,9 +183,14 @@ fn update_for(id: &str, current: &str, fetch: &Fetch<'_>) -> Option<Meta> {
             Err(e) => Err(e),
         }
     };
-    let meta = newest(id, &on_pre_release, fetch).ok()?;
+    let mut meta = newest(id, &on_pre_release, fetch).ok()?;
     let (new, release) = version_key(&meta.version)?;
-    (release && (new, release) > version_key(current)?).then_some(meta)
+    if !release || (new, release) <= version_key(current)? {
+        return None;
+    }
+    // A release taken on the pre-release channel stays on that channel.
+    meta.pre_release = meta.pre_release || on_pre_release().ok()?;
+    Some(meta)
 }
 
 /// `major.minor.patch[-pre][+build]` as a sortable key; a release sorts after its pre-releases.
@@ -230,7 +240,7 @@ fn json(url: &str, fetch: &Fetch<'_>) -> Result<Value, String> {
 }
 
 /// Asset URLs come from gallery JSON, so only the gallery's own are fetched.
-fn asset(url: &str, fetch: &Fetch<'_>) -> Result<Vec<u8>, String> {
+pub(crate) fn asset(url: &str, fetch: &Fetch<'_>) -> Result<Vec<u8>, String> {
     if !url
         .strip_prefix(API)
         .is_some_and(|rest| rest.starts_with('/'))
@@ -467,7 +477,7 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
-    fn installed(items: &[(&str, &str)]) -> Vec<(String, String)> {
+    fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
         items
             .iter()
             .map(|(id, v)| (id.to_string(), v.to_string()))
@@ -482,7 +492,8 @@ mod tests {
     }
 
     fn offered(have: &[(&str, &str)], fetch: &Fetch<'_>) -> Vec<(String, String)> {
-        updates(&installed(have), fetch)
+        let have: Vec<_> = have.iter().map(|(id, v)| (id.to_string(), v.to_string(), false)).collect();
+        updates(&have, fetch)
             .into_iter()
             .map(|m| (m.id, m.version))
             .collect()
@@ -516,7 +527,7 @@ mod tests {
         ];
         assert_eq!(
             offered(&have, &serve(&pages)),
-            installed(&[
+            pairs(&[
                 ("a.native", "1.10.0"),
                 ("a.newer", "1.10.0"),
                 ("a.final", "2.0.0")
@@ -547,12 +558,12 @@ mod tests {
         // On a pre-release: the newest of all.
         assert_eq!(
             offered(&[("a.b", "1.1.0")], &fetch),
-            installed(&[("a.b", "1.3.0")])
+            pairs(&[("a.b", "1.3.0")])
         );
         // On a release, or a version the gallery doesn't know (a local VSIX): the newest release.
         assert_eq!(
             offered(&[("a.b", "1.0.0")], &fetch),
-            installed(&[("a.b", "1.2.0")])
+            pairs(&[("a.b", "1.2.0")])
         );
         assert_eq!(offered(&[("a.b", "1.2.0")], &fetch), []);
         // The channel can't be read: offer nothing, or auto-update would leave the pre-releases.
@@ -563,6 +574,19 @@ mod tests {
             fetch(url)
         };
         assert_eq!(offered(&[("a.b", "1.1.0")], &flaky), []);
+    }
+
+    #[test]
+    fn a_stored_pre_release_channel_stays() {
+        let top = meta("3.0.0", true);
+        let release = meta("2.5.0", false);
+        let pages = [("https://open-vsx.org/api/a/b", top.as_str())];
+        let found = updates(&[("a.b".into(), "2.0.0".into(), true)], &serve(&pages));
+        assert_eq!((found[0].version.as_str(), found[0].pre_release), ("3.0.0", true));
+        // A release on top keeps the channel too.
+        let pages = [("https://open-vsx.org/api/a/b", release.as_str())];
+        let found = updates(&[("a.b".into(), "2.0.0".into(), true)], &serve(&pages));
+        assert_eq!((found[0].version.as_str(), found[0].pre_release), ("2.5.0", true));
     }
 
     #[test]
@@ -577,7 +601,7 @@ mod tests {
         assert_eq!(text_asset(url, &down), Err("connection reset".into()));
         let dir = tempdir().unwrap();
         assert!(icon_path("a.b", "1.0.0", url, dir.path(), &down).is_err());
-        assert_eq!(updates(&installed(&[("a.b", "1.0.0")]), &down), []);
+        assert_eq!(updates(&[("a.b".into(), "1.0.0".into(), false)], &down), []);
 
         // A proxy's error page, or an error object, is not a result.
         for body in ["<html>", r#"{"error":"down"}"#] {
@@ -606,7 +630,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let icon = hit.icon.as_deref().unwrap();
         icon_path(&hit.id, &hit.version, icon, dir.path(), &crate::http_get).unwrap();
-        let old = installed(&[(&hit.id, "0.0.1")]);
+        let old = [(hit.id.clone(), "0.0.1".to_string(), false)];
         assert_eq!(updates(&old, &crate::http_get).len(), 1);
     }
 }
