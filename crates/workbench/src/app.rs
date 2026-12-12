@@ -882,6 +882,7 @@ impl Workbench {
                 if let Some(g) = cx.try_global::<crate::exthost::ExtHostGlobal>() {
                     let svc = g.0.clone();
                     svc.update(cx, |s, cx| s.restart(cx));
+                    crate::exthost::decorations::clear_editors(self, cx);
                 }
             }
             "workbench.action.toggleSidebarVisibility" => self.layout.sidebar_visible = !self.layout.sidebar_visible,

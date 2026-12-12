@@ -287,6 +287,20 @@ fn handle_register(req: &Request, wb: &mut Workbench, cx: &mut Context<Workbench
     Routed::Now(Ok(Reply::Empty))
 }
 
+/// Code-OSS (MainThreadTextEditors.dispose) drops extension decorations from every editor when the host goes away.
+pub(crate) fn clear_editors(wb: &Workbench, cx: &mut Context<Workbench>) {
+    for content in wb.area.content.values() {
+        if let TabContent::Text(view) = content {
+            view.update(cx, |v, cx| {
+                if !v.decorations.is_empty() {
+                    v.decorations.clear();
+                    cx.notify();
+                }
+            });
+        }
+    }
+}
+
 fn handle_remove(req: &Request, wb: &mut Workbench, cx: &mut Context<Workbench>) -> Routed {
     let Some(key) = req.args.first().and_then(Value::as_str) else {
         return Routed::Now(Err("missing decoration key".into()));
@@ -1143,5 +1157,30 @@ mod tests {
 
         let after_remove = view.read_with(vcx, |v, cx| resolved(v, 0, cx));
         assert!(after_remove.is_empty());
+
+        // A crash drops every editor's decorations (Code-OSS MainThreadTextEditors.dispose); a restarted host
+        // numbering its types from 1 again must not bring the old ranges back.
+        for (req, method, args) in [
+            (13, "$registerTextEditorDecorationType", vec![json!("acme.trailing"), json!("TextEditorDecorationType1"), json!({ "backgroundColor": "#ff0000" })]),
+            (14, "$trySetDecorationsFast", vec![json!(ed_id), json!("TextEditorDecorationType1"), json!([1, 12, 1, 15])]),
+        ] {
+            fake.send_event(HostEvent::Request(Request { req, actor: "MainThreadTextEditors", method: method.into(), args, buffers: vec![] }));
+        }
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, cx| resolved(v, 0, cx)).len(), 1);
+        fake.send_event(HostEvent::Exited { code: Some(1), stderr_tail: String::new() });
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.decorations.is_empty()), "crash must clear editor decorations");
+        let fake2 = host_slot.lock().unwrap().take().expect("restarted host");
+        fake2.send_event(HostEvent::Ready);
+        fake2.send_event(HostEvent::Request(Request {
+            req: 1,
+            actor: "MainThreadTextEditors",
+            method: "$registerTextEditorDecorationType".into(),
+            args: vec![json!("acme.trailing"), json!("TextEditorDecorationType1"), json!({ "backgroundColor": "#00ff00" })],
+            buffers: vec![],
+        }));
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, cx| resolved(v, 0, cx)).is_empty(), "old ranges came back under a reused key");
     }
 }

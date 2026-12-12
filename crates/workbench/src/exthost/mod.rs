@@ -788,6 +788,9 @@ impl ExtHostService {
         self.decorations.clear();
         self.providers.clear();
         self.clear_ext_diagnostics(cx);
+        if let Some((_, wb)) = self.workbench.clone() {
+            let _ = wb.update(cx, |wb, cx| decorations::clear_editors(wb, cx));
+        }
         self.status.clear();
         self.quick_open.clear();
 
