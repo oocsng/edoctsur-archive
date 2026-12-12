@@ -268,7 +268,9 @@ impl Workbench {
         let fg = color(cx, "statusBar.foreground");
         let hover_bg = color(cx, "statusBarItem.hoverBackground");
         let hover_fg = color_or(cx, &["statusBarItem.hoverForeground", "statusBar.foreground"]);
-        let (errors, warnings) = self.all_diagnostics(cx).counts();
+        let diags = self.all_diagnostics(cx);
+        let (errors, warnings) = diags.counts();
+        let infos = diags.info_count();
 
         let (ext_left, ext_right): (Vec<ExtStatusEntry>, Vec<ExtStatusEntry>) = cx
             .try_global::<ExtHostGlobal>()
@@ -289,6 +291,8 @@ impl Workbench {
             .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
             .collect();
 
+        let mut right_rest = right;
+        let language_mode = right_rest.pop();
         let lang_statuses = self.active_language_statuses(cx);
         let lang_status_el = (!lang_statuses.is_empty()).then(|| {
             let ic = language_status_icon(&lang_statuses);
@@ -350,6 +354,11 @@ impl Workbench {
                             .child(div().debug_selector(move || format!("status-bar-errors:{errors}")).child(errors.to_string()))
                             .child(icon("warning", 16. * s, fg))
                             .child(div().debug_selector(move || format!("status-bar-warnings:{warnings}")).child(warnings.to_string()))
+                            // Code-OSS adds the info count only when there are infos.
+                            .when(infos > 0, |d| {
+                                d.child(icon("info", 16. * s, fg))
+                                    .child(div().debug_selector(move || format!("status-bar-infos:{infos}")).child(infos.to_string()))
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.run_command("workbench.actions.view.problems", window, cx);
                             })),
@@ -376,8 +385,10 @@ impl Workbench {
                 div()
                     .h_full()
                     .flex()
-                    .children(right.into_iter().map(|t| item(s, hover_bg, hover_fg).child(t)))
+                    // Code-OSS anchors the language status just left of the language mode item.
+                    .children(right_rest.into_iter().map(|t| item(s, hover_bg, hover_fg).child(t)))
                     .children(lang_status_el)
+                    .children(language_mode.map(|t| item(s, hover_bg, hover_fg).child(t)))
                     .children(ext_right_els)
                     .child(
                         edge_item(s, hover_bg, hover_fg)

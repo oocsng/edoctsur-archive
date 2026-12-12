@@ -454,21 +454,26 @@ pub fn handle(
         )
     };
 
-    let override_id = if scope_to_language == Some(false) {
-        None
-    } else {
-        overrides
-            .and_then(|o| o.get("overrideIdentifier"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
+    let override_id = overrides
+        .and_then(|o| o.get("overrideIdentifier"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    // Code-OSS (MainThreadConfiguration._updateValue): without scopeToLanguage, the language
+    // section is used only when it already holds this key in the target file.
+    let lang_key_for = |text: &str| -> Option<String> {
+        let id = override_id?;
+        let section = format!("[{id}]");
+        match scope_to_language {
+            Some(true) => Some(section),
+            Some(false) => None,
+            None => parse_settings_json(text).get(&section).and_then(|s| s.get(key)).is_some().then_some(section),
+        }
     };
-
-    let lang_key = override_id.map(|id| format!("[{id}]"));
     let write_res = match target {
         Some(TARGET_USER | TARGET_USER_LOCAL | TARGET_APPLICATION | TARGET_USER_REMOTE) => {
             let res = wb.edit_user_file_with(
                 UserFile::Settings,
-                |text| apply_json_setting(text, lang_key.as_deref(), key, value),
+                |text| apply_json_setting(text, lang_key_for(text).as_deref(), key, value),
                 window,
                 cx,
             );
@@ -491,7 +496,7 @@ pub fn handle(
             edit_workspace_settings_file(
                 wb,
                 &ws_file,
-                |text| apply_json_setting(text, lang_key.as_deref(), key, value),
+                |text| apply_json_setting(text, lang_key_for(text).as_deref(), key, value),
                 cx,
             )
         }
@@ -798,6 +803,36 @@ mod tests {
         assert!(keys.contains(&"removed.key"), "got {keys:?}");
         assert!(!keys.contains(&"errorLens.enabled"), "got {keys:?}");
         assert_eq!(diff["overrides"], json!([["csv", ["editor.wordWrap"]]]));
+    }
+
+    /// Code Spell Checker scopes its "Add to user settings" update to the document's language; Code-OSS
+    /// still writes the top-level key unless that language section already has it.
+    #[gpui::test]
+    fn language_override_used_only_when_section_has_key(cx: &mut TestAppContext) {
+        let user_dir = temp_dir("update_lang_scope");
+        let settings_path = user_dir.join("settings.json");
+        std::fs::write(&settings_path, "{\n    \"[csv]\": { \"cSpell.words\": [\"a\"] }\n}\n").unwrap();
+        let (_eh, _wb, fakes, vcx) = setup_host(cx, user_dir.clone(), None, Contributions::default());
+        for (req, key) in [(11, "cSpell.userWords"), (12, "cSpell.words")] {
+            fakes.borrow()[0].send_event(HostEvent::Request(Request {
+                req,
+                actor: "MainThreadConfiguration",
+                method: "$updateConfigurationOption".into(),
+                args: vec![json!(TARGET_USER), json!(key), json!(["b"]), json!({ "overrideIdentifier": "csv" }), Value::Null],
+                buffers: vec![],
+            }));
+            vcx.run_until_parked();
+            while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+                if let FakeHostCmd::Call { reply, .. } = cmd {
+                    reply.send(Ok(Reply::Empty));
+                }
+            }
+        }
+        let disk = parse_settings_json(&std::fs::read_to_string(&settings_path).unwrap());
+        assert_eq!(disk["cSpell.userWords"], json!(["b"]), "no section had it: top level");
+        assert_eq!(disk["[csv]"].get("cSpell.userWords"), None);
+        assert_eq!(disk["[csv]"]["cSpell.words"], json!(["b"]), "the section had it: stays scoped");
+        assert_eq!(disk.get("cSpell.words"), None);
     }
 
     #[gpui::test]

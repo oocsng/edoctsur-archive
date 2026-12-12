@@ -124,6 +124,10 @@ impl Diagnostics {
         (errors, warnings)
     }
 
+    pub fn info_count(&self) -> usize {
+        self.by_uri.values().flatten().filter(|d| d.severity == Some(DiagnosticSeverity::INFORMATION)).count()
+    }
+
     pub fn at(&self, path: &Path, pos: Position) -> Vec<&Diagnostic> {
         let p = (pos.line, pos.column);
         self.for_path(path)
@@ -240,6 +244,7 @@ mod tests {
         );
 
         assert_eq!(store.counts(), (3, 3));
+        assert_eq!(store.info_count(), 1);
 
         // Replacing one file updates the totals.
         store.set(path_to_uri(a), None, Vec::new());

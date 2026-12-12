@@ -235,7 +235,6 @@ impl CodeActionsState {
         let hover_fg = color_or(cx, &["list.hoverForeground", "menu.foreground"]);
         let sel_border = rgba_or(cx, &["menu.selectionBorder"]).map(hsla);
         let bulb_fg = color(cx, "editorLightBulb.foreground");
-        let autofix_fg = color_or(cx, &["editorLightBulbAutoFix.foreground", "editorLightBulb.foreground"]);
 
         let est_h = menu.groups.len() as f32 * HEADER_HEIGHT * scale
             + menu.items.len() as f32 * ROW_HEIGHT * scale
@@ -276,9 +275,9 @@ impl CodeActionsState {
                 let item = &menu.items[idx];
                 let focused = idx == menu.focus;
                 let text_color = if focused { hover_fg } else { fg };
+                // Code-OSS's action list shows the plain bulb for every quick fix; only the gutter marks preferred ones.
                 let (glyph, icon_color) = match (item.group, item.preferred) {
-                    (ActionGroup::QuickFix, true) => ("lightbulb-autofix", autofix_fg),
-                    (ActionGroup::QuickFix, false) => ("lightbulb", bulb_fg),
+                    (ActionGroup::QuickFix, _) => ("lightbulb", bulb_fg),
                     (ActionGroup::Refactor, _) => ("wrench", text_color),
                     (ActionGroup::Source, _) => ("symbol-event", text_color),
                     (ActionGroup::Other, _) => ("lightbulb", text_color),

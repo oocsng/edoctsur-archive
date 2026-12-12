@@ -440,15 +440,12 @@ impl EditorView {
                 let mut after_end_x = w;
                 for d in &l.decos {
                     if let Some(after) = &d.after {
-                        let base = l.x_at(d.cols.end);
-                        let start_x = if d.cols.end == col_len(&l.text) {
-                            after_end_x
-                        } else {
-                            base
-                        };
+                        // A whole-line decoration's after-text goes at the line end, as in VS Code.
+                        let at_eol = d.whole_line || d.cols.end == col_len(&l.text);
+                        let start_x = if at_eol { after_end_x } else { l.x_at(d.cols.end) };
                         let inj_w = f32::from(shape_inject(window, &font, after, fg).width);
                         let end_x = start_x + after.margin_left_px + inj_w;
-                        if d.cols.end == col_len(&l.text) {
+                        if at_eol {
                             after_end_x = end_x;
                         }
                         w = w.max(end_x);
@@ -552,6 +549,8 @@ impl EditorView {
                     let (x0, x1) = (l.x_at(r.start.column), l.x_at(r.end.column));
                     window.paint_quad(quad(Bounds::new(point(text_x + px(x0), y), size(px(x1 - x0), lh)), 0.0, match_bg, 1.0, match_border, gpui::BorderStyle::Solid));
                 }
+                // Inline decoration backgrounds live in the text runs; gpui paints them only on request.
+                let _ = l.shaped.paint_background(point(text_x, y), lh, TextAlign::Left, None, window, cx);
                 for d in &l.decos {
                     if let Some(border) = d.border {
                         let rect = if d.whole_line {
@@ -571,7 +570,8 @@ impl EditorView {
                 for d in &l.decos {
                     if let Some(before) = &d.before {
                         let shaped_inj = shape_inject(window, &font, before, fg);
-                        let x = text_x + px(l.x_at(d.cols.start) + before.margin_left_px);
+                        let start = if d.whole_line { 0.0 } else { l.x_at(d.cols.start) };
+                        let x = text_x + px(start + before.margin_left_px);
                         if let Some(bg) = before.background {
                             window.paint_quad(fill(Bounds::new(point(x, y), size(shaped_inj.width, lh)), bg));
                         }
@@ -579,18 +579,15 @@ impl EditorView {
                     }
                     if let Some(after) = &d.after {
                         let shaped_inj = shape_inject(window, &font, after, fg);
-                        let base_x = if d.cols.end == line_cols {
-                            after_eol_x
-                        } else {
-                            l.x_at(d.cols.end)
-                        };
+                        let at_eol = d.whole_line || d.cols.end == line_cols;
+                        let base_x = if at_eol { after_eol_x } else { l.x_at(d.cols.end) };
                         let x_px = base_x + after.margin_left_px;
                         let x = text_x + px(x_px);
                         if let Some(bg) = after.background {
                             window.paint_quad(fill(Bounds::new(point(x, y), size(shaped_inj.width, lh)), bg));
                         }
                         let _ = shaped_inj.paint(point(x, y), lh, TextAlign::Left, None, window, cx);
-                        if d.cols.end == line_cols {
+                        if at_eol {
                             after_eol_x = x_px + f32::from(shaped_inj.width);
                         }
                     }
