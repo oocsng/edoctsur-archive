@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -49,7 +49,13 @@ pub fn scan(dirs: &[(PathBuf, bool)]) -> (Vec<Extension>, Vec<String>) {
         }
         subdirs.sort();
 
+        let removed = obsolete(&root_abs);
         for ext_dir in subdirs {
+            let name = ext_dir.file_name().and_then(OsStr::to_str).unwrap_or_default();
+            // Uninstalled or replaced, and (in user folders) install scratch directories.
+            if removed.contains(name) || (!*builtin && name.starts_with('.')) {
+                continue;
+            }
             let Some(ext) = load_extension(&ext_dir, *builtin, &mut warnings) else {
                 continue;
             };
@@ -67,6 +73,19 @@ pub fn scan(dirs: &[(PathBuf, bool)]) -> (Vec<Extension>, Vec<String>) {
     }
 
     (exts, warnings)
+}
+
+/// The folders of `root` listed in its `.obsolete` file (Code-OSS's `{"<folder>": true}`):
+/// uninstalled or replaced, awaiting deletion.
+pub fn obsolete(root: &Path) -> HashSet<String> {
+    std::fs::read(root.join(".obsolete"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<HashMap<String, Value>>(&bytes).ok())
+        .into_iter()
+        .flatten()
+        .filter(|(_, removed)| *removed == Value::Bool(true))
+        .map(|(folder, _)| folder)
+        .collect()
 }
 
 fn load_extension(ext_dir: &Path, builtin: bool, warnings: &mut Vec<String>) -> Option<Extension> {
@@ -161,6 +180,24 @@ mod tests {
         assert_eq!(resolve_user_extensions_dir(true, None, None), None);
         assert_eq!(resolve_user_extensions_dir(false, Some(OsStr::new("C:\\Profile")), None), None);
         assert_eq!(resolve_user_extensions_dir(true, Some(OsStr::new("")), None), None);
+    }
+
+    #[test]
+    fn obsolete_and_dot_folders_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["a.old-1.0.0", "a.new-1.0.0", ".temp"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+            let name = folder.trim_start_matches('.').replace('.', "-");
+            std::fs::write(
+                dir.path().join(folder).join("package.json"),
+                format!(r#"{{"publisher":"a","name":"{name}"}}"#),
+            )
+            .unwrap();
+        }
+        std::fs::write(dir.path().join(".obsolete"), r#"{"a.old-1.0.0":true}"#).unwrap();
+        let (exts, _) = scan(&[(dir.path().to_path_buf(), false)]);
+        let found: Vec<_> = exts.iter().map(|e| e.dir.file_name().unwrap()).collect();
+        assert_eq!(found, ["a.new-1.0.0"]);
     }
 
     #[test]

@@ -4,8 +4,8 @@ use crate::json_edit::{Seg, detect_format, set_property};
 use crate::notifications::Severity;
 use crate::quick_input::{QuickAction, QuickItem};
 use edoctsur_import::{
-    ExtAction, Found, Import, ReportKind, ReportLine, Source, classify, detect, http_get, install,
-    installed, parse_jsonc, read_vscode, read_zed,
+    ExtAction, Found, Import, ReportKind, ReportLine, Source, classify, detect, http_get, install_meta,
+    installed, latest, parse_jsonc, read_vscode, read_zed,
 };
 use gpui::{AppContext, Context, Window};
 use serde_json::Value;
@@ -439,7 +439,10 @@ impl Workbench {
                     let mut lines = Vec::new();
                     let mut any_installed = false;
                     for id in to_install {
-                        match install(&id, &ext_dir, &*fetch) {
+                        match latest(&id, &*fetch)
+                            .and_then(|meta| install_meta(&meta, &ext_dir, &*fetch))
+                            .map(|done| done.version)
+                        {
                             Ok(ver) => {
                                 any_installed = true;
                                 lines.push(ReportLine {

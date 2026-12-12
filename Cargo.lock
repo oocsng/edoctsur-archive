@@ -1262,6 +1262,7 @@ dependencies = [
  "edoctsur-extensions",
  "jsonc-parser",
  "serde_json",
+ "sha2",
  "tempfile",
  "ureq",
  "zip",

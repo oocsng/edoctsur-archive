@@ -9,6 +9,7 @@ publish = false
 edoctsur-extensions = { path = "../extensions" }
 jsonc-parser = { version = "0.34", features = ["serde"] }
 serde_json = "1"
+sha2 = "0.10.9"
 ureq = "3"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 
