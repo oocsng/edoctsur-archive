@@ -1,5 +1,6 @@
 //! Import settings, keybindings, snippets and extensions from other editors.
 
+pub mod gallery;
 pub mod install;
 mod openvsx;
 mod source;
