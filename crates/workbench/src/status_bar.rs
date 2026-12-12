@@ -286,10 +286,16 @@ impl Workbench {
             .iter()
             .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
             .collect();
-        let ext_right_els: Vec<AnyElement> = ext_right
-            .iter()
-            .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
-            .collect();
+        // Code-OSS's editor items span priorities 100.5 (selection) to 100.1 (mode); higher sits further left.
+        // shortcut: an extension item between 100.1 and 100.5 goes after the editor items, split them if one shows up.
+        let (ext_right_before, ext_right_after): (Vec<AnyElement>, Vec<AnyElement>) = {
+            let (before, after): (Vec<&ExtStatusEntry>, Vec<&ExtStatusEntry>) =
+                ext_right.iter().partition(|e| e.priority > 100.5);
+            let render = |v: Vec<&ExtStatusEntry>, cx: &mut Context<Self>| {
+                v.into_iter().map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx)).collect()
+            };
+            (render(before, cx), render(after, cx))
+        };
 
         let mut right_rest = right;
         let language_mode = right_rest.pop();
@@ -385,11 +391,12 @@ impl Workbench {
                 div()
                     .h_full()
                     .flex()
+                    .children(ext_right_before)
                     // Code-OSS anchors the language status just left of the language mode item.
                     .children(right_rest.into_iter().map(|t| item(s, hover_bg, hover_fg).child(t)))
                     .children(lang_status_el)
                     .children(language_mode.map(|t| item(s, hover_bg, hover_fg).child(t)))
-                    .children(ext_right_els)
+                    .children(ext_right_after)
                     .child(
                         edge_item(s, hover_bg, hover_fg)
                             .id("status-bar-notifications")

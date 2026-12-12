@@ -4,7 +4,7 @@ use crate::editor_view::{EditorFont, EditorView, scrollbar_width};
 use crate::markdown;
 use crate::scale::ui_scale;
 use edoctsur_text::Position;
-use gpui::{
+use gpui::{StyledText, TextRun, 
     AnyElement, App, Bounds, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Pixels, Point, StatefulInteractiveElement, Styled, Task, canvas, div, px,
 };
@@ -143,8 +143,9 @@ impl ActiveHover {
                 }
                 let chars = d.message.chars().count()
                     + d.source_code.as_ref().map_or(0, |s| s.chars().count() + 1);
-                let lines = ((chars as f32 * char_w) / inner_w).ceil().max(1.0);
-                h += lines * body_lh;
+                let lines = ((chars as f32 * code_font.size * 0.55) / inner_w).ceil().max(1.0)
+                    + d.message.matches('\n').count() as f32;
+                h += lines * code_font.line_height;
             }
         }
 
@@ -318,16 +319,28 @@ impl HoverState {
                 .diagnostics
                 .iter()
                 .map(|d| {
-                    // A block, not a flex row: text in a flex item keeps its one-line width and never wraps.
-                    let mut row = div()
-                        .w_full()
-                        .text_size(px(body_size))
-                        .line_height(px(body_lh))
-                        .child(div().w_full().child(d.message.clone()));
+                    // Code-OSS (markerHoverParticipant): the message in the editor font, then the source inline at 0.6 opacity.
+                    let run = |len: usize, color| TextRun {
+                        len,
+                        font: code_font.font.clone(),
+                        color,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let mut text = d.message.clone();
+                    let mut runs = vec![run(text.len(), fg)];
                     if let Some(sc) = &d.source_code {
-                        row = row.child(div().opacity(0.7).child(sc.clone()));
+                        let tail = format!(" {sc}");
+                        runs.push(run(tail.len(), fg.opacity(0.6)));
+                        text.push_str(&tail);
                     }
-                    row.into_any_element()
+                    div()
+                        .w_full()
+                        .text_size(px(code_font.size))
+                        .line_height(px(code_font.line_height))
+                        .child(StyledText::new(text).with_runs(runs))
+                        .into_any_element()
                 })
                 .collect();
             sections.push(
