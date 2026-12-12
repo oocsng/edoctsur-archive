@@ -1,6 +1,7 @@
 //! Open VSX gallery: search, details, text assets, icons and the update check.
 //! Every call blocks: run it off the UI thread and pass the HTTP client as `fetch`.
 
+use crate::openvsx::{Meta, newest};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -154,39 +155,32 @@ pub fn icon_path(
     Ok(path)
 }
 
-/// `(id, new version)` for each installed `(id, version)` with a newer one in the gallery.
-/// An id that can't be checked is left out.
-pub fn updates(installed: &[(String, String)], fetch: &Fetch<'_>) -> Vec<(String, String)> {
+/// What to install, with `install_meta`, for each installed `(id, version)` that has a newer
+/// version on its channel. An id that can't be checked is left out.
+pub fn updates(installed: &[(String, String)], fetch: &Fetch<'_>) -> Vec<Meta> {
     installed
         .iter()
-        .filter_map(|(id, current)| Some((id.clone(), update_for(id, current, fetch)?)))
+        .filter_map(|(id, current)| update_for(id, current, fetch))
         .collect()
 }
 
-fn update_for(id: &str, current: &str, fetch: &Fetch<'_>) -> Option<String> {
+fn update_for(id: &str, current: &str, fetch: &Fetch<'_>) -> Option<Meta> {
     let base = api_url(id).ok()?;
-    // Same lookup order as install, so the version offered is the version installed.
-    let latest = match json(&format!("{base}/win32-x64"), fetch) {
-        Err(e) if e.contains("404") => json(&base, fetch),
-        other => other,
-    }
-    .ok()?;
-    let version = latest["version"].as_str()?;
-    let (new, release) = version_key(version)?;
-    if !release || (new, release) <= version_key(current)? {
-        return None;
-    }
-    // A pre-release goes only to someone already on one, as in Code-OSS.
-    // shortcut: the gallery's latest can be a pre-release with a release far behind it, and
-    // that release is not offered; finding it means walking every version, and install would
-    // have to take a version too.
-    if latest["preRelease"] == true
-        && (!is_safe_segment(current)
-            || json(&format!("{base}/{current}"), fetch).ok()?["preRelease"] != true)
-    {
-        return None;
-    }
-    Some(version.to_string())
+    // The installed version's channel. One the gallery doesn't know (a local VSIX) is a release;
+    // any other failure skips the id, so an update never moves someone off pre-releases.
+    let on_pre_release = || {
+        if !is_safe_segment(current) {
+            return Ok(false);
+        }
+        match json(&format!("{base}/{current}"), fetch) {
+            Ok(installed) => Ok(installed["preRelease"] == true),
+            Err(e) if e.contains("404") => Ok(false),
+            Err(e) => Err(e),
+        }
+    };
+    let meta = newest(id, &on_pre_release, fetch).ok()?;
+    let (new, release) = version_key(&meta.version)?;
+    (release && (new, release) > version_key(current)?).then_some(meta)
 }
 
 /// `major.minor.patch[-pre][+build]` as a sortable key; a release sorts after its pre-releases.
@@ -480,35 +474,36 @@ mod tests {
             .collect()
     }
 
+    fn meta(version: &str, pre_release: bool) -> String {
+        format!(
+            r#"{{"version":"{version}","preRelease":{pre_release},
+                "files":{{"download":"https://example.invalid/{version}.vsix"}}}}"#
+        )
+    }
+
+    fn offered(have: &[(&str, &str)], fetch: &Fetch<'_>) -> Vec<(String, String)> {
+        updates(&installed(have), fetch)
+            .into_iter()
+            .map(|m| (m.id, m.version))
+            .collect()
+    }
+
     #[test]
     fn semver_update_detection() {
-        let fetch = serve(&[
+        let pages = [
             // The platform build wins over the universal one, as in install.
-            (
-                "https://open-vsx.org/api/a/native/win32-x64",
-                r#"{"version":"1.10.0"}"#,
-            ),
-            (
-                "https://open-vsx.org/api/a/native",
-                r#"{"version":"9.0.0"}"#,
-            ),
-            (
-                "https://open-vsx.org/api/a/newer",
-                r#"{"version":"1.10.0"}"#,
-            ),
-            ("https://open-vsx.org/api/a/same", r#"{"version":"1.9.9"}"#),
-            ("https://open-vsx.org/api/a/older", r#"{"version":"1.2.0"}"#),
-            (
-                "https://open-vsx.org/api/a/suffix",
-                r#"{"version":"2.0.0-beta.1"}"#,
-            ),
-            ("https://open-vsx.org/api/a/final", r#"{"version":"2.0.0"}"#),
-            (
-                "https://open-vsx.org/api/a/odd",
-                r#"{"version":"not-a-version"}"#,
-            ),
-        ]);
-        let have = installed(&[
+            ("a/native/win32-x64", "1.10.0"),
+            ("a/native", "9.0.0"),
+            ("a/newer", "1.10.0"),
+            ("a/same", "1.9.9"),
+            ("a/older", "1.2.0"),
+            ("a/suffix", "2.0.0-beta.1"),
+            ("a/final", "2.0.0"),
+            ("a/odd", "not-a-version"),
+        ]
+        .map(|(path, v)| (format!("{API}/{path}"), meta(v, false)));
+        let pages = pages.each_ref().map(|(u, b)| (u.as_str(), b.as_str()));
+        let have = [
             ("a.native", "1.9.9"),
             ("a.newer", "1.9.9"),
             ("a.same", "1.9.9"),
@@ -518,9 +513,9 @@ mod tests {
             ("a.odd", "1.9.9"),
             ("a.gone", "1.9.9"),
             ("no-dot", "1.9.9"),
-        ]);
+        ];
         assert_eq!(
-            updates(&have, &fetch),
+            offered(&have, &serve(&pages)),
             installed(&[
                 ("a.native", "1.10.0"),
                 ("a.newer", "1.10.0"),
@@ -530,28 +525,44 @@ mod tests {
     }
 
     #[test]
-    fn prerelease_offered_only_to_prerelease_installs() {
-        let fetch = serve(&[
-            (
-                "https://open-vsx.org/api/a/b",
-                r#"{"version":"1.3.0","preRelease":true}"#,
-            ),
-            (
-                "https://open-vsx.org/api/a/b/1.2.0",
-                r#"{"version":"1.2.0","preRelease":false}"#,
-            ),
-            (
-                "https://open-vsx.org/api/a/b/1.1.0",
-                r#"{"version":"1.1.0","preRelease":true}"#,
-            ),
-        ]);
-        assert_eq!(updates(&installed(&[("a.b", "1.2.0")]), &fetch), []);
+    fn updates_stay_on_the_installed_channel() {
+        let list = format!(
+            "{API}/v2/-/query?extensionId=a.b&includeAllVersions=true\
+             &targetPlatform=universal&size=1000&offset=0"
+        );
+        let releases = format!(
+            r#"{{"totalSize":2,"extensions":[{},{}]}}"#,
+            meta("1.3.0", true),
+            meta("1.2.0", false)
+        );
+        let (newest, release) = (meta("1.3.0", true), meta("1.2.0", false));
+        let old_pre = meta("1.1.0", true);
+        let pages = [
+            ("https://open-vsx.org/api/a/b", newest.as_str()),
+            ("https://open-vsx.org/api/a/b/1.2.0", &release),
+            ("https://open-vsx.org/api/a/b/1.1.0", &old_pre),
+            (&list, &releases),
+        ];
+        let fetch = serve(&pages);
+        // On a pre-release: the newest of all.
         assert_eq!(
-            updates(&installed(&[("a.b", "1.1.0")]), &fetch),
+            offered(&[("a.b", "1.1.0")], &fetch),
             installed(&[("a.b", "1.3.0")])
         );
-        // The installed version's channel is unknown: stay put.
-        assert_eq!(updates(&installed(&[("a.b", "1.0.0")]), &fetch), []);
+        // On a release, or a version the gallery doesn't know (a local VSIX): the newest release.
+        assert_eq!(
+            offered(&[("a.b", "1.0.0")], &fetch),
+            installed(&[("a.b", "1.2.0")])
+        );
+        assert_eq!(offered(&[("a.b", "1.2.0")], &fetch), []);
+        // The channel can't be read: offer nothing, or auto-update would leave the pre-releases.
+        let flaky = |url: &str| {
+            if url.ends_with("/1.1.0") {
+                return Err("connection reset".into());
+            }
+            fetch(url)
+        };
+        assert_eq!(offered(&[("a.b", "1.1.0")], &flaky), []);
     }
 
     #[test]

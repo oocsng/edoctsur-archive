@@ -74,7 +74,7 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The latest version of an extension on Open VSX.
+/// A version of an extension on Open VSX.
 #[derive(Debug, PartialEq)]
 pub struct Meta {
     pub id: String,
@@ -85,61 +85,119 @@ pub struct Meta {
     pub target_platform: Option<String>,
 }
 
-pub fn latest(id: &str, fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Meta, String> {
+/// The version of `id` to install: the newest release, or with `pre_release` the newest of all.
+pub fn latest(
+    id: &str,
+    pre_release: bool,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<Meta, String> {
+    newest(id, &|| Ok(pre_release), fetch)
+}
+
+/// As `latest`; `pre_release` is only asked when the newest of all is a pre-release, and its
+/// error fails the lookup.
+/// Matches Code-OSS `abstractExtensionManagementService.ts:708-790`.
+pub(crate) fn newest(
+    id: &str,
+    pre_release: &dyn Fn() -> Result<bool, String>,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<Meta, String> {
     let id_lower = id.to_ascii_lowercase();
     let Some((namespace, name)) = id_lower.split_once('.') else {
         return Err(format!("Invalid extension id: {id}"));
     };
-    if !is_safe_segment(namespace) || !is_safe_segment(name) || id_lower.contains(['?', '#', '%']) {
+    if !is_safe_segment(namespace)
+        || !is_safe_segment(name)
+        || id_lower.contains(['?', '#', '%', '&'])
+    {
         return Err(format!("Invalid extension id: {id}"));
     }
+    let json = |url: &str| -> Result<Value, String> {
+        serde_json::from_slice(&fetch(url)?).map_err(|e| format!("Invalid Open VSX metadata: {e}"))
+    };
 
-    let platform_url = format!("{OPEN_VSX_API}/{namespace}/{name}/{TARGET_PLATFORM}");
     let plain_url = format!("{OPEN_VSX_API}/{namespace}/{name}");
-
-    let meta_bytes = match fetch(&platform_url) {
-        Ok(bytes) => bytes,
-        Err(err) if is_not_found(&err) => match fetch(&plain_url) {
-            Ok(bytes) => bytes,
+    let (top, platforms): (Value, &[&str]) = match json(&format!("{plain_url}/{TARGET_PLATFORM}")) {
+        Ok(top) => (top, &[TARGET_PLATFORM, "universal"]),
+        Err(err) if is_not_found(&err) => match json(&plain_url) {
+            // Without a build for this platform, the plain URL can answer with another's.
+            Ok(top) if target_platform(&top).is_some() => {
+                return Err(format!(
+                    "The '{id_lower}' extension is not available in edoctsur for the Windows 64 bit platform."
+                ));
+            }
+            Ok(top) => (top, &["universal"]),
             Err(err) if is_not_found(&err) => return Err("Not found on Open VSX.".into()),
             Err(err) => return Err(err),
         },
         Err(err) => return Err(err),
     };
+    if top["preRelease"] != true || pre_release()? {
+        return meta(id_lower, &top);
+    }
 
-    let meta: Value = serde_json::from_slice(&meta_bytes)
-        .map_err(|e| format!("Invalid Open VSX metadata: {e}"))?;
-    let version = meta
-        .get("version")
-        .and_then(Value::as_str)
-        .filter(|v| is_safe_segment(v))
-        .ok_or_else(|| "Open VSX metadata missing valid version.".to_string())?;
-    let file = |key: &str| {
-        meta.get("files")
-            .and_then(|f| f.get(key))
-            .and_then(Value::as_str)
-            .filter(|u| !u.is_empty())
-            .map(str::to_string)
-    };
-    let download =
-        file("download").ok_or_else(|| "Open VSX metadata missing download URL.".to_string())?;
-    let target_platform = meta
-        .get("targetPlatform")
-        .and_then(Value::as_str)
+    // The newest release is somewhere below; only the query lists `preRelease` per version.
+    // shortcut: platform builds are searched before universal ones, so a history that moved
+    // from platform builds to universal ones gives the older release; compare both then.
+    let query_id = format!("{namespace}.{name}").replace('+', "%2B");
+    for platform in platforms {
+        let mut offset = 0;
+        loop {
+            let page = json(&format!(
+                "{OPEN_VSX_API}/v2/-/query?extensionId={query_id}&includeAllVersions=true\
+                 &targetPlatform={platform}&size=1000&offset={offset}"
+            ))?;
+            let versions = page["extensions"]
+                .as_array()
+                .ok_or("Invalid Open VSX metadata: no extensions.")?;
+            // Newest first.
+            if let Some(release) = versions.iter().find(|v| v["preRelease"] != true) {
+                return meta(id_lower, release);
+            }
+            offset += versions.len() as u64;
+            if versions.is_empty() || offset >= page["totalSize"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
+    }
+    let display_name = top["displayName"].as_str().unwrap_or(&id_lower);
+    Err(format!(
+        "Can't install release version of '{display_name}' extension because it has no release version."
+    ))
+}
+
+/// The platform a build is specific to; `None` for a universal one.
+fn target_platform(meta: &Value) -> Option<String> {
+    meta["targetPlatform"]
+        .as_str()
         .filter(|tp| {
             !tp.is_empty()
                 && !tp.eq_ignore_ascii_case("universal")
                 && !tp.eq_ignore_ascii_case("undefined")
         })
-        .map(str::to_ascii_lowercase);
+        .map(str::to_ascii_lowercase)
+}
 
+fn meta(id: String, meta: &Value) -> Result<Meta, String> {
+    let version = meta["version"]
+        .as_str()
+        .filter(|v| is_safe_segment(v))
+        .ok_or_else(|| "Open VSX metadata missing valid version.".to_string())?;
+    let file = |key: &str| {
+        meta["files"][key]
+            .as_str()
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
+    };
+    let download =
+        file("download").ok_or_else(|| "Open VSX metadata missing download URL.".to_string())?;
     Ok(Meta {
         version: version.to_string(),
         download,
         sha256: file("sha256"),
         manifest: file("manifest").unwrap_or_default(),
-        target_platform,
-        id: id_lower,
+        target_platform: target_platform(meta),
+        id,
     })
 }
 
@@ -178,15 +236,13 @@ fn is_not_found(err: &str) -> bool {
 }
 
 pub(crate) fn is_safe_segment(s: &str) -> bool {
-    !s.is_empty()
-        && s != "."
-        && s != ".."
-        && !s.contains(['/', '\\', ':', '\0'])
+    !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', ':', '\0'])
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::cell::RefCell;
     use std::collections::HashMap;
     use std::fs;
     use std::io::Write;
@@ -212,8 +268,170 @@ pub(crate) mod tests {
         ext_dir: &Path,
         fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
     ) -> Result<String, String> {
-        let meta = latest(id, fetch)?;
+        let meta = latest(id, false, fetch)?;
         Ok(install_meta(&meta, ext_dir, fetch)?.version)
+    }
+
+    const WIN: &str = "https://open-vsx.org/api/acme/demo/win32-x64";
+    const PLAIN: &str = "https://open-vsx.org/api/acme/demo";
+
+    fn list(platform: &str, offset: u32) -> String {
+        format!(
+            "https://open-vsx.org/api/v2/-/query?extensionId=acme.demo&includeAllVersions=true\
+             &targetPlatform={platform}&size=1000&offset={offset}"
+        )
+    }
+
+    fn build(version: &str, pre_release: bool, platform: &str) -> String {
+        format!(
+            r#"{{"displayName":"Demo","version":"{version}","preRelease":{pre_release},
+                "targetPlatform":"{platform}",
+                "files":{{"download":"https://example.invalid/{version}.vsix"}}}}"#
+        )
+    }
+
+    fn page(total: u32, items: &[String]) -> String {
+        format!(
+            r#"{{"totalSize":{total},"extensions":[{}]}}"#,
+            items.join(",")
+        )
+    }
+
+    /// Serves the listed URLs, every other one a 404, and records what was asked.
+    fn recorded<'a>(
+        pages: &'a [(&str, String)],
+        asked: &'a RefCell<Vec<String>>,
+    ) -> impl Fn(&str) -> Result<Vec<u8>, String> + 'a {
+        move |url| {
+            asked.borrow_mut().push(url.to_string());
+            pages
+                .iter()
+                .find(|(page, _)| *page == url)
+                .map(|(_, body)| body.clone().into_bytes())
+                .ok_or_else(|| "HTTP 404".into())
+        }
+    }
+
+    #[test]
+    fn a_release_on_top_needs_no_version_list() {
+        let asked = RefCell::new(Vec::new());
+        let pages = [(PLAIN, build("2.0.0", false, "universal"))];
+        let fetch = recorded(&pages, &asked);
+        let meta = newest("acme.demo", &|| panic!("channel asked"), &fetch).unwrap();
+        assert_eq!(meta.version, "2.0.0");
+        assert_eq!(asked.take(), [WIN, PLAIN]);
+    }
+
+    #[test]
+    fn pre_release_on_top_gives_the_newest_release() {
+        let asked = RefCell::new(Vec::new());
+        let versions = list("universal", 0);
+        let pages = [
+            (PLAIN, build("3.0.0", true, "universal")),
+            (
+                &*versions,
+                page(
+                    3,
+                    &[
+                        build("3.0.0", true, "universal"),
+                        build("1.5.0", false, "universal"),
+                        build("1.4.0", false, "universal"),
+                    ],
+                ),
+            ),
+        ];
+        let fetch = recorded(&pages, &asked);
+        let meta = latest("Acme.Demo", false, &fetch).unwrap();
+        assert_eq!(meta.version, "1.5.0");
+        assert_eq!(meta.id, "acme.demo");
+        assert_eq!(meta.download, "https://example.invalid/1.5.0.vsix");
+        assert_eq!(meta.target_platform, None);
+        assert_eq!(asked.take(), [WIN, PLAIN, &list("universal", 0)]);
+
+        // Asked for explicitly: the newest of all, without the list.
+        assert_eq!(latest("acme.demo", true, &fetch).unwrap().version, "3.0.0");
+        assert_eq!(asked.take(), [WIN, PLAIN]);
+    }
+
+    #[test]
+    fn release_found_on_a_later_page_of_the_platform() {
+        let asked = RefCell::new(Vec::new());
+        let pre = build("3.0.0", true, "win32-x64");
+        let (first, second) = (list("win32-x64", 0), list("win32-x64", 2));
+        let pages = [
+            (WIN, pre.clone()),
+            (&*first, page(3, &[pre.clone(), pre.clone()])),
+            (&*second, page(3, &[build("1.0.0", false, "win32-x64")])),
+        ];
+        let meta = latest("acme.demo", false, &recorded(&pages, &asked)).unwrap();
+        assert_eq!(meta.version, "1.0.0");
+        assert_eq!(meta.target_platform.as_deref(), Some("win32-x64"));
+        assert_eq!(
+            asked.take(),
+            [WIN, &list("win32-x64", 0), &list("win32-x64", 2)]
+        );
+    }
+
+    #[test]
+    fn universal_release_used_when_the_platform_has_none() {
+        let asked = RefCell::new(Vec::new());
+        let pre = build("3.0.0", true, "win32-x64");
+        let (platform, universal) = (list("win32-x64", 0), list("universal", 0));
+        let pages = [
+            (WIN, pre.clone()),
+            (&*platform, page(1, std::slice::from_ref(&pre))),
+            (&*universal, page(1, &[build("2.0.0", false, "universal")])),
+        ];
+        let meta = latest("acme.demo", false, &recorded(&pages, &asked)).unwrap();
+        assert_eq!(meta.version, "2.0.0");
+        assert_eq!(asked.borrow().len(), 3);
+    }
+
+    #[test]
+    fn no_release_version_at_all() {
+        let asked = RefCell::new(Vec::new());
+        let pre = build("0.1.0", true, "universal");
+        let versions = list("universal", 0);
+        let pages = [
+            (PLAIN, pre.clone()),
+            (&*versions, page(1, std::slice::from_ref(&pre))),
+        ];
+        let fetch = recorded(&pages, &asked);
+        assert_eq!(
+            latest("acme.demo", false, &fetch),
+            Err("Can't install release version of 'Demo' extension because it has no release version.".into())
+        );
+        assert_eq!(latest("acme.demo", true, &fetch).unwrap().version, "0.1.0");
+    }
+
+    #[test]
+    fn another_platforms_build_refused() {
+        let asked = RefCell::new(Vec::new());
+        let pages = [(PLAIN, build("1.0.0", false, "alpine-arm64"))];
+        assert_eq!(
+            latest("acme.demo", false, &recorded(&pages, &asked)),
+            Err("The 'acme.demo' extension is not available in edoctsur for the Windows 64 bit platform.".into())
+        );
+    }
+
+    #[test]
+    #[ignore = "network"]
+    fn live_gitlens_newest_release() {
+        let requests = std::cell::Cell::new(0);
+        let fetch = |url: &str| {
+            requests.set(requests.get() + 1);
+            http_get(url)
+        };
+        let release = latest("eamodio.gitlens", false, &fetch).unwrap();
+        let release_requests = requests.replace(0);
+        let pre = latest("eamodio.gitlens", true, &fetch).unwrap();
+        println!(
+            "release {} in {release_requests} requests, pre-release {} in {} requests",
+            release.version,
+            pre.version,
+            requests.get()
+        );
+        assert_ne!(release.version, pre.version);
     }
 
     #[test]
@@ -265,10 +483,7 @@ pub(crate) mod tests {
             classify("ms-vsliveshare.vsliveshare"),
             ExtAction::MicrosoftOnly(None)
         );
-        assert_eq!(
-            classify("github.copilot"),
-            ExtAction::MicrosoftOnly(None)
-        );
+        assert_eq!(classify("github.copilot"), ExtAction::MicrosoftOnly(None));
         assert_eq!(
             classify("github.copilot-chat"),
             ExtAction::MicrosoftOnly(None)
@@ -286,7 +501,10 @@ pub(crate) mod tests {
         let dir = tempdir().unwrap();
         let ext_dir = dir.path().join("extensions");
         let vsix = build_vsix(&[
-            ("extension/package.json", br#"{"publisher":"a","name":"b","version":"1.2.3"}"#),
+            (
+                "extension/package.json",
+                br#"{"publisher":"a","name":"b","version":"1.2.3"}"#,
+            ),
             ("extension/themes/t.json", br#"{"name":"T"}"#),
             ("[Content_Types].xml", b"<Types/>"),
         ]);
@@ -328,11 +546,17 @@ pub(crate) mod tests {
         let dir = tempdir().unwrap();
         let ext_dir = dir.path().join("extensions");
         let win_vsix = build_vsix(&[
-            ("extension/package.json", br#"{"publisher":"a","name":"b","version":"1.2.3"}"#),
+            (
+                "extension/package.json",
+                br#"{"publisher":"a","name":"b","version":"1.2.3"}"#,
+            ),
             ("extension/bin/tool.exe", b"win"),
         ]);
         let uni_vsix = build_vsix(&[
-            ("extension/package.json", br#"{"publisher":"c","name":"d","version":"2.0.0"}"#),
+            (
+                "extension/package.json",
+                br#"{"publisher":"c","name":"d","version":"2.0.0"}"#,
+            ),
             ("extension/index.js", b"uni"),
         ]);
 
@@ -368,7 +592,10 @@ pub(crate) mod tests {
         assert_eq!(install("a.b", &ext_dir, &fetch).unwrap(), "1.2.3");
         let win_dir = ext_dir.join("a.b-1.2.3-win32-x64");
         assert!(win_dir.join("package.json").is_file());
-        assert_eq!(fs::read(win_dir.join("bin").join("tool.exe")).unwrap(), b"win");
+        assert_eq!(
+            fs::read(win_dir.join("bin").join("tool.exe")).unwrap(),
+            b"win"
+        );
         assert!(installed(&ext_dir, "a.b"));
 
         assert_eq!(install("c.d", &ext_dir, &fetch).unwrap(), "2.0.0");

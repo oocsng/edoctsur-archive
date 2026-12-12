@@ -439,7 +439,7 @@ impl Workbench {
                     let mut lines = Vec::new();
                     let mut any_installed = false;
                     for id in to_install {
-                        match latest(&id, &*fetch)
+                        match latest(&id, false, &*fetch)
                             .and_then(|meta| install_meta(&meta, &ext_dir, &*fetch))
                             .map(|done| done.version)
                         {

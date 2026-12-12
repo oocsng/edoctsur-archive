@@ -761,7 +761,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let ext_dir = dir.path().join("extensions");
         let fetch = served(package("demo", "1.0.0"), "0".repeat(64));
-        let meta = latest("acme.demo", &fetch).unwrap();
+        let meta = latest("acme.demo", false, &fetch).unwrap();
         assert_eq!(meta.manifest, "https://example.invalid/package.json");
         assert_eq!(
             install_meta(&meta, &ext_dir, &fetch),
@@ -776,7 +776,7 @@ mod tests {
         let vsix = package("demo", "1.0.0");
         let sum = format!("{:X}  demo.vsix\n", Sha256::digest(&vsix));
         let fetch = served(vsix, sum);
-        let meta = latest("acme.demo", &fetch).unwrap();
+        let meta = latest("acme.demo", false, &fetch).unwrap();
         let done = install_meta(&meta, dir.path(), &fetch).unwrap();
         assert_eq!(done.folder, dir.path().join("acme.demo-1.0.0"));
     }
@@ -788,7 +788,7 @@ mod tests {
         let vsix = package("demo", "1.0.0");
         let sum = format!("{:x}", Sha256::digest(&vsix));
         let fetch = served(vsix, sum);
-        let meta = latest("acme.demo", &fetch).unwrap();
+        let meta = latest("acme.demo", false, &fetch).unwrap();
         let folder = install_meta(&meta, dir.path(), &fetch).unwrap().folder;
         fs::write(folder.join("marker"), "x").unwrap();
         uninstall(dir.path(), "acme.demo").unwrap();
@@ -807,7 +807,7 @@ mod tests {
         let vsix = package("other", "1.0.0");
         let sum = format!("{:x}", Sha256::digest(&vsix));
         let fetch = served(vsix, sum);
-        let meta = latest("acme.demo", &fetch).unwrap();
+        let meta = latest("acme.demo", false, &fetch).unwrap();
         assert!(install_meta(&meta, &ext_dir, &fetch).is_err());
         assert!(!ext_dir.exists());
     }
