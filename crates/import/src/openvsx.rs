@@ -1,9 +1,9 @@
+use crate::install::{Installed, extract, live_folders};
 use serde_json::Value;
-use std::fs;
-use std::io::{self, Cursor};
-use std::path::{Path, PathBuf};
+use sha2::{Digest, Sha256};
+use std::io::Cursor;
+use std::path::Path;
 use std::time::Duration;
-use zip::ZipArchive;
 
 const OPEN_VSX_API: &str = "https://open-vsx.org/api";
 const TARGET_PLATFORM: &str = "win32-x64";
@@ -49,31 +49,11 @@ pub fn classify(id: &str) -> ExtAction {
     ExtAction::Install
 }
 
-/// Returns true if `<ext_dir>` contains a folder `<id>-<version>[-<platform>]` with a `package.json`.
+/// Returns true if `<ext_dir>` contains a folder `<id>-<version>[-<platform>]` with a `package.json`
+/// that isn't listed in `.obsolete`.
 /// Matches Code-OSS `vs/platform/extensionManagement/common/extensionManagementUtil.ts:30,55-57`.
 pub fn installed(ext_dir: &Path, id: &str) -> bool {
-    let Ok(entries) = fs::read_dir(ext_dir) else {
-        return false;
-    };
-    let prefix = format!("{}-", id.to_ascii_lowercase());
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let Some(name) = entry.file_name().to_str().map(str::to_ascii_lowercase) else {
-            continue;
-        };
-        let Some(rest) = name.strip_prefix(&prefix) else {
-            continue;
-        };
-        if rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
-            && path.join("package.json").is_file()
-        {
-            return true;
-        }
-    }
-    false
+    !live_folders(ext_dir, id).is_empty()
 }
 
 /// Performs an HTTP GET with a 30 s timeout and a generic User-Agent.
@@ -94,24 +74,23 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Downloads and installs an extension from Open VSX into `<ext_dir>/<id>-<version>[-<platform>]`.
-/// Returns the installed version string.
-/// Matches Code-OSS `vs/platform/extensionManagement/common/extensionManagementUtil.ts:55-57`,
-/// `vs/platform/extensionManagement/node/extensionManagementService.ts:646-687`, and
-/// `vs/base/node/zip.ts:144-156`.
-// shortcut: extensionDependencies and extensionPack are not resolved; the source's list already
-// holds the extensions the user had installed. The Open VSX install in the extension-host plan
-// adds resolution.
-pub fn install(
-    id: &str,
-    ext_dir: &Path,
-    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
-) -> Result<String, String> {
+/// The latest version of an extension on Open VSX.
+#[derive(Debug, PartialEq)]
+pub struct Meta {
+    pub id: String,
+    pub version: String,
+    pub download: String,
+    pub sha256: Option<String>,
+    pub manifest: String,
+    pub target_platform: Option<String>,
+}
+
+pub fn latest(id: &str, fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Meta, String> {
     let id_lower = id.to_ascii_lowercase();
     let Some((namespace, name)) = id_lower.split_once('.') else {
         return Err(format!("Invalid extension id: {id}"));
     };
-    if !is_safe_segment(namespace) || !is_safe_segment(name) {
+    if !is_safe_segment(namespace) || !is_safe_segment(name) || id_lower.contains(['?', '#', '%']) {
         return Err(format!("Invalid extension id: {id}"));
     }
 
@@ -135,147 +114,86 @@ pub fn install(
         .and_then(Value::as_str)
         .filter(|v| is_safe_segment(v))
         .ok_or_else(|| "Open VSX metadata missing valid version.".to_string())?;
-    let download_url = meta
-        .get("files")
-        .and_then(|f| f.get("download"))
-        .and_then(Value::as_str)
-        .filter(|u| !u.is_empty())
-        .ok_or_else(|| "Open VSX metadata missing download URL.".to_string())?;
-
-    let folder_name = match meta.get("targetPlatform").and_then(Value::as_str) {
-        Some(tp)
-            if !tp.is_empty()
-                && !tp.eq_ignore_ascii_case("universal")
-                && !tp.eq_ignore_ascii_case("undefined") =>
-        {
-            if !is_safe_segment(tp) {
-                return Err(format!("Invalid targetPlatform in metadata: {tp}"));
-            }
-            format!("{id_lower}-{version}-{}", tp.to_ascii_lowercase())
-        }
-        _ => format!("{id_lower}-{version}"),
+    let file = |key: &str| {
+        meta.get("files")
+            .and_then(|f| f.get(key))
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
     };
+    let download =
+        file("download").ok_or_else(|| "Open VSX metadata missing download URL.".to_string())?;
+    let target_platform = meta
+        .get("targetPlatform")
+        .and_then(Value::as_str)
+        .filter(|tp| {
+            !tp.is_empty()
+                && !tp.eq_ignore_ascii_case("universal")
+                && !tp.eq_ignore_ascii_case("undefined")
+        })
+        .map(str::to_ascii_lowercase);
 
-    let vsix_bytes = fetch(download_url)?;
-    let mut archive = ZipArchive::new(Cursor::new(vsix_bytes))
-        .map_err(|e| format!("Invalid VSIX archive: {e}"))?;
+    Ok(Meta {
+        version: version.to_string(),
+        download,
+        sha256: file("sha256"),
+        manifest: file("manifest").unwrap_or_default(),
+        target_platform,
+        id: id_lower,
+    })
+}
 
-    for i in 0..archive.len() {
-        let file = archive
-            .by_index(i)
-            .map_err(|e| format!("Invalid VSIX entry: {e}"))?;
-        if file.enclosed_name().is_none() || !is_safe_zip_name(file.name()) {
-            return Err(format!("Unsafe path in VSIX: {}", file.name()));
+/// Downloads, checks and installs `meta` into `<ext_dir>/<id>-<version>[-<platform>]`.
+/// Matches Code-OSS `vs/platform/extensionManagement/common/extensionManagementUtil.ts:55-57`,
+/// `vs/platform/extensionManagement/node/extensionManagementService.ts:646-687`, and
+/// `vs/base/node/zip.ts:144-156`.
+pub fn install_meta(
+    meta: &Meta,
+    ext_dir: &Path,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<Installed, String> {
+    let vsix = fetch(&meta.download)?;
+    if let Some(url) = &meta.sha256 {
+        // The published file is the hex digest, optionally followed by a file name.
+        let published = fetch(url)?;
+        let actual = format!("{:x}", Sha256::digest(&vsix));
+        if !String::from_utf8_lossy(&published)
+            .split_whitespace()
+            .next()
+            .is_some_and(|expected| expected.eq_ignore_ascii_case(&actual))
+        {
+            return Err("The downloaded extension is corrupt.".into());
         }
     }
-
-    fs::create_dir_all(ext_dir)
-        .map_err(|e| format!("Failed to create extensions directory: {e}"))?;
-
-    let temp_dir = ext_dir.join(format!(".import-{id_lower}"));
-    if temp_dir.exists() {
-        fs::remove_dir_all(&temp_dir)
-            .map_err(|e| format!("Failed to clean temp folder: {e}"))?;
-    }
-    fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp folder: {e}"))?;
-    let mut guard = TempDirGuard::new(temp_dir.clone());
-
-    for i in 0..archive.len() {
-        let mut file = archive
-            .by_index(i)
-            .map_err(|e| format!("Failed to read VSIX entry: {e}"))?;
-        let Some(enclosed) = file.enclosed_name() else {
-            return Err(format!("Unsafe path in VSIX: {}", file.name()));
-        };
-        let Ok(rel) = enclosed.strip_prefix("extension") else {
-            continue;
-        };
-        if rel.as_os_str().is_empty() {
-            continue;
-        }
-
-        let dest = temp_dir.join(rel);
-        if file.is_dir() {
-            fs::create_dir_all(&dest)
-                .map_err(|e| format!("Failed to create directory {}: {e}", dest.display()))?;
-        } else {
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    format!("Failed to create directory {}: {e}", parent.display())
-                })?;
-            }
-            let mut out = fs::File::create(&dest)
-                .map_err(|e| format!("Failed to create file {}: {e}", dest.display()))?;
-            io::copy(&mut file, &mut out)
-                .map_err(|e| format!("Failed to extract {}: {e}", dest.display()))?;
-        }
-    }
-
-    let final_dir = ext_dir.join(&folder_name);
-    fs::rename(&temp_dir, &final_dir)
-        .map_err(|e| format!("Failed to finalize extension folder: {e}"))?;
-    guard.disarm();
-
-    Ok(version.to_string())
+    extract(
+        Cursor::new(vsix),
+        ext_dir,
+        meta.target_platform.as_deref(),
+        Some((&meta.id, &meta.version)),
+    )
 }
 
 fn is_not_found(err: &str) -> bool {
     err.contains("404")
 }
 
-fn is_safe_segment(s: &str) -> bool {
+pub(crate) fn is_safe_segment(s: &str) -> bool {
     !s.is_empty()
         && s != "."
         && s != ".."
         && !s.contains(['/', '\\', ':', '\0'])
 }
 
-fn is_safe_zip_name(name: &str) -> bool {
-    if name.starts_with('/') || name.starts_with('\\') || name.contains('\0') {
-        return false;
-    }
-    let mut parts = name.split(['/', '\\']);
-    if let Some(first) = parts.next()
-        && (first == ".." || first.contains(':'))
-    {
-        return false;
-    }
-    !parts.any(|p| p == "..")
-}
-
-struct TempDirGuard {
-    path: PathBuf,
-    armed: bool,
-}
-
-impl TempDirGuard {
-    fn new(path: PathBuf) -> Self {
-        Self { path, armed: true }
-    }
-
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::fs;
-    use std::io::{Cursor, Write};
+    use std::io::Write;
     use tempfile::tempdir;
     use zip::write::SimpleFileOptions;
 
-    fn build_vsix(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn build_vsix(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut buf = Cursor::new(Vec::new());
         {
             let mut writer = zip::ZipWriter::new(&mut buf);
@@ -287,6 +205,15 @@ mod tests {
             writer.finish().unwrap();
         }
         buf.into_inner()
+    }
+
+    fn install(
+        id: &str,
+        ext_dir: &Path,
+        fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+    ) -> Result<String, String> {
+        let meta = latest(id, fetch)?;
+        Ok(install_meta(&meta, ext_dir, fetch)?.version)
     }
 
     #[test]

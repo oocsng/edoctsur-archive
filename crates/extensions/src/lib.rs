@@ -14,7 +14,7 @@ pub use contributions::{
 };
 pub use icon_theme::{Icon, IconTheme};
 pub use languages::LanguageRegistry;
-pub use scan::{Extension, scan, user_extensions_dir};
+pub use scan::{Extension, obsolete, scan, user_extensions_dir};
 
 /// Extensions whose language support is provided by a built-in LSP server.
 /// Maps lowercased extension id (`publisher.name`) to the built-in server name.
