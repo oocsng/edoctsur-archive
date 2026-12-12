@@ -1,5 +1,6 @@
 //! Import settings, keybindings, snippets and extensions from other editors.
 
+pub mod gallery;
 mod openvsx;
 mod source;
 mod vscode;
