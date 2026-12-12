@@ -6,10 +6,11 @@ use edoctsur_lsp::edits::to_buffer_edits;
 use edoctsur_lsp::uri::{normalize, path_to_uri, uri_to_path};
 use edoctsur_text::{Buffer, Edit, Position, Range};
 use gpui::{App, Entity, Task, WindowHandle};
-use lsp_types::request::Formatting;
+use lsp_types::request::{Formatting, RangeFormatting};
 use lsp_types::{
-    DocumentChangeOperation, DocumentChanges, DocumentFormattingParams, FormattingOptions, OneOf,
-    ServerCapabilities, TextDocumentEdit, TextDocumentIdentifier, TextEdit, Uri, WorkspaceEdit,
+    DocumentChangeOperation, DocumentChanges, DocumentFormattingParams, DocumentRangeFormattingParams,
+    FormattingOptions, OneOf, ServerCapabilities, TextDocumentEdit, TextDocumentIdentifier, TextEdit, Uri,
+    WorkspaceEdit,
 };
 
 use crate::app::Workbench;
@@ -255,6 +256,13 @@ fn supports_formatting(caps: &ServerCapabilities) -> bool {
     )
 }
 
+fn supports_range_formatting(caps: &ServerCapabilities) -> bool {
+    matches!(
+        caps.document_range_formatting_provider,
+        Some(OneOf::Left(true) | OneOf::Right(_))
+    )
+}
+
 fn default_formatter_setting(lang_id: &str, cx: &App) -> Option<String> {
     let map = &cx.try_global::<crate::app::UserSettingsJson>()?.0;
     let override_key = format!("[{lang_id}]");
@@ -289,7 +297,7 @@ fn maybe_quotes(s: &str) -> String {
 fn format_with_extension(
     view: Entity<EditorView>,
     handle: u32,
-    kind: ProviderKind,
+    ranges: Vec<Option<Range>>,
     fmt_opts: FormattingOptions,
     timeout: Option<Duration>,
     cx: &mut App,
@@ -298,28 +306,33 @@ fn format_with_extension(
         let v = view.read(cx);
         (v.ext_doc().clone(), v.state.buffer.version())
     };
-    // a range formatter formats the document by being given all of it
-    let range = (kind == ProviderKind::RangeFormatting).then(|| {
-        let buffer = &view.read(cx).state.buffer;
-        let last = buffer.line_count() - 1;
-        Range { start: Position { line: 0, column: 0 }, end: Position { line: last, column: buffer.line_len(last) } }
-    });
-    let pending = crate::exthost::languages::format_with_handle(handle, &ext_doc, range, &fmt_opts, cx);
+    let pending: Vec<_> = ranges
+        .into_iter()
+        .map(|range| crate::exthost::languages::format_with_handle(handle, &ext_doc, range, &fmt_opts, cx))
+        .collect();
     let weak_view = view.downgrade();
     cx.spawn(async move |cx| {
-        let reply = match timeout {
+        // shortcut: edits of different ranges that overlap are rejected as a whole; VS Code would join those ranges and ask again.
+        let replies = async {
+            let mut edits = Vec::new();
+            for reply in pending {
+                edits.extend(reply.await.unwrap_or_default());
+            }
+            edits
+        };
+        let text_edits = match timeout {
             Some(dur) => {
                 let timer = cx.background_executor().timer(dur);
-                match race(pending, timer).await {
+                match race(replies, timer).await {
                     Ok(res) => res,
                     Err(()) => return,
                 }
             }
-            None => pending.await,
+            None => replies.await,
         };
-        let Some(text_edits) = reply.filter(|e| !e.is_empty()) else {
+        if text_edits.is_empty() {
             return;
-        };
+        }
         cx.update(|cx| {
             let Some(view) = weak_view.upgrade() else {
                 return;
@@ -335,16 +348,105 @@ fn format_with_extension(
     })
 }
 
-/// Formats `view` through its configured language server or extension formatter using `FormattingOptions` from `EditOptions`.
-pub fn format_document(view: Entity<EditorView>, cx: &mut App) -> Task<()> {
-    format_document_with_timeout(view, None, cx)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FormatKind {
+    File,
+    Selection,
 }
 
+/// The selections as ranges to format: an empty one stands for its line, and touching ones are joined.
+fn selection_ranges(view: &EditorView) -> Vec<Range> {
+    let buffer = &view.state.buffer;
+    let mut ranges: Vec<Range> = view
+        .state
+        .selections()
+        .iter()
+        .map(|s| {
+            if !s.is_empty() {
+                return s.range();
+            }
+            let line = s.head.line;
+            Range { start: Position { line, column: 0 }, end: Position { line, column: buffer.line_len(line) } }
+        })
+        .collect();
+    ranges.sort_by_key(|r| r.start);
+    ranges.dedup_by(|next, prev| {
+        let touching = next.start <= prev.end;
+        if touching {
+            prev.end = prev.end.max(next.end);
+        }
+        touching
+    });
+    ranges
+}
+
+/// The name of the installed extension, or of the running built-in server standing for one, that `id` names.
+fn installed_formatter_name(id: &str, server_id: Option<&str>, cx: &App) -> Option<String> {
+    cx.try_global::<crate::exthost::ExtensionsGlobal>()
+        .and_then(|g| g.0.iter().find(|e| e.id.eq_ignore_ascii_case(id)))
+        .and_then(|e| e.manifest["displayName"].as_str().or_else(|| e.manifest["name"].as_str()))
+        .or_else(|| server_id.filter(|s| is_builtin_formatter(id, s)))
+        .map(str::to_owned)
+}
+
+/// Code-OSS `formatActionsNone.ts`.
+fn offer_to_install_formatter(lang_id: String, cx: &mut App) -> Task<()> {
+    let Some(wb_handle) = find_open_views(cx).0 else {
+        return Task::ready(());
+    };
+    cx.spawn(async move |cx| {
+        let Ok(answer) = wb_handle.update(cx, |wb, window, cx| {
+            crate::dialog::show_dialog(
+                wb,
+                crate::notifications::Severity::Info,
+                format!("There is no formatter for '{lang_id}' files installed."),
+                None,
+                vec!["&&Install Formatter...".to_owned(), "Cancel".to_owned()],
+                window,
+                cx,
+            )
+        }) else {
+            return;
+        };
+        if answer.await != Some(0) {
+            return;
+        }
+        // shortcut: the Extensions view has no search yet; open it with `category:formatters <lang>` once it does.
+        let _ = wb_handle.update(cx, |wb, _, cx| {
+            if let Some(i) = crate::activity_bar::ACTIVITY_VIEWS.iter().position(|(_, title)| *title == "Extensions") {
+                wb.activity = i;
+                wb.layout.sidebar_visible = true;
+                wb.show_references = false;
+                cx.notify();
+            }
+        });
+    })
+}
+
+/// Formats `view` through its configured language server or extension formatter using `FormattingOptions` from `EditOptions`.
+pub fn format_document(view: Entity<EditorView>, cx: &mut App) -> Task<()> {
+    format(view, FormatKind::File, None, cx)
+}
+
+/// Format on save: `timeout` also makes it silent about a missing formatter.
 pub(crate) fn format_document_with_timeout(
     view: Entity<EditorView>,
     timeout: Option<Duration>,
     cx: &mut App,
 ) -> Task<()> {
+    format(view, FormatKind::File, timeout, cx)
+}
+
+/// Formats every selection (an empty one: its line) with a formatter that can format ranges.
+pub fn format_selection(view: Entity<EditorView>, cx: &mut App) -> Task<()> {
+    format(view, FormatKind::Selection, None, cx)
+}
+
+fn format(view: Entity<EditorView>, kind: FormatKind, timeout: Option<Duration>, cx: &mut App) -> Task<()> {
+    let selected = match kind {
+        FormatKind::File => Vec::new(),
+        FormatKind::Selection => selection_ranges(view.read(cx)),
+    };
     let (doc, path, ext_doc, lang_id, lang_name, options, req_buf_version) = {
         let v = view.read(cx);
         (
@@ -363,7 +465,7 @@ pub(crate) fn format_document_with_timeout(
         ..Default::default()
     };
 
-    let lsp_cand = (|| {
+    let lsp_server = (|| {
         let (doc, path) = (doc?, path.as_deref()?);
         let lsp_entity = cx.try_global::<LanguageServersGlobal>()?.0.clone();
         let (server, server_id) = lsp_entity.update(cx, |s, _| {
@@ -373,13 +475,21 @@ pub(crate) fn format_document_with_timeout(
         let (Some((client, caps, req_lsp_version)), Some(server_id)) = (server, server_id) else {
             return None;
         };
-        if !supports_formatting(&caps) {
-            return None;
-        }
-        Some((lsp_entity, doc, path.to_path_buf(), client, req_lsp_version, server_id))
+        Some((lsp_entity, doc, path.to_path_buf(), client, req_lsp_version, server_id, caps))
     })();
+    let server_name = lsp_server.as_ref().map(|s| s.5);
+    let lsp_cand = lsp_server.and_then(|(lsp_entity, doc, path, client, version, server_id, caps)| {
+        let supported = match kind {
+            FormatKind::File => supports_formatting(&caps),
+            FormatKind::Selection => supports_range_formatting(&caps),
+        };
+        supported.then_some((lsp_entity, doc, path, client, version, server_id))
+    });
 
-    let ext_cands = crate::exthost::languages::format_providers(&ext_doc, cx);
+    let ext_cands = match kind {
+        FormatKind::File => crate::exthost::languages::format_providers(&ext_doc, cx),
+        FormatKind::Selection => crate::exthost::languages::range_format_providers(&ext_doc, cx),
+    };
     let configured = default_formatter_setting(&lang_id, cx);
 
     enum Chosen {
@@ -389,7 +499,10 @@ pub(crate) fn format_document_with_timeout(
         None,
     }
 
-    let chosen = if let Some(ref wanted) = configured {
+    let total = usize::from(lsp_cand.is_some()) + ext_cands.len();
+    let chosen = if total == 0 {
+        Chosen::None
+    } else if let Some(ref wanted) = configured {
         if let Some(p) = ext_cands
             .iter()
             .find(|p| p.extension_id.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(wanted)))
@@ -400,38 +513,49 @@ pub(crate) fn format_document_with_timeout(
             .is_some_and(|(_, _, _, _, _, srv)| is_builtin_formatter(wanted, srv))
         {
             Chosen::Lsp
-        } else if lsp_cand.is_none() && ext_cands.is_empty() {
-            Chosen::None
         } else {
             Chosen::Multiple
         }
+    } else if total > 1 {
+        Chosen::Multiple
+    } else if lsp_cand.is_some() {
+        Chosen::Lsp
     } else {
-        let total = usize::from(lsp_cand.is_some()) + ext_cands.len();
-        match total {
-            0 => Chosen::None,
-            1 => {
-                if lsp_cand.is_some() {
-                    Chosen::Lsp
-                } else {
-                    Chosen::Ext(ext_cands[0].handle, ext_cands[0].kind)
-                }
-            }
-            _ => Chosen::Multiple,
-        }
+        Chosen::Ext(ext_cands[0].handle, ext_cands[0].kind)
     };
 
     match chosen {
+        Chosen::None if kind == FormatKind::File && timeout.is_none() => {
+            return offer_to_install_formatter(lang_id, cx);
+        }
         Chosen::None => return Task::ready(()),
-        Chosen::Ext(handle, kind) => {
-            return format_with_extension(view, handle, kind, fmt_opts, timeout, cx);
+        Chosen::Ext(handle, provider) => {
+            let ranges = match kind {
+                FormatKind::Selection => selected.into_iter().map(Some).collect(),
+                // a range formatter formats the document by being given all of it
+                FormatKind::File => vec![(provider == ProviderKind::RangeFormatting).then(|| {
+                    let buffer = &view.read(cx).state.buffer;
+                    let last = buffer.line_count() - 1;
+                    Range { start: Position { line: 0, column: 0 }, end: Position { line: last, column: buffer.line_len(last) } }
+                })],
+            };
+            return format_with_extension(view, handle, ranges, fmt_opts, timeout, cx);
         }
         Chosen::Multiple => {
             let display_lang = if lang_name.is_empty() { lang_id.as_str() } else { lang_name.as_str() };
             let quoted = maybe_quotes(display_lang);
             let msg = match &configured {
-                Some(id) => format!(
-                    "Extension '{id}' is configured as formatter but not available. Select a different default formatter to continue."
-                ),
+                Some(id) => match installed_formatter_name(id, server_name, cx) {
+                    Some(name) if kind == FormatKind::File => format!(
+                        "Extension '{name}' is configured as formatter but it cannot format '{display_lang}'-files"
+                    ),
+                    Some(name) => format!(
+                        "Extension '{name}' is configured as formatter but it can only format '{display_lang}'-files as a whole, not selections or parts of it."
+                    ),
+                    None => format!(
+                        "Extension '{id}' is configured as formatter but not available. Select a different default formatter to continue."
+                    ),
+                },
                 None => format!(
                     "There are multiple formatters for '{quoted}' files. One of them should be configured as default formatter."
                 ),
@@ -501,22 +625,43 @@ pub(crate) fn format_document_with_timeout(
         return Task::ready(());
     };
 
-    let params = DocumentFormattingParams {
-        text_document: TextDocumentIdentifier {
-            uri: path_to_uri(&path),
-        },
-        options: fmt_opts,
-        work_done_progress_params: Default::default(),
+    let text_document = TextDocumentIdentifier { uri: path_to_uri(&path) };
+    let pending: Vec<_> = match kind {
+        FormatKind::File => vec![client.request::<Formatting>(DocumentFormattingParams {
+            text_document,
+            options: fmt_opts,
+            work_done_progress_params: Default::default(),
+        })],
+        FormatKind::Selection => selected
+            .into_iter()
+            .map(|r| {
+                client.request::<RangeFormatting>(DocumentRangeFormattingParams {
+                    text_document: text_document.clone(),
+                    range: lsp_types::Range {
+                        start: lsp_types::Position::new(r.start.line, r.start.column),
+                        end: lsp_types::Position::new(r.end.line, r.end.column),
+                    },
+                    options: fmt_opts.clone(),
+                    work_done_progress_params: Default::default(),
+                })
+            })
+            .collect(),
     };
-
-    let pending = client.request::<Formatting>(params);
     let weak_view = view.downgrade();
 
     cx.spawn(async move |cx| {
+        // shortcut: same limit as `format_with_extension`: overlapping edits of different ranges are rejected as a whole.
+        let replies = async {
+            let mut edits = Vec::new();
+            for reply in pending {
+                edits.extend(reply.await?.unwrap_or_default());
+            }
+            Ok::<_, edoctsur_lsp::client::RpcError>(edits)
+        };
         let reply = match timeout {
             Some(dur) => {
                 let timer = cx.background_executor().timer(dur);
-                match race(pending, timer).await {
+                match race(replies, timer).await {
                     Ok(res) => res,
                     Err(()) => {
                         lsp_entity.update(cx, |s, cx| {
@@ -530,11 +675,11 @@ pub(crate) fn format_document_with_timeout(
                     }
                 }
             }
-            None => pending.await,
+            None => replies.await,
         };
 
         let text_edits = match reply {
-            Ok(Some(edits)) if !edits.is_empty() => edits,
+            Ok(edits) if !edits.is_empty() => edits,
             Ok(_) => return,
             Err(err) => {
                 lsp_entity.update(cx, |s, cx| {

@@ -1458,6 +1458,11 @@ pub fn format_providers(doc: &DocMirror, cx: &App) -> Vec<ProviderEntry> {
     out
 }
 
+/// Extension formatters that can format a part of `doc`.
+pub fn range_format_providers(doc: &DocMirror, cx: &App) -> Vec<ProviderEntry> {
+    matching_providers(ProviderKind::RangeFormatting, doc, cx)
+}
+
 /// Formats `doc` (or `range`) using a specific registered extension formatting provider `handle`.
 pub fn format_with_handle(
     handle: u32,
@@ -1512,7 +1517,7 @@ mod tests {
     use crate::lsp::test_support::{count_method, wait_until_vcx, with_syntax, write_script};
     use crate::lsp::{LanguageServers, LanguageServersGlobal};
     use crate::scale::UiScale;
-    use edoctsur_editor::EditorState;
+    use edoctsur_editor::{EditorState, Selection};
     use edoctsur_exthost::host::{FakeHost, FakeHostCmd, HostEvent, HostHandle};
     use edoctsur_exthost::uri::file_uri;
     use edoctsur_extensions::Extension;
@@ -2562,5 +2567,284 @@ mod tests {
         }
         vcx.run_until_parked();
         assert!(view.update(vcx, |v, _| v.rename_input().is_some()), "rename box did not open");
+    }
+
+    fn asked_format(fakes: &FakeHosts, want: &str, text: &str) -> Vec<Value> {
+        let mut ranges = Vec::new();
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Call { method, args, reply, .. } = cmd
+                && method == want
+            {
+                ranges.push(args[2].clone());
+                reply.send(Ok(Reply::Json(json!([{"range": args[2], "text": text}]))));
+            }
+        }
+        ranges
+    }
+
+    fn register_formatter(fakes: &FakeHosts, req: u32, method: &str, handle: u32, extension: &str) {
+        host_request(&fakes.borrow()[0], req, "MainThreadLanguageFeatures", method, vec![
+            json!(handle),
+            json!([{"$serialized": true, "language": "*"}]),
+            json!({"value": extension}),
+            json!(extension),
+            json!(false),
+        ]);
+    }
+
+    fn set_default_formatter(vcx: &mut VisualTestContext, id: &str) {
+        vcx.update(|_, cx| {
+            let mut m = serde_json::Map::new();
+            m.insert("editor.defaultFormatter".into(), json!(id));
+            cx.set_global(crate::app::UserSettingsJson(m));
+        });
+    }
+
+    fn open_text(
+        dir: &Path,
+        name: &str,
+        text: &str,
+        wb: &gpui::Entity<Workbench>,
+        vcx: &mut VisualTestContext,
+    ) -> gpui::Entity<EditorView> {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        wb.update_in(vcx, |w, window, cx| w.open_path(file, false, window, cx));
+        vcx.run_until_parked();
+        wb.read_with(vcx, |w, _| w.area.active_view().cloned().unwrap())
+    }
+
+    fn select(view: &gpui::Entity<EditorView>, vcx: &mut VisualTestContext, ranges: &[(u32, u32, u32, u32)]) {
+        view.update(vcx, |v, cx| {
+            let sels = ranges
+                .iter()
+                .map(|&(sl, sc, el, ec)| Selection {
+                    anchor: Position { line: sl, column: sc },
+                    head: Position { line: el, column: ec },
+                })
+                .collect();
+            v.set_selections(sels, cx);
+        });
+    }
+
+    fn format_selection_command(wb: &gpui::Entity<Workbench>, vcx: &mut VisualTestContext) {
+        wb.update_in(vcx, |w, window, cx| {
+            w.run_command("editor.action.formatSelection", window, cx);
+        });
+        vcx.run_until_parked();
+    }
+
+    fn irange(sl: u32, sc: u32, el: u32, ec: u32) -> Value {
+        json!({"startLineNumber": sl, "startColumn": sc, "endLineNumber": el, "endColumn": ec})
+    }
+
+    #[gpui::test]
+    fn format_selection_asks_the_range_formatter_for_the_selection(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        register_formatter(&fakes, 1, "$registerRangeFormattingSupport", 13, "acme.range");
+        vcx.run_until_parked();
+        let view = open_text(dir.path(), "a.txt", "one\nti\u{1EBF}ng \u{1F980}\nthree", &wb, vcx);
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        select(&view, vcx, &[(0, 1, 0, 3)]);
+        format_selection_command(&wb, vcx);
+        assert_eq!(asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "NE"), [irange(1, 2, 1, 4)]);
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "oNE\nti\u{1EBF}ng \u{1F980}\nthree");
+
+        // An empty selection formats its whole line.
+        select(&view, vcx, &[(1, 2, 1, 2)]);
+        format_selection_command(&wb, vcx);
+        assert_eq!(asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "line"), [irange(2, 1, 2, 9)]);
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "oNE\nline\nthree");
+
+        // The default chord reaches the command through the focused editor.
+        select(&view, vcx, &[(2, 0, 2, 2)]);
+        vcx.simulate_keystrokes("ctrl-k ctrl-f");
+        vcx.run_until_parked();
+        assert_eq!(asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "th"), [irange(3, 1, 3, 3)]);
+    }
+
+    #[gpui::test]
+    fn format_selection_formats_every_selection_in_one_undo_step(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        register_formatter(&fakes, 1, "$registerRangeFormattingSupport", 13, "acme.range");
+        vcx.run_until_parked();
+        let view = open_text(dir.path(), "a.txt", "one\ntwo\nthree", &wb, vcx);
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        // Out of order, and the first two touch: they are asked for as one range.
+        select(&view, vcx, &[(2, 0, 2, 5), (0, 0, 0, 1), (0, 1, 0, 3)]);
+        format_selection_command(&wb, vcx);
+        assert_eq!(
+            asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "x"),
+            [irange(1, 1, 1, 4), irange(3, 1, 3, 6)]
+        );
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "x\ntwo\nx");
+        view.update(vcx, |v, cx| v.run(edoctsur_editor::Command::Undo, cx));
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "one\ntwo\nthree");
+    }
+
+    #[gpui::test]
+    fn format_selection_uses_lsp_range_formatting(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (cmd, log) = write_script(
+            dir.path(),
+            "fmt_range.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"documentRangeFormattingProvider": true}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/rangeFormatting"},
+                {"reply": [{
+                    "range": {"start": {"line": 0, "character": 6}, "end": {"line": 0, "character": 9}},
+                    "newText": "x = 1"
+                }]},
+                {"expect": "textDocument/didChange"},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        let (_eh, wb, _fakes, vcx) = setup_exthost_with_lsp(cx, servers.clone());
+        let view = open_text(dir.path(), "a.rs", "\"\u{1F980}\"; x=1;\n", &wb, vcx);
+        wait_until_vcx(vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some())
+                && count_method(&log, "textDocument/didOpen") == 1
+        });
+
+        // Columns are UTF-16: the crab is two units.
+        select(&view, vcx, &[(0, 6, 0, 9)]);
+        format_selection_command(&wb, vcx);
+        wait_until_vcx(vcx, |vcx| view.read_with(vcx, |v, _| v.full_text() == "\"\u{1F980}\"; x = 1;\n"));
+        let msgs = crate::lsp::test_support::read_log(&log);
+        let req = msgs.iter().find(|m| m["method"] == "textDocument/rangeFormatting").unwrap();
+        assert_eq!(
+            req["params"]["range"],
+            json!({"start": {"line": 0, "character": 6}, "end": {"line": 0, "character": 9}})
+        );
+        assert_eq!(req["params"]["options"]["tabSize"], 4);
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    fn name_acme_lang(vcx: &mut VisualTestContext) {
+        vcx.update(|_, cx| {
+            cx.global_mut::<ExtensionsGlobal>().0[0].manifest["displayName"] = json!("Acme Lang");
+        });
+    }
+
+    fn notification_messages(wb: &gpui::Entity<Workbench>, vcx: &mut VisualTestContext) -> Vec<String> {
+        wb.read_with(vcx, |w, _| w.notifications.items.iter().map(|n| n.message.clone()).collect())
+    }
+
+    fn configure_choices(wb: &gpui::Entity<Workbench>, vcx: &mut VisualTestContext) -> Vec<String> {
+        let run = wb.read_with(vcx, |w, _| {
+            let n = w.notifications.items.first().expect("notification");
+            n.actions.iter().find(|a| a.label == "Configure...").expect("Configure...").run.clone()
+        });
+        wb.update_in(vcx, |w, window, cx| run(w, window, cx));
+        vcx.run_until_parked();
+        wb.read_with(vcx, |w, _| {
+            w.quick.as_ref().expect("quick pick").items.iter().map(|i| i.label.clone()).collect()
+        })
+    }
+
+    #[gpui::test]
+    fn configured_formatter_that_cannot_format_the_file_says_miss_1(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        name_acme_lang(vcx);
+        register_formatter(&fakes, 1, "$registerDocumentFormattingSupport", 12, "acme.other");
+        vcx.run_until_parked();
+        let view = open_text(dir.path(), "a.txt", "one", &wb, vcx);
+        let lang = view.read_with(vcx, |v, _| v.language_name().to_owned());
+        set_default_formatter(vcx, "acme.lang");
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+        let want = format!("Extension 'Acme Lang' is configured as formatter but it cannot format '{lang}'-files");
+
+        // Both a command and format on save say it, and neither formats.
+        for timeout in [None, Some(Duration::from_millis(200))] {
+            vcx.update(|_, cx| crate::lsp::apply::format_document_with_timeout(view.clone(), timeout, cx)).detach();
+            vcx.run_until_parked();
+        }
+        assert_eq!(notification_messages(&wb, vcx).first(), Some(&want));
+        assert!(asked_format(&fakes, "$provideDocumentFormattingEdits", "no").is_empty());
+        assert_eq!(configure_choices(&wb, vcx), ["acme.other"]);
+    }
+
+    #[gpui::test]
+    fn configured_formatter_without_range_support_says_miss_2(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        name_acme_lang(vcx);
+        register_formatter(&fakes, 1, "$registerDocumentFormattingSupport", 12, "acme.lang");
+        register_formatter(&fakes, 2, "$registerRangeFormattingSupport", 13, "acme.range");
+        vcx.run_until_parked();
+        let view = open_text(dir.path(), "a.txt", "one", &wb, vcx);
+        let lang = view.read_with(vcx, |v, _| v.language_name().to_owned());
+        set_default_formatter(vcx, "acme.lang");
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+
+        format_selection_command(&wb, vcx);
+        assert_eq!(
+            notification_messages(&wb, vcx),
+            [format!("Extension 'Acme Lang' is configured as formatter but it can only format '{lang}'-files as a whole, not selections or parts of it.")]
+        );
+        assert!(asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "no").is_empty());
+        // Only formatters that can format a selection are offered.
+        assert_eq!(configure_choices(&wb, vcx), ["acme.range"]);
+    }
+
+    #[gpui::test]
+    fn format_document_without_any_formatter_offers_to_install_one(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, _fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        let view = open_text(dir.path(), "a.txt", "one", &wb, vcx);
+
+        // Format on save and Format Selection stay quiet.
+        vcx.update(|_, cx| {
+            crate::lsp::apply::format_document_with_timeout(view.clone(), Some(Duration::from_millis(200)), cx)
+        })
+        .detach();
+        format_selection_command(&wb, vcx);
+        assert!(wb.read_with(vcx, |w, _| w.dialog.is_none() && w.notifications.items.is_empty()));
+
+        vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx)).detach();
+        vcx.run_until_parked();
+        wb.read_with(vcx, |w, _| {
+            let d = w.dialog.as_ref().expect("no-formatter dialog");
+            assert_eq!(d.message, "There is no formatter for 'plaintext' files installed.");
+            assert_eq!(d.buttons, ["Install Formatter...", "Cancel"]);
+        });
+        wb.update_in(vcx, |w, window, cx| {
+            w.layout.sidebar_visible = false;
+            w.close_dialog(Some(0), window, cx);
+        });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |w, _| {
+            assert_eq!(crate::activity_bar::ACTIVITY_VIEWS[w.activity].1, "Extensions");
+            assert!(w.layout.sidebar_visible);
+        });
     }
 }

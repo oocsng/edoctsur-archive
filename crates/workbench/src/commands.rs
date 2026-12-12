@@ -39,6 +39,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "editor.action.triggerSuggest", title: "Trigger Suggest", category: None },
     CommandInfo { id: "editor.action.triggerParameterHints", title: "Trigger Parameter Hints", category: None },
     CommandInfo { id: "editor.action.formatDocument", title: "Format Document", category: None },
+    CommandInfo { id: "editor.action.formatSelection", title: "Format Selection", category: None },
     CommandInfo { id: "editor.action.quickFix", title: "Quick Fix...", category: None },
     CommandInfo { id: "editor.action.rename", title: "Rename Symbol", category: None },
     CommandInfo { id: "editor.action.revealDefinition", title: "Go to Definition", category: None },

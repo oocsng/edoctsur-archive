@@ -174,7 +174,10 @@ pub(crate) fn editor_context_menu_entries(
         ("9_cutcopypaste", Some(3), "Paste", "editor.action.clipboardPasteAction"),
         ("z_commands", Some(1), "Command Palette...", "workbench.action.showCommands"),
     ];
-    for (group, order, label, cmd) in builtins {
+    let format_selection = ctx
+        .get_bool("editorHasSelection")
+        .then_some(("1_modification", Some(3), "Format Selection", "editor.action.formatSelection"));
+    for (group, order, label, cmd) in builtins.into_iter().chain(format_selection) {
         groups
             .entry(GroupSortKey::from_group(group))
             .or_default()
@@ -651,5 +654,27 @@ mod tests {
         assert!(pos_format < pos_first);
         assert_eq!(pos_first + 1, pos_second);
         assert!(pos_second < pos_cut);
+    }
+
+    #[gpui::test]
+    fn context_menu_offers_format_selection_only_with_a_selection(cx: &mut gpui::TestAppContext) {
+        let contribs = Contributions::default();
+        let labels = |ctx: &ContextKeys, cx: &mut gpui::TestAppContext| -> Vec<String> {
+            cx.read(|cx| {
+                editor_context_menu_entries(&contribs, ctx, cx)
+                    .into_iter()
+                    .filter_map(|e| match e {
+                        MenuEntry::Action { label, .. } => Some(label.to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+        };
+        let mut ctx = ContextKeys::new();
+        assert!(!labels(&ctx, cx).iter().any(|l| l == "Format Selection"));
+        ctx.set_bool("editorHasSelection", true);
+        let shown = labels(&ctx, cx);
+        let at = shown.iter().position(|l| l == "Format Document").unwrap();
+        assert_eq!(shown[at + 1], "Format Selection");
     }
 }
