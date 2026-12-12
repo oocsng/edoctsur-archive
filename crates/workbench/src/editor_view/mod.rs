@@ -665,6 +665,8 @@ impl EditorView {
             self.paste(cx);
         } else if id == "editor.action.formatDocument" {
             crate::lsp::apply::format_document(cx.entity(), cx).detach();
+        } else if id == "editor.action.formatSelection" {
+            crate::lsp::apply::format_selection(cx.entity(), cx).detach();
         } else if id == "editor.action.triggerSuggest" {
             self.suggest_request(Trigger::Invoked, None, cx);
         } else if id == "editor.action.quickFix" {

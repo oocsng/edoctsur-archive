@@ -389,6 +389,11 @@ impl Workbench {
                     crate::lsp::apply::format_document(view, cx).detach();
                 }
             }
+            "editor.action.formatSelection" => {
+                if let Some(view) = self.area.active_view().cloned() {
+                    crate::lsp::apply::format_selection(view, cx).detach();
+                }
+            }
             _ => return false,
         }
         true

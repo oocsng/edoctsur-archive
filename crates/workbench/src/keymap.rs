@@ -301,6 +301,8 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("escape", "workbench.action.editorDictation.stop", "editorTextFocus && editorDictation.inProgress"),
     ("escape", "notifications.hideToasts", "notificationToastsVisible"),
     ("escape", "notifications.hideList", "notificationCenterVisible"),
+    // Code-OSS `formatActions.ts`.
+    ("ctrl-k ctrl-f", "editor.action.formatSelection", "editorTextFocus && !editorReadonly"),
 ];
 
 /// Every default binding as (keystroke, command id, when), lowest precedence first.
@@ -507,6 +509,22 @@ mod tests {
         assert_eq!(key_label("ctrl-k ctrl-o"), "Ctrl+K Ctrl+O");
         assert_eq!(key_label("ctrl-shift-e"), "Ctrl+Shift+E");
         assert_eq!(key_label("ctrl-up"), "Ctrl+UpArrow");
+    }
+
+    #[test]
+    fn format_selection_chord_needs_a_writable_focused_editor() {
+        let km = Keymap::default();
+        let mut ctx = ContextKeys::new();
+        assert_eq!(km.command_for("ctrl-k ctrl-f", &ctx), None);
+        // As formatActions.ts: an empty selection formats its line, so no editorHasSelection.
+        ctx.set_bool("editorTextFocus", true);
+        assert_eq!(km.command_for("ctrl-k ctrl-f", &ctx), Some("editor.action.formatSelection"));
+        ctx.set_bool("editorReadonly", true);
+        assert_eq!(km.command_for("ctrl-k ctrl-f", &ctx), None);
+        assert_eq!(key_label("ctrl-k ctrl-f"), "Ctrl+K Ctrl+F");
+        assert!(crate::commands::COMMANDS
+            .iter()
+            .any(|c| c.id == "editor.action.formatSelection" && c.title == "Format Selection"));
     }
 
     #[test]
