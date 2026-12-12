@@ -774,8 +774,9 @@ async fn handle_cmd(
                     json: json!({
                         "$isError": true,
                         "name": "Error",
+                        // The host logs err.stack, not err.message; a JS stack starts with "Error: <message>".
+                        "stack": format!("Error: {msg}"),
                         "message": msg,
-                        "stack": "",
                     })
                     .to_string(),
                 },
@@ -819,7 +820,7 @@ async fn handle_frame(
                                 "$isError": true,
                                 "name": "Error",
                                 "message": format!("unknown main actor rpc_id {rpc_id}"),
-                                "stack": "",
+                                "stack": format!("Error: unknown main actor rpc_id {rpc_id}"),
                             })
                             .to_string(),
                         });

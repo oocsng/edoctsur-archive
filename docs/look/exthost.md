@@ -51,8 +51,10 @@ Sample files: a Rust file with one type error and trailing spaces, a Markdown fi
 - Marker hover has no "View Problem (Alt+F8) / Quick Fix... (Ctrl+.)" row: edoctsur has no marker navigation (F8, Shift+F8, Alt+F8) yet.
 - Language status hover rows have no pin button.
 - Output: extension log channels (`createOutputChannel(name, { log: true })`, e.g. "Code Spell Checker", "Code Spell Checker Server") are not listed: `MainThreadLogger.$registerLogger` is ignored and logger files are not tailed. The Output toolbar has no filter, clear or scroll lock; the channel picker is a menu, not Code-OSS's select box.
-- APIs these extensions call that are not implemented: `MainThreadTreeViews` (`$refresh`, `$setBadge`), `MainThreadWebviewViews.$registerWebviewViewProvider`, `MainThreadTerminalService.$registerProfileProvider`, `MainThreadLanguageFeatures` inline completions. The calls fail and are logged; the rest of each extension keeps working.
-- Many ext host log lines are `[error]` with an empty message: errors from unimplemented calls lose their text on the way into the log.
+- Not implemented, so the call fails and is logged; the rest of each extension keeps working:
+  - called by the host itself at startup: `MainThreadDebugService.$registerDebugTypes`, `MainThreadSearch.$registerTextSearchProvider`, `MainThreadTask.$registerSupportedExecutions` / `$registerTaskSystem`, `MainThreadTerminalService.$registerProcessSupport`;
+  - called by these extensions: `MainThreadFileSystemEventService.$watch` (extension file watchers), `MainThreadTreeViews` (`$registerTreeViewDataProvider`, `$refresh`, `$setBadge`, `$setMessage`, `$setTitle`), `MainThreadWebviewViews.$registerWebviewViewProvider`, `MainThreadTerminalService.$registerProfileProvider`, `MainThreadLanguageFeatures.$registerInlineCompletionsSupport`.
+- Fixed during acceptance: error replies had an empty `stack`, and the host logs `err.stack`, so every such error was a blank `[error]` line.
 - VS Code's built-in Markdown extension adds a link-validation entry to the language status; edoctsur ships no Node-based built-ins. VS Code's Copilot entries are product-only.
 
 ## Not checked
