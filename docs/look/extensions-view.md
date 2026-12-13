@@ -30,11 +30,8 @@ edoctsur uses Open VSX; VS Code uses the Visual Studio Marketplace.
 
 ## Remaining differences
 
-- Publisher names and verified badges come from Open VSX, so some differ (Error Lens: "usernamehw" here, "Alexander" on the Visual Studio Marketplace).
-- The installed list re-sorts as soon as an extension is enabled or disabled; VS Code keeps the order until the view refreshes.
-- `@mcp` and `@agentPlugins` are absent: no MCP server or agent plugin gallery.
-- `@recommended:keymaps`, `:languages`, `:remotes` and `@exe:` list nothing: product.json tip lists are not bundled.
-- Open VSX search has no featured or tag parameters: `@tag:` is sent as search text and `@featured` sorts by downloads.
-- The policy variant of the disallowed message needs an OS policy source, which edoctsur does not read.
-- README images are capped at 8 MiB after download, not before.
-- Running Extensions has no profiler.
+- Publisher names and verified badges come from Open VSX, as in other Open VSX builds (Error Lens: "usernamehw" here, "Alexander" on the Visual Studio Marketplace). The Visual Studio Marketplace is not queried: its terms limit it to Microsoft's products.
+- `@mcp` and `@agentPlugins` are absent: they feed a chat feature edoctsur does not have.
+- `@featured` sends Code-OSS's Featured filter, but Open VSX keeps no featured list, so it returns ordinary results.
+- `@recommended:keymaps`, `:languages`, `:remotes` and `@exe:` list nothing until edoctsur ships its own tip lists (planned).
+- Extension host profiler: "Debug Extension Host" shows the inspector port instead of starting a debugger (no JavaScript debug adapter); there is no "Open Extension Host Profile" viewer and no slow-extension report.
