@@ -1,9 +1,9 @@
 //! Extension host process launch, named-pipe transport, handshake, and RPC loop.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -19,12 +19,15 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::frame::{Frame, FrameDecoder, FrameKind, encode_frame};
 use crate::ids::Ids;
+use crate::profiler::{InspectInfo, parse_inspector_url};
 use crate::rpc::{self, Args, Message, MixedArg};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 const EXIT_WAIT_TIMEOUT: Duration = Duration::from_secs(3);
 const STDERR_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const STDERR_TAIL_LIMIT: usize = 4096;
+/// Code-OSS `RPCProtocol.UNRESPONSIVE_TIME` (3s).
+const UNRESPONSIVE_TIME: Duration = Duration::from_secs(3);
 
 const READY: u8 = 2;
 const INITIALIZED: u8 = 1;
@@ -40,6 +43,9 @@ pub struct HostConfig {
     pub node: PathBuf,
     pub code_oss: PathBuf,
     pub init_data: Value,
+    /// `Some(p)` starts Node with its inspector open on port `p`. `None` keeps it shut until
+    /// [`HostHandle::enable_inspect_port`].
+    pub inspect_port: Option<u16>,
 }
 
 #[derive(Debug)]
@@ -110,6 +116,8 @@ pub struct Request {
 #[derive(Debug)]
 pub enum HostEvent {
     Ready,
+    InspectPort(InspectInfo),
+    ResponsiveStateChanged { responsive: bool },
     Request(Request),
     Cancel { req: u32 },
     Exited { code: Option<i32>, stderr_tail: String },
@@ -131,6 +139,7 @@ enum Cmd {
         res: Result<Reply, String>,
     },
     Terminate,
+    EnableInspectPort,
 }
 
 /// Pending RPC call to an ExtHost actor. Dropping while pending sends `Cancel`.
@@ -249,6 +258,11 @@ impl HostHandle {
         let _ = self.cmd_tx.send(Cmd::Terminate);
     }
 
+    /// Opens the Node inspector of the running host; its URL arrives as [`HostEvent::InspectPort`].
+    pub fn enable_inspect_port(&self) {
+        let _ = self.cmd_tx.send(Cmd::EnableInspectPort);
+    }
+
     /// Returns the child process id, if known.
     pub fn pid(&self) -> Option<u32> {
         self.pid
@@ -292,6 +306,7 @@ pub enum FakeHostCmd {
         res: Result<Reply, String>,
     },
     Terminate,
+    EnableInspectPort,
 }
 
 /// Test peer paired with [`HostHandle::fake`].
@@ -330,6 +345,7 @@ impl FakeHost {
             Cmd::Cancel(req) => FakeHostCmd::Cancel(req),
             Cmd::Reply { req, res } => FakeHostCmd::Reply { req, res },
             Cmd::Terminate => FakeHostCmd::Terminate,
+            Cmd::EnableInspectPort => FakeHostCmd::EnableInspectPort,
         }
     }
 }
@@ -377,6 +393,17 @@ pub fn start(
                 };
 
                 let mut command = Command::new(&cfg.node);
+                // Code-OSS `localProcessExtensionHost.ts:261-269`.
+                match cfg.inspect_port {
+                    Some(port) => {
+                        command
+                            .arg("--nolazy")
+                            .arg(format!("--inspect=127.0.0.1:{port}"));
+                    }
+                    None => {
+                        command.arg("--inspect-port=0");
+                    }
+                }
                 command
                     .arg(entry)
                     .arg("--type=extensionHost")
@@ -411,14 +438,21 @@ pub fn start(
                 if let Some(stdout) = child.stdout.take() {
                     tokio::spawn(drain_discard(stdout));
                 }
-                let stderr_task = child
-                    .stderr
-                    .take()
-                    .map(|stderr| tokio::spawn(capture_tail(stderr, stderr_buf.clone())));
+                let inspect_event_tx = event_tx.clone();
+                if let Some(port) = cfg.inspect_port {
+                    let _ = inspect_event_tx.try_send(HostEvent::InspectPort(InspectInfo {
+                        host: "127.0.0.1".to_owned(),
+                        port,
+                        devtools_url: None,
+                    }));
+                }
+                let stderr_task = child.stderr.take().map(|stderr| {
+                    tokio::spawn(capture_tail(stderr, stderr_buf.clone(), inspect_event_tx))
+                });
 
                 let _ = startup_tx.send(Ok(pid));
 
-                run_host(pipe, child, cfg.init_data, cmd_rx, event_tx, stderr_buf, stderr_task)
+                run_host(pipe, child, cfg, cmd_rx, event_tx, stderr_buf, stderr_task)
                     .await;
             });
         })
@@ -436,6 +470,21 @@ pub fn start(
     Ok((handle, event_rx))
 }
 
+/// Opens the inspector of a running Node with its undocumented `process._debugProcess(pid)`, as Code-OSS
+/// does (`utilityProcess.ts` `enableInspectPort`); a short-lived `node` makes the call for us.
+fn debug_process(node: &Path, pid: u32) {
+    let mut command = Command::new(node);
+    command
+        .args(["-e", "process._debugProcess(+process.argv[1])", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    // A failure shows up as no inspector URL, which the caller times out on.
+    let _ = command.spawn();
+}
+
 async fn drain_discard(mut r: impl AsyncRead + Unpin) {
     let mut buf = [0u8; 4096];
     while let Ok(n) = r.read(&mut buf).await {
@@ -445,14 +494,31 @@ async fn drain_discard(mut r: impl AsyncRead + Unpin) {
     }
 }
 
-async fn capture_tail(mut r: impl AsyncRead + Unpin, tail: Arc<Mutex<VecDeque<u8>>>) {
+async fn capture_tail(
+    mut r: impl AsyncRead + Unpin,
+    tail: Arc<Mutex<VecDeque<u8>>>,
+    event_tx: async_channel::Sender<HostEvent>,
+) {
     let mut buf = [0u8; 4096];
+    let mut line_buf = String::new();
+    let mut reported_inspect = false;
     while let Ok(n) = r.read(&mut buf).await {
         if n == 0 {
             break;
         }
-        let mut guard = tail.lock().unwrap();
         let slice = &buf[..n];
+        if !reported_inspect {
+            line_buf.push_str(&String::from_utf8_lossy(slice));
+            if let Some(info) = parse_inspector_url(&line_buf) {
+                reported_inspect = true;
+                let _ = event_tx.send(HostEvent::InspectPort(info)).await;
+                line_buf.clear();
+            } else if line_buf.len() > 8192 {
+                let keep = line_buf.floor_char_boundary(line_buf.len() - 2048);
+                line_buf.drain(..keep);
+            }
+        }
+        let mut guard = tail.lock().unwrap();
         if slice.len() >= STDERR_TAIL_LIMIT {
             guard.clear();
             guard.extend(&slice[slice.len() - STDERR_TAIL_LIMIT..]);
@@ -530,7 +596,7 @@ impl Conn {
 async fn run_host(
     pipe: NamedPipeServer,
     mut child: Child,
-    init_data: Value,
+    cfg: HostConfig,
     mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
     event_tx: async_channel::Sender<HostEvent>,
     stderr_buf: Arc<Mutex<VecDeque<u8>>>,
@@ -581,7 +647,7 @@ async fn run_host(
         if ready != [READY] {
             return None;
         }
-        let init_bytes = serde_json::to_vec(&init_data).ok()?;
+        let init_bytes = serde_json::to_vec(&cfg.init_data).ok()?;
         conn.send_regular(init_bytes).await.ok()?;
         let init = recv_handshake_payload(&mut conn, &mut child, &mut cmd_rx, &mut pending_cmds, &mut exit_code, deadline).await?;
         if init != [INITIALIZED] {
@@ -610,9 +676,10 @@ async fn run_host(
     }
 
     // Flush any commands queued while the handshake was running.
+    let mut unack = UnresponsiveTracker::new();
     let mut alive = true;
     while let Some(cmd) = pending_cmds.pop_front() {
-        if !handle_cmd(cmd, &mut conn, &mut pending).await {
+        if !handle_cmd(cmd, &mut conn, &mut pending, &mut unack, (&cfg.node, child.id())).await {
             alive = false;
             break;
         }
@@ -622,7 +689,7 @@ async fn run_host(
     let mut read_buf = vec![0u8; 64 * 1024];
     while alive {
         while let Some(frame) = conn.queue.pop_front() {
-            if !handle_frame(frame, &mut conn, &mut pending, &event_tx).await {
+            if !handle_frame(frame, &mut conn, &mut pending, &mut unack, &event_tx).await {
                 alive = false;
                 break;
             }
@@ -631,6 +698,7 @@ async fn run_host(
             break;
         }
 
+        let unresponsive_deadline = unack.next_deadline();
         tokio::select! {
             r = conn.pipe.read(&mut read_buf) => match r {
                 Ok(0) | Err(_) => break,
@@ -644,7 +712,7 @@ async fn run_host(
             },
             cmd = cmd_rx.recv() => match cmd {
                 Some(cmd) => {
-                    if !handle_cmd(cmd, &mut conn, &mut pending).await {
+                    if !handle_cmd(cmd, &mut conn, &mut pending, &mut unack, (&cfg.node, child.id())).await {
                         break;
                     }
                 }
@@ -656,6 +724,18 @@ async fn run_host(
             s = child.wait() => {
                 exit_code = s.ok().and_then(|st| st.code());
                 break;
+            }
+            _ = async {
+                match unresponsive_deadline {
+                    Some(d) => tokio::time::sleep_until(d).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                if unack.mark_unresponsive() {
+                    let _ = event_tx
+                        .send(HostEvent::ResponsiveStateChanged { responsive: false })
+                        .await;
+                }
             }
         }
     }
@@ -726,10 +806,72 @@ async fn recv_handshake_payload(
     }
 }
 
+/// Tracks unacknowledged outgoing RPC requests (Code-OSS `rpcProtocol.ts:182-228`).
+struct UnresponsiveTracker {
+    unacknowledged: HashSet<u32>,
+    deadline: Option<tokio::time::Instant>,
+    responsive: bool,
+}
+
+impl UnresponsiveTracker {
+    fn new() -> Self {
+        Self {
+            unacknowledged: HashSet::new(),
+            deadline: None,
+            responsive: true,
+        }
+    }
+
+    fn on_send(&mut self, req: u32) {
+        if self.unacknowledged.is_empty() {
+            self.deadline = Some(tokio::time::Instant::now() + UNRESPONSIVE_TIME);
+        }
+        self.unacknowledged.insert(req);
+    }
+
+    fn on_cancel(&mut self, req: u32) {
+        self.unacknowledged.remove(&req);
+        if self.unacknowledged.is_empty() {
+            self.deadline = None;
+        }
+    }
+
+    /// Returns `true` if the host transitioned from unresponsive back to responsive.
+    fn on_ack(&mut self, req: u32) -> bool {
+        if !self.unacknowledged.remove(&req) {
+            return false;
+        }
+        self.deadline = if self.unacknowledged.is_empty() {
+            None
+        } else {
+            Some(tokio::time::Instant::now() + UNRESPONSIVE_TIME)
+        };
+        if !self.responsive {
+            self.responsive = true;
+            return true;
+        }
+        false
+    }
+
+    fn next_deadline(&self) -> Option<tokio::time::Instant> {
+        self.responsive.then_some(self.deadline).flatten()
+    }
+
+    fn mark_unresponsive(&mut self) -> bool {
+        if !self.unacknowledged.is_empty() && self.responsive {
+            self.responsive = false;
+            return true;
+        }
+        false
+    }
+}
+
 async fn handle_cmd(
     cmd: Cmd,
     conn: &mut Conn,
     pending: &mut HashMap<u32, oneshot::Sender<Result<Reply, RpcError>>>,
+    unack: &mut UnresponsiveTracker,
+    (node, pid): (&Path, Option<u32>),
 ) -> bool {
     match cmd {
         Cmd::Call {
@@ -742,6 +884,7 @@ async fn handle_cmd(
             ..
         } => {
             pending.insert(req, tx);
+            unack.on_send(req);
             let json = serde_json::to_string(&args).unwrap_or_else(|_| "[]".to_owned());
             let payload = rpc::encode(&Message::Request {
                 req,
@@ -754,6 +897,7 @@ async fn handle_cmd(
         }
         Cmd::Cancel(req) => {
             pending.remove(&req);
+            unack.on_cancel(req);
             let payload = rpc::encode(&Message::Cancel { req });
             conn.send_regular(payload).await.is_ok()
         }
@@ -784,6 +928,12 @@ async fn handle_cmd(
             conn.send_regular(rpc::encode(&reply_msg)).await.is_ok()
         }
         Cmd::Terminate => conn.send_regular(vec![TERMINATE]).await.is_ok(),
+        Cmd::EnableInspectPort => {
+            if let Some(pid) = pid {
+                debug_process(node, pid);
+            }
+            true
+        }
     }
 }
 
@@ -791,6 +941,7 @@ async fn handle_frame(
     frame: Frame,
     conn: &mut Conn,
     pending: &mut HashMap<u32, oneshot::Sender<Result<Reply, RpcError>>>,
+    unack: &mut UnresponsiveTracker,
     event_tx: &async_channel::Sender<HostEvent>,
 ) -> bool {
     match frame.kind {
@@ -841,18 +992,39 @@ async fn handle_frame(
                 Message::Cancel { req } => {
                     let _ = event_tx.send(HostEvent::Cancel { req }).await;
                 }
-                Message::Acknowledged { .. } => {}
+                Message::Acknowledged { req } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
+                }
                 Message::ReplyOkEmpty { req } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
                     if let Some(tx) = pending.remove(&req) {
                         let _ = tx.send(Ok(Reply::Empty));
                     }
                 }
                 Message::ReplyOkBuffer { req, data } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
                     if let Some(tx) = pending.remove(&req) {
                         let _ = tx.send(Ok(Reply::Buffer(data)));
                     }
                 }
                 Message::ReplyOkJson { req, json } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
                     if let Some(tx) = pending.remove(&req) {
                         let res = serde_json::from_str(&json)
                             .map(Reply::Json)
@@ -861,6 +1033,11 @@ async fn handle_frame(
                     }
                 }
                 Message::ReplyOkJsonWithBuffers { req, json, .. } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
                     if let Some(tx) = pending.remove(&req) {
                         let res = serde_json::from_str(&json)
                             .map(Reply::Json)
@@ -869,11 +1046,21 @@ async fn handle_frame(
                     }
                 }
                 Message::ReplyErrError { req, json } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
                     if let Some(tx) = pending.remove(&req) {
                         let _ = tx.send(Err(RpcError::Remote(extract_error_message(&json))));
                     }
                 }
                 Message::ReplyErrEmpty { req } => {
+                    if unack.on_ack(req) {
+                        let _ = event_tx
+                            .send(HostEvent::ResponsiveStateChanged { responsive: true })
+                            .await;
+                    }
                     if let Some(tx) = pending.remove(&req) {
                         let _ = tx.send(Err(RpcError::EmptyError));
                     }
@@ -993,12 +1180,33 @@ mod tests {
     }
 
     #[test]
+    fn unresponsive_tracker_transitions_on_deadline_and_ack() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let _guard = rt.enter();
+        let mut tracker = UnresponsiveTracker::new();
+        assert!(tracker.next_deadline().is_none());
+
+        tracker.on_send(1);
+        assert!(tracker.next_deadline().is_some());
+        assert!(tracker.mark_unresponsive());
+        assert!(!tracker.mark_unresponsive(), "already unresponsive");
+        assert!(tracker.next_deadline().is_none(), "no deadline while unresponsive");
+
+        assert!(tracker.on_ack(1), "ack should restore responsive state");
+        assert!(tracker.next_deadline().is_none(), "no pending requests left");
+    }
+
+    #[test]
     fn missing_code_oss_returns_error() {
         let dir = std::env::temp_dir().join(format!("edoctsur-missing-{}", std::process::id()));
         let err = start(HostConfig {
             node: PathBuf::from("node"),
             code_oss: dir,
             init_data: json!({}),
+            inspect_port: None,
         })
         .err()
         .expect("expected CodeOssNotFound");
@@ -1026,6 +1234,7 @@ mod tests {
             node: PathBuf::from("node"),
             code_oss: dir.clone(),
             init_data: json!({}),
+            inspect_port: None,
         })
         .expect("start fake host");
 
@@ -1061,6 +1270,7 @@ const s = net.createConnection(process.env.VSCODE_EXTHOST_IPC_HOOK, () => {
             node: PathBuf::from("node"),
             code_oss: dir.clone(),
             init_data: json!({}),
+            inspect_port: None,
         })
         .expect("start fake host");
 
@@ -1076,6 +1286,61 @@ const s = net.createConnection(process.env.VSCODE_EXTHOST_IPC_HOOK, () => {
             other => panic!("expected Exited, got {other:?}"),
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The inspector stays shut until asked for: nothing on stderr, then Node's URL after `debug_process`.
+    #[test]
+    fn debug_process_opens_inspector() {
+        if !node_available() {
+            eprintln!("skipped: no node");
+            return;
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let mut child = Command::new("node")
+                .args(["--inspect-port=0", "-e", "console.error('up'); setInterval(() => {}, 1000)"])
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let mut stderr = child.stderr.take().unwrap();
+            let mut seen = String::new();
+            let mut buf = [0u8; 1024];
+            while !seen.contains("up") {
+                let n = stderr.read(&mut buf).await.unwrap();
+                assert!(n > 0, "node exited: {seen}");
+                seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+            }
+            assert!(!seen.contains("ws://"), "inspector open at startup: {seen}");
+
+            debug_process(Path::new("node"), child.id().unwrap());
+            let info = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let n = stderr.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "node exited: {seen}");
+                    seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    if let Some(info) = parse_inspector_url(&seen) {
+                        break info;
+                    }
+                }
+            })
+            .await
+            .expect("no inspector URL after debug_process");
+            assert_eq!(info.host, "127.0.0.1");
+            assert_ne!(info.port, 0);
+
+            // The profiler's own client against a real Node, not only the fake inspector.
+            tokio::time::timeout(Duration::from_secs(20), async {
+                let session = crate::profiler::InspectorSession::start(&info.host, info.port, true)
+                    .await
+                    .expect("attach");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let profile = session.stop().await.expect("profile");
+                assert!(!profile.samples.is_empty());
+            })
+            .await
+            .expect("the profiler client hung on a real inspector");
+        });
     }
 
     #[test]
@@ -1107,6 +1372,7 @@ const s = net.createConnection(process.env.VSCODE_EXTHOST_IPC_HOOK, () => {
             node: PathBuf::from("node"),
             code_oss,
             init_data: data,
+            inspect_port: None,
         })
         .expect("start real extension host");
 
@@ -1115,6 +1381,22 @@ const s = net.createConnection(process.env.VSCODE_EXTHOST_IPC_HOOK, () => {
             matches!(ev, HostEvent::Ready),
             "expected HostEvent::Ready, got {ev:?}"
         );
+
+        handle.enable_inspect_port();
+        let info = loop {
+            if let HostEvent::InspectPort(info) = recv_within(&rx, Duration::from_secs(10)) {
+                break info;
+            }
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let session = crate::profiler::InspectorSession::start(&info.host, info.port, true)
+                .await
+                .expect("attach to the real host");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let profile = session.stop().await.expect("profile the real host");
+            assert!(!profile.samples.is_empty());
+        });
 
         handle.terminate();
         let _ = fs::remove_dir_all(&root);

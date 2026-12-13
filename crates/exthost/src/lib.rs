@@ -4,5 +4,6 @@ pub mod host;
 pub mod ids;
 pub mod init_data;
 pub mod locate;
+pub mod profiler;
 pub mod rpc;
 pub mod uri;

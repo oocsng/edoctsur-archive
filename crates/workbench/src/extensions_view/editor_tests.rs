@@ -627,7 +627,16 @@ fn running_extensions_lists_activated_by_time(cx: &mut TestAppContext) {
 
     f.cx.simulate_mouse_down(beta.center(), MouseButton::Right, Modifiers::none());
     f.cx.run_until_parked();
-    assert_eq!(f.menu(), [("Copy id (acme.beta)".to_string(), true), ("-".to_string(), false), ("Disable".to_string(), true)]);
+    assert_eq!(
+        f.menu(),
+        [
+            ("Copy id (acme.beta)".to_string(), true),
+            ("-".to_string(), false),
+            ("Disable".to_string(), true),
+            ("-".to_string(), false),
+            ("Start Extension Host Profile".to_string(), true),
+        ]
+    );
 
     f.exit();
     assert!(listed(&mut f).is_empty());

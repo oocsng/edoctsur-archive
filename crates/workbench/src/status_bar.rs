@@ -404,6 +404,21 @@ impl Workbench {
                 .children(hover_popup)
         });
 
+        let profiler_el = cx
+            .try_global::<ExtHostGlobal>()
+            .and_then(|g| g.0.read(cx).profiler().status_bar_text())
+            .map(|text| {
+                item(s, hover_bg, hover_fg)
+                    .id("status-bar-profiler")
+                    .debug_selector(|| "status-bar-profiler".into())
+                    .cursor_pointer()
+                    .tooltip(tooltip_text("Click to stop profiling.".to_string()))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run_command("workbench.action.extensionHostProfiler.stop", window, cx);
+                    }))
+                    .child(render_codicon_text("status-profiler", &format!("$(loading~spin) {text}"), 14.0 * s, fg))
+            });
+
         at(r)
             .debug_selector(|| "status-bar".into())
             .bg(color(cx, bg))
@@ -471,6 +486,7 @@ impl Workbench {
                     .children(language_mode.map(|t| item(s, hover_bg, hover_fg).child(t)))
                     .children(pinned_els)
                     .children(ext_right_after)
+                    .children(profiler_el)
                     .child(
                         edge_item(s, hover_bg, hover_fg)
                             .id("status-bar-notifications")

@@ -956,6 +956,11 @@ impl Workbench {
             }
             "workbench.view.extensions" => self.show_extensions_view(window, cx),
             "workbench.action.showRuntimeExtensions" => self.open_running_extensions(window, cx),
+            "workbench.extensions.action.extensionHostProfile" => self.start_extension_host_profile(window, cx),
+            "workbench.extensions.action.stopExtensionHostProfile" => self.stop_extension_host_profile(cx),
+            "workbench.action.extensionHostProfiler.stop" => self.stop_extension_host_profile_and_show(window, cx),
+            "workbench.extensions.action.saveExtensionHostProfile" => self.save_extension_host_profile(cx),
+            "workbench.extensions.action.debugExtensionHost" => self.debug_extension_host(window, cx),
             "workbench.extensions.action.installVSIX" => self.install_from_vsix(window, cx),
             "edoctsur.installExtensionById" => self.ask_extension_id(window, cx),
             "workbench.extensions.action.installedExtensions" => {

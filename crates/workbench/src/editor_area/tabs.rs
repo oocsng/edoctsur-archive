@@ -247,6 +247,7 @@ impl Workbench {
         let tabs: Vec<TabInfo> = self.area.model.tabs().to_vec();
         let active_id = self.area.model.active();
         let active_content = active_id.and_then(|id| self.area.content.get(&id));
+        let is_running_tab = matches!(active_content, Some(TabContent::RunningExtensions));
         let open_json_cmd = match active_content {
             Some(TabContent::Settings(_)) => Some(("editor-action-open-settings-json", "workbench.action.openSettingsJson")),
             Some(TabContent::Keybindings(_)) => Some(("editor-action-open-keybindings-json", "workbench.action.openGlobalKeybindingsFile")),
@@ -331,6 +332,22 @@ impl Workbench {
                     }))
                     .child(icon("go-to-file", 16.0 * s, fg))
             });
+            let running_actions = is_running_tab.then(|| {
+                div()
+                    .ml_auto()
+                    .mr(px(6.0 * s))
+                    .my_auto()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0 * s))
+                    .children(self.render_running_extensions_title_actions(
+                        s,
+                        palette.active_fg,
+                        palette.action_hover_bg,
+                        cx,
+                    ))
+            });
             div()
                 .id("tabs")
                 .debug_selector(|| "tab-strip".into())
@@ -346,6 +363,7 @@ impl Workbench {
                 .children(tab_els)
                 .child(shoulder_overlay)
                 .children(open_json_action)
+                .children(running_actions)
         });
         at(r)
             .flex()
