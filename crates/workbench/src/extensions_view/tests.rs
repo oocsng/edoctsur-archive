@@ -174,6 +174,22 @@ fn queries_choose_panes() {
     assert_eq!(titles("indent", true), ["Marketplace"]);
     assert_eq!(titles("@popular", true), ["Marketplace"]);
     assert_eq!(titles("@recommended foo", true), ["Marketplace"]);
+    assert_eq!(titles("@id:esbenp.prettier-vscode", true), ["Marketplace"]);
+    assert_eq!(titles("foo @id:esbenp.prettier-vscode", true), ["Marketplace"]);
+    assert_eq!(titles("@recentlyUpdated", true), ["Recently Updated"]);
+    assert_eq!(titles("@recentlyUpdated alpha", true), ["Recently Updated"]);
+    assert_eq!(titles("@workspaceUnsupported", true), ["Disabled in Restricted Mode", "Limited in Restricted Mode"]);
+    assert_eq!(titles("@workspaceUnsupported:untrusted", true), ["Disabled in Restricted Mode", "Limited in Restricted Mode"]);
+    assert_eq!(titles("@contribute:themes", true), ["Installed"]);
+    assert_eq!(titles("@exe:git", true), ["Marketplace"]);
+    assert_eq!(titles("@recommended:workspace", true), ["Marketplace"]);
+    assert_eq!(titles("@recommended:all", true), ["Marketplace"]);
+    assert_eq!(titles("@recommended:keymaps", true), ["Marketplace"]);
+    assert_eq!(titles("@recommended:languages", true), ["Marketplace"]);
+    assert_eq!(titles("@recommended:remotes", true), ["Marketplace"]);
+    assert_eq!(titles("@featured", true), ["Marketplace"]);
+    assert_eq!(titles("@tag:rust", true), ["Marketplace"]);
+    assert_eq!(titles("@ext:py", true), ["Marketplace"]);
 }
 
 #[test]
@@ -549,7 +565,7 @@ fn filter_and_clear_buttons(cx: &mut TestAppContext) {
     f.open_view();
     f.click("ext-filter");
     let labels: Vec<String> = f.menu().into_iter().map(|m| m.0).collect();
-    assert_eq!(labels, ["Most Popular", "Recommended", "Recently Published", "-", "Category", "-", "Installed", "Updates", "Built-in", "Enabled", "Disabled", "-", "Sort By"]);
+    assert_eq!(labels, ["Featured", "Most Popular", "Recommended", "Recently Published", "-", "Category", "-", "Installed", "Updates", "Built-in", "Enabled", "Disabled", "Workspace Unsupported", "-", "Sort By"]);
     f.choose("Enabled");
     f.cx.executor().advance_clock(Duration::from_millis(500));
     f.cx.run_until_parked();
@@ -1127,4 +1143,168 @@ fn keybindings_filter_by_extension_name_and_source(cx: &mut TestAppContext) {
     // As Code-OSS, built-in extensions' commands are extension ones too.
     let all = rows(&mut f, "@source:extension");
     assert!(all.iter().all(|r| r.1 == "Extension") && all.iter().any(|r| r.0 == "keys.run"));
+}
+
+#[test]
+fn suggestions_include_new_filters() {
+    let all = super::list::suggestions("@");
+    for expected in ["@featured ", "@workspaceUnsupported ", "@contribute:", "@tag:", "@ext:", "@id:", "@recentlyUpdated "] {
+        assert!(all.iter().any(|s| s == expected), "missing {expected} in {all:?}");
+    }
+    for omitted in ["@restartRequired ", "@mcp ", "@agentPlugins "] {
+        assert!(!all.iter().any(|s| s.eq_ignore_ascii_case(omitted)), "unexpected {omitted} in {all:?}");
+    }
+    assert!(super::list::suggestions("@id:a.b @id").contains(&"@id:".to_string()));
+    assert!(super::list::suggestions("@tag:foo @t").contains(&"@tag:".to_string()));
+    let contributes = super::list::suggestions("@contribute:");
+    assert!(contributes.contains(&"@contribute:themes ".to_string()), "{contributes:?}");
+    assert!(contributes.contains(&"@contribute:commands ".to_string()), "{contributes:?}");
+    assert!(contributes.contains(&"@contribute:languages ".to_string()), "{contributes:?}");
+    assert!(contributes.contains(&"@contribute:configuration ".to_string()), "{contributes:?}");
+    assert_eq!(super::list::suggestions("@contribute:th"), ["@contribute:themes "]);
+}
+
+#[gpui::test]
+fn id_filter_lists_exact_local_and_gallery_extensions(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    f.details("remote", false, false, json!({}));
+    f.open_view();
+
+    f.query("@id:acme.alpha");
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.alpha".to_string()])]);
+    assert_eq!(f.asked("/-/search"), 0);
+    assert_eq!(f.asked("/acme/alpha"), 0);
+
+    f.query("@id:acme.remote");
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.remote".to_string()])]);
+    assert_eq!(f.asked("/-/search"), 0);
+    assert!(f.asked("/acme/remote") >= 1);
+
+    f.query("unrelated text @id:acme.alpha @id:ACME.ALPHA @id:acme.remote");
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.alpha".to_string(), "acme.remote".to_string()])]);
+    assert_eq!(f.asked("/-/search"), 0);
+
+    f.query("@id:acme.missing");
+    assert_eq!(f.rows(), [("Marketplace", vec![])]);
+    assert_eq!(f.panes()[0].message.as_ref().map(|m| m.1.as_str()), Some("No extensions found."));
+    assert_eq!(f.asked("/-/search"), 0);
+}
+
+#[gpui::test]
+fn recently_updated_filter_lists_recent_updates_only(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    settings_pinned_off(&mut f);
+    f.serve("alpha", "2.0.0", "2026-01-01T00:00:00Z", json!({}));
+    f.check_for_updates();
+    f.open_view();
+
+    f.query("@recentlyUpdated");
+    assert_eq!(f.rows(), [("Recently Updated", vec![])]);
+    assert_eq!(f.panes()[0].message.as_ref().map(|m| m.1.as_str()), Some("No extensions found."));
+
+    f.wb.update_in(f.cx, |wb, window, cx| wb.update_all_extensions(window, cx));
+    f.cx.run_until_parked();
+    f.query("@recentlyUpdated");
+    assert_eq!(f.rows(), [("Recently Updated", vec!["acme.alpha".to_string()])]);
+    f.query("@recentlyUpdated bet");
+    assert_eq!(f.rows(), [("Recently Updated", vec![])]);
+    assert_eq!(f.asked("/-/search"), 0);
+}
+
+#[gpui::test]
+fn workspace_unsupported_filter_splits_disabled_and_limited(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "unsup", "1.0.0", json!({"main": "./index.js"}));
+        put(user, "dep-unsup", "1.0.0", json!({"main": "./index.js", "capabilities": {"untrustedWorkspaces": {"supported": true}}, "extensionDependencies": ["acme.unsup"]}));
+        put(user, "limited", "1.0.0", json!({"main": "./index.js", "capabilities": {"untrustedWorkspaces": {"supported": "limited"}}}));
+        put(user, "trusted-ok", "1.0.0", json!({"main": "./index.js", "capabilities": {"untrustedWorkspaces": {"supported": true}}}));
+        put(user, "theme-only", "1.0.0", json!({}));
+    });
+    f.open_view();
+
+    f.query("@workspaceUnsupported");
+    assert_eq!(f.rows(), [
+        ("Disabled in Restricted Mode", vec!["acme.dep-unsup".to_string(), "acme.unsup".to_string()]),
+        ("Limited in Restricted Mode", vec!["acme.limited".to_string()]),
+    ]);
+    f.query("@workspaceUnsupported:untrusted");
+    assert_eq!(f.rows(), [
+        ("Disabled in Restricted Mode", vec!["acme.dep-unsup".to_string(), "acme.unsup".to_string()]),
+        ("Limited in Restricted Mode", vec![]),
+    ]);
+    f.query("@workspaceUnsupported:untrustedPartial");
+    assert_eq!(f.rows(), [
+        ("Disabled in Restricted Mode", vec![]),
+        ("Limited in Restricted Mode", vec!["acme.limited".to_string()]),
+    ]);
+    f.query("@workspaceUnsupported lim");
+    assert_eq!(f.rows(), [
+        ("Disabled in Restricted Mode", vec![]),
+        ("Limited in Restricted Mode", vec!["acme.limited".to_string()]),
+    ]);
+    assert_eq!(f.asked("/-/search"), 0);
+}
+
+#[gpui::test]
+fn contribute_filter_matches_contributed_features(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "keys", "1.0.0", json!({"contributes": {"commands": [{"command": "k.go", "title": "Go"}]}}));
+        put(user, "paint", "1.0.0", json!({"contributes": {"themes": [{"label": "P", "uiTheme": "vs-dark", "path": "./p.json"}]}}));
+        put(user, "plain", "1.0.0", json!({}));
+    });
+    f.open_view();
+
+    f.query("@contribute:commands");
+    assert_eq!(f.rows(), [("Installed", vec!["acme.keys".to_string()])]);
+    f.query("@contribute:themes");
+    assert_eq!(f.rows(), [("Installed", vec!["acme.paint".to_string()])]);
+    f.query("@contribute:nonexistent");
+    assert_eq!(f.rows(), [("Installed", vec![])]);
+    assert_eq!(f.panes()[0].message.as_ref().map(|m| m.1.as_str()), Some("No extensions found."));
+    assert_eq!(f.asked("/-/search"), 0);
+}
+
+#[gpui::test]
+fn recommended_variants_and_exe_filter(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    f.details("gamma", false, false, json!({}));
+    f.folder_recommending(&["acme.gamma", "acme.alpha"]);
+    f.open_view();
+
+    f.query("@recommended:workspace");
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.gamma".to_string(), "acme.alpha".to_string()])]);
+    f.query("@recommended:all");
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.gamma".to_string()])]);
+    for empty_query in ["@recommended:keymaps", "@recommended:languages", "@recommended:remotes", "@exe:git", "@exe:\"git\""] {
+        f.query(empty_query);
+        assert_eq!(f.rows(), [("Marketplace", vec![])], "{empty_query}");
+        assert_eq!(f.panes()[0].message.as_ref().map(|m| m.1.as_str()), Some("No extensions found."), "{empty_query}");
+    }
+    assert_eq!(f.asked("/-/search"), 0);
+}
+
+#[gpui::test]
+fn tag_ext_and_featured_gallery_criteria(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    f.results("rust", "relevance", &["rs"]);
+    f.results("lint%20data%20science", "relevance", &["ds"]);
+    f.results("", "downloadCount", &["feat"]);
+    f.results("ext%3Apy", "relevance", &["py"]);
+    f.open_view();
+
+    f.query("@tag:rust");
+    assert_eq!(f.asked(&search_url("rust", "relevance")), 1);
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.rs".to_string()])]);
+
+    f.query("lint @tag:\"data science\"");
+    assert_eq!(f.asked(&search_url("lint%20data%20science", "relevance")), 1);
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.ds".to_string()])]);
+
+    f.query("@featured");
+    assert_eq!(f.asked(&search_url("", "downloadCount")), 1);
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.feat".to_string()])]);
+
+    f.query("@ext:py");
+    assert_eq!(f.asked(&search_url("ext%3Apy", "relevance")), 1);
+    assert_eq!(f.rows(), [("Marketplace", vec!["acme.py".to_string()])]);
 }

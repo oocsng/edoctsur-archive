@@ -106,6 +106,48 @@ fn by_location(value: &Value, name: &str) -> Vec<Vec<String>> {
     rows
 }
 
+/// Code-OSS `IExtensionFeaturesRegistry` feature IDs paired with their `features()` labels.
+const FEATURE_MAP: [(&str, &str); 26] = [
+    ("activationEvents", "Activation Events"),
+    ("enabledApiProposals", "API Proposals"),
+    ("authentication", "Authentication"),
+    ("chatAgents", "Chat Agents"),
+    ("chatInstructions", "Chat Instructions"),
+    ("chatParticipants", "Chat Participants"),
+    ("chatPlugins", "Chat Plugins"),
+    ("chatPromptFiles", "Chat Prompt Files"),
+    ("chatSkills", "Chat Skills"),
+    ("colors", "Colors"),
+    ("commands", "Commands"),
+    ("customEditors", "Custom Editors"),
+    ("debuggers", "Debuggers"),
+    ("jsonValidation", "JSON Validation"),
+    ("languageModelToolSets", "Language Model Tool Sets"),
+    ("languageModelTools", "Language Model Tools"),
+    ("localizations", "Language Packs"),
+    ("mcp", "MCP Servers"),
+    ("notebookRenderer", "Notebook Renderers"),
+    ("notebooks", "Notebooks"),
+    ("languages", "Programming Languages"),
+    ("configuration", "Settings"),
+    ("configurationDefaults", "Settings Default Overrides"),
+    ("themes", "Themes"),
+    ("viewsContainers", "View Containers"),
+    ("views", "Views"),
+];
+
+pub(super) fn feature_ids() -> impl Iterator<Item = &'static str> {
+    FEATURE_MAP.iter().map(|(id, _)| *id)
+}
+
+/// Whether `ext` contributes the registered feature `feature_id` (Code-OSS `@contribute:<id>`).
+pub(super) fn has_feature(ext: &Extension, feature_id: &str) -> bool {
+    let Some(&(_, label)) = FEATURE_MAP.iter().find(|(id, _)| *id == feature_id) else {
+        return false;
+    };
+    features(&ext.id, &ext.manifest).iter().any(|f| f.label == label)
+}
+
 /// What the manifest contributes, by label.
 pub(super) fn features(id: &str, manifest: &Value) -> Vec<Feature> {
     let extension = Extension { id: id.to_string(), dir: PathBuf::new(), builtin: false, manifest: manifest.clone() };

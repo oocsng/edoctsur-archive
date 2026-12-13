@@ -18,6 +18,8 @@ pub(crate) enum Pane {
     Builtin,
     WorkspaceRecommendations,
     OtherRecommendations,
+    UntrustedUnsupported,
+    UntrustedPartial,
     Marketplace,
     Deprecated,
 }
@@ -38,6 +40,8 @@ impl Pane {
             Pane::Builtin => "Builtin",
             Pane::WorkspaceRecommendations => "Workspace Recommendations",
             Pane::OtherRecommendations => "Other Recommendations",
+            Pane::UntrustedUnsupported => "Disabled in Restricted Mode",
+            Pane::UntrustedPartial => "Limited in Restricted Mode",
             Pane::Marketplace => "Marketplace",
             Pane::Deprecated => "Deprecated",
         }
@@ -166,26 +170,176 @@ pub(crate) const CATEGORIES: [&str; 20] = [
     "Testing", "Themes", "Visualization", "Other",
 ];
 
-/// The query without `@category:x` or `category:x` (quotes allowed), and the category `x` names.
+/// Extracts every `[@]key:val` or `[@]key:"val"` occurrence from `query`.
+fn extract_keyed(query: &str, key: &str) -> (String, Vec<String>) {
+    let mut values = Vec::new();
+    let mut kept = String::with_capacity(query.len());
+    let mut rest = query;
+    let at_key = format!("@{key}:");
+    let bare_key = format!("{key}:");
+    while !rest.is_empty() {
+        let lower = rest.to_ascii_lowercase();
+        let next_at = lower.find(&at_key);
+        let next_bare = lower.match_indices(&bare_key).find_map(|(i, _)| {
+            let boundary = i == 0 || rest[..i].ends_with(|c: char| !c.is_ascii_alphanumeric() && c != '@' && c != '_' && c != '-');
+            boundary.then_some(i)
+        });
+        let found = match (next_at, next_bare) {
+            (Some(a), Some(b)) if a <= b => Some((a, at_key.len())),
+            (Some(_), Some(b)) => Some((b, bare_key.len())),
+            (Some(a), None) => Some((a, at_key.len())),
+            (None, Some(b)) => Some((b, bare_key.len())),
+            (None, None) => None,
+        };
+        let Some((pos, len)) = found else {
+            kept.push_str(rest);
+            break;
+        };
+        kept.push_str(&rest[..pos]);
+        let after = &rest[pos + len..];
+        let (val, tail) = match after.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => after.split_once(char::is_whitespace).unwrap_or((after, "")),
+        };
+        if !val.is_empty() {
+            values.push(val.to_string());
+        }
+        rest = tail;
+    }
+    let collapsed = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    (collapsed, values)
+}
+
+/// The query without `@category:x` or `category:x` (quotes allowed), and the first category `x` names.
+#[cfg(test)]
 pub(crate) fn split_category(query: &str) -> (String, Option<String>) {
+    let (rest, included, _) = split_categories(query);
+    (rest, included.into_iter().next())
+}
+
+/// The query without `@category:x` / `category:x` (quotes allowed), plus `(included, excluded)` categories.
+pub(crate) fn split_categories(query: &str) -> (String, Vec<String>, Vec<String>) {
+    let (rest, raw) = extract_keyed(query, "category");
+    let (mut included, mut excluded) = (Vec::new(), Vec::new());
+    for val in raw {
+        if let Some(neg) = val.strip_prefix('-') {
+            if !neg.is_empty() && !excluded.iter().any(|c: &String| c.eq_ignore_ascii_case(neg)) {
+                excluded.push(neg.to_ascii_lowercase());
+            }
+        } else {
+            let name = CATEGORIES.iter().find(|c| c.eq_ignore_ascii_case(&val)).map_or(val, |c| (*c).to_string());
+            if !included.iter().any(|c: &String| c.eq_ignore_ascii_case(&name)) {
+                included.push(name);
+            }
+        }
+    }
+    (rest, included, excluded)
+}
+
+/// Code-OSS `ExtensionsListView.query`: extracts all valid `@id:publisher.name` values (lowercased, deduplicated).
+pub(crate) fn extract_ids(query: &str) -> Vec<String> {
+    let valid_part = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    let mut ids = Vec::new();
+    let mut rest = query;
+    while let Some(pos) = rest.find("@id:") {
+        let after = &rest[pos + "@id:".len()..];
+        let token_len = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+            .unwrap_or(after.len());
+        let token = &after[..token_len];
+        if let Some((pub_part, name_part)) = token.split_once('.')
+            && valid_part(pub_part)
+            && valid_part(name_part)
+        {
+            let id = token.to_ascii_lowercase();
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        rest = &after[token_len..];
+    }
+    ids
+}
+
+/// Code-OSS `isFeatureExtensionsQuery`: returns the feature id after `@contribute:`.
+pub(crate) fn contribute_feature(query: &str) -> Option<&str> {
     let lower = query.to_ascii_lowercase();
-    let (start, tag_len) = if let Some(i) = lower.find("@category:") {
-        (i, "@category:".len())
-    } else if let Some(i) = lower.find("category:")
-        && (i == 0 || query[..i].ends_with(char::is_whitespace))
-    {
-        (i, "category:".len())
+    let pos = lower.find("@contribute:")?;
+    let after = query[pos + "@contribute:".len()..].trim_start();
+    Some(after.split_whitespace().next().unwrap_or(""))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkspaceUnsupported {
+    All,
+    Untrusted,
+    UntrustedPartial,
+    Virtual,
+    VirtualPartial,
+}
+
+/// Code-OSS `isSearchWorkspaceUnsupportedExtensionsQuery` + `filterWorkspaceUnsupportedExtensions`.
+pub(crate) fn workspace_unsupported(query: &str) -> Option<(WorkspaceUnsupported, String)> {
+    let (value, _) = split_sort(query);
+    let trimmed = value.trim();
+    let mut parts = trimmed.split_whitespace();
+    let head = parts.next()?;
+    let lower = head.to_ascii_lowercase();
+    let kind = match lower.as_str() {
+        "@workspaceunsupported" => WorkspaceUnsupported::All,
+        "@workspaceunsupported:untrusted" => WorkspaceUnsupported::Untrusted,
+        "@workspaceunsupported:untrustedpartial" => WorkspaceUnsupported::UntrustedPartial,
+        "@workspaceunsupported:virtual" => WorkspaceUnsupported::Virtual,
+        "@workspaceunsupported:virtualpartial" => WorkspaceUnsupported::VirtualPartial,
+        _ => return None,
+    };
+    let filter = parts.next().unwrap_or_default().to_lowercase();
+    Some((kind, filter))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RecommendedKind {
+    Workspace,
+    All,
+    Keymaps,
+    Languages,
+    Remotes,
+    Exe(String),
+    Search(String),
+}
+
+/// Code-OSS `isRecommendationsQuery` for queries rendered inside the Marketplace view.
+pub(crate) fn recommended_query(query: &str) -> Option<RecommendedKind> {
+    let (value, sort) = split_sort(query);
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("@recommended:workspace") {
+        Some(RecommendedKind::Workspace)
+    } else if lower.contains("@recommended:keymaps") {
+        Some(RecommendedKind::Keymaps)
+    } else if lower.contains("@recommended:languages") {
+        Some(RecommendedKind::Languages)
+    } else if lower.contains("@recommended:remotes") {
+        Some(RecommendedKind::Remotes)
+    } else if let Some(pos) = lower.find("@exe:") {
+        let exe = value[pos + "@exe:".len()..].trim();
+        let exe = exe.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(exe);
+        (!exe.is_empty()).then(|| RecommendedKind::Exe(exe.to_ascii_lowercase()))
+    } else if lower.contains("@recommended:all") {
+        Some(RecommendedKind::All)
+    } else if has(&value, "@recommended") {
+        let rest: String = value
+            .split_whitespace()
+            .filter(|w| !w.eq_ignore_ascii_case("@recommended"))
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        (!rest.is_empty() || sort.is_some()).then_some(RecommendedKind::Search(rest))
     } else {
-        return (query.to_string(), None);
-    };
-    let after = &query[start + tag_len..];
-    let (value, rest) = match after.strip_prefix('"') {
-        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
-        None => after.split_once(char::is_whitespace).unwrap_or((after, "")),
-    };
-    let name = CATEGORIES.iter().find(|c| c.eq_ignore_ascii_case(value)).map_or(value, |c| c);
-    let kept = format!("{} {}", query[..start].trim_end(), rest.trim_start());
-    (kept.trim().to_string(), (!name.is_empty()).then(|| name.to_string()))
+        None
+    }
 }
 
 /// Code-OSS `Query.suggestions`, for what this view answers: what may replace the last word.
@@ -195,23 +349,32 @@ pub(crate) fn suggestions(text: &str) -> Vec<String> {
     if !word.starts_with('@') {
         return Vec::new();
     }
-    let all: Vec<String> = if word.starts_with("@sort:") {
+    let word_lower = word.to_ascii_lowercase();
+    let all: Vec<String> = if word_lower.starts_with("@sort:") {
         ["installs", "rating", "name", "publishedDate", "updateDate"].map(|s| format!("@sort:{s} ")).into()
-    } else if word.starts_with("@category:") {
+    } else if word_lower.starts_with("@category:") {
         CATEGORIES.iter().map(|c| format!("@category:\"{}\" ", c.to_lowercase())).collect()
+    } else if word_lower.starts_with("@contribute:") {
+        super::features::feature_ids().map(|f| format!("@contribute:{f} ")).collect()
     } else {
-        let has_key = |key: &str| text[..start].contains(key);
+        let prefix = &text[..start];
+        let has_key = |key: &str| prefix.contains(key);
         [
-            "installed", "updates", "enabled", "disabled", "builtin", "popular", "recommended", "recentlyPublished",
-            "deprecated", "sort:", "category:", "outdated", "recentlyUpdated",
+            "installed", "updates", "enabled", "disabled", "builtin", "contribute:", "featured",
+            "popular", "recommended", "recentlyPublished", "workspaceUnsupported", "deprecated",
+            "sort:", "category:", "tag:", "ext:", "id:", "outdated", "recentlyUpdated",
         ]
         .iter()
-        .filter(|c| !(c.ends_with(':') && has_key(c)))
+        .filter(|&&c| match c {
+            "sort:" => !has_key("@sort:"),
+            "category:" => !has_key("@category:"),
+            _ => true,
+        })
         .map(|c| if c.ends_with(':') { format!("@{c}") } else { format!("@{c} ") })
-        .filter(|c| !has_key(c.as_str()))
+        .filter(|c| c.ends_with(':') || !has_key(c.as_str()))
         .collect()
     };
-    let wanted = word.to_lowercase().replace('"', "");
+    let wanted = word_lower.replace('"', "");
     all.into_iter()
         .filter(|s| s.to_lowercase().replace('"', "").starts_with(&wanted) && s.trim_end() != word)
         .collect()
@@ -222,9 +385,9 @@ fn has(value: &str, tag: &str) -> bool {
     value.split_whitespace().any(|w| w.eq_ignore_ascii_case(tag))
 }
 
-/// The query's free text, lowercase: every `@word` left out.
+/// The query's free text, lowercase: every `@word` and category filter left out.
 pub(crate) fn text_of(query: &str) -> String {
-    split_category(query)
+    split_categories(query)
         .0
         .split_whitespace()
         .filter(|w| !w.starts_with('@'))
@@ -235,16 +398,26 @@ pub(crate) fn text_of(query: &str) -> String {
 
 /// Which panes a query shows, as the `when` clauses of Code-OSS's extension views decide.
 pub(crate) fn panes(query: &str, has_user_extensions: bool) -> Vec<Pane> {
-    let (value, _) = split_sort(query);
-    let (value, category) = split_category(&value);
+    let (value, sort) = split_sort(query);
+    if !extract_ids(&value).is_empty() {
+        return vec![Pane::Marketplace];
+    }
+    if contribute_feature(&value).is_some() {
+        return vec![Pane::Installed];
+    }
+    if workspace_unsupported(&value).is_some() {
+        return vec![Pane::UntrustedUnsupported, Pane::UntrustedPartial];
+    }
+    let (value, included, excluded) = split_categories(&value);
+    let has_category = !included.is_empty() || !excluded.is_empty();
     let text = text_of(&value);
-    if value.is_empty() && category.is_some() {
+    if value.is_empty() && has_category {
         vec![Pane::Marketplace]
     } else if value.is_empty() {
         let first = if has_user_extensions { Pane::Installed } else { Pane::Popular };
         vec![first, Pane::Recommended]
     } else if has(&value, "@builtin") {
-        if value.eq_ignore_ascii_case("@builtin") {
+        if value.eq_ignore_ascii_case("@builtin") && !has_category {
             vec![Pane::Features, Pane::Themes, Pane::Languages]
         } else {
             vec![Pane::Builtin]
@@ -261,22 +434,74 @@ pub(crate) fn panes(query: &str, has_user_extensions: bool) -> Vec<Pane> {
         vec![Pane::Updates, Pane::RecentlyUpdated]
     } else if has(&value, "@outdated") {
         vec![Pane::Updates]
-    } else if has(&value, "@recommended") && text.is_empty() {
+    } else if has(&value, "@recentlyUpdated") {
+        vec![Pane::RecentlyUpdated]
+    } else if has(&value, "@recommended") && text.is_empty() && sort.is_none() {
         vec![Pane::WorkspaceRecommendations, Pane::OtherRecommendations]
     } else {
         vec![Pane::Marketplace]
     }
 }
 
+/// Parsed gallery search criteria matching Code-OSS `ExtensionGalleryService.query`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GalleryQuery {
+    pub(crate) text: String,
+    pub(crate) category: Option<String>,
+    pub(crate) tags: Vec<String>,
+    pub(crate) featured: bool,
+    pub(crate) sort: Sort,
+}
+
+impl GalleryQuery {
+    /// Text sent to Open VSX `/-/search?query=...`: free text plus extracted tags.
+    pub(crate) fn search_text(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.text.is_empty() {
+            parts.push(self.text.as_str());
+        }
+        for tag in &self.tags {
+            parts.push(tag.as_str());
+        }
+        parts.join(" ")
+    }
+}
+
 /// What to ask Open VSX for a Marketplace or Popular pane.
-pub(crate) fn gallery_query(query: &str) -> (String, Sort) {
+pub(crate) fn gallery_query(query: &str) -> GalleryQuery {
     let (value, by) = split_sort(query);
-    let value = split_category(&value).0;
-    let text = value
+    let popular = has(&value, "@popular");
+    let recently_published = has(&value, "@recentlyPublished");
+    // Code-OSS `normalizedQuery`: `@ext:` -> `ext:`.
+    let normalized: String = value
         .split_whitespace()
         .filter(|w| !["@popular", "@recentlypublished", "@recommended"].contains(&w.to_ascii_lowercase().as_str()))
+        .map(|w| {
+            if w.len() >= 5 && w[..5].eq_ignore_ascii_case("@ext:") {
+                format!("ext:{}", &w[5..])
+            } else {
+                w.to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ");
+    let (rest, categories, _) = split_categories(&normalized);
+    let (rest, tags) = extract_keyed(&rest, "tag");
+    let mut featured = false;
+    let text: String = rest
+        .split_whitespace()
+        .filter(|w| {
+            if w.eq_ignore_ascii_case("@featured") || w.eq_ignore_ascii_case("featured") {
+                featured = true;
+                false
+            } else {
+                true
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    // Code-OSS `extensionGalleryService.ts`: cap search text at 200 chars.
+    let text: String = text.chars().take(200).collect();
     let sort = match by.as_deref() {
         Some("installs") => Sort::Downloads,
         Some("rating") => Sort::Rating,
@@ -284,12 +509,12 @@ pub(crate) fn gallery_query(query: &str) -> (String, Sort) {
         // shortcut: Open VSX has no name order (the page is sorted here) and no published date
         // (`timestamp` is the newest version's), so those two sorts differ from Code-OSS.
         Some("name") => Sort::Relevance,
-        _ if has(&value, "@popular") => Sort::Downloads,
-        _ if has(&value, "@recentlyPublished") => Sort::Updated,
-        _ if text.is_empty() => Sort::Downloads,
+        _ if popular => Sort::Downloads,
+        _ if recently_published => Sort::Updated,
+        _ if text.is_empty() && tags.is_empty() => Sort::Downloads,
         _ => Sort::Relevance,
     };
-    (text, sort)
+    GalleryQuery { text, category: categories.into_iter().next(), tags, featured, sort }
 }
 
 /// Code-OSS `InstallCountWidget`, small.
