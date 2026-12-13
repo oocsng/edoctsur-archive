@@ -1504,7 +1504,11 @@ pub fn rename(
 pub fn format_providers(doc: &DocMirror, cx: &App) -> Vec<ProviderEntry> {
     let mut out = matching_providers(ProviderKind::DocumentFormatting, doc, cx);
     for p in matching_providers(ProviderKind::RangeFormatting, doc, cx) {
-        if !out.iter().any(|d| d.extension_id == p.extension_id) {
+        let already = p.extension_id.as_deref().is_some_and(|id| {
+            out.iter()
+                .any(|d| d.extension_id.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(id)))
+        });
+        if !already {
             out.push(p);
         }
     }
@@ -2351,6 +2355,7 @@ mod tests {
                     "newText": "fn lsp_fmt() {}"
                 }]},
                 {"expect": "textDocument/didChange"},
+                {"expect": "textDocument/didChange"},
                 {"expect": "shutdown"},
                 {"reply": null},
                 {"expect": "exit"},
@@ -2431,34 +2436,30 @@ mod tests {
         drop(fmt2);
         assert_eq!(count_method(&log, "textDocument/formatting"), 1);
 
-        // 3. With two candidates and no setting, show multiple-formatters notification with "Configure...".
+        // 3. Explicit Format Document with two candidates and no setting shows modal dialog with "Configure...".
         vcx.update(|_, cx| {
             cx.set_global(crate::app::UserSettingsJson(serde_json::Map::new()));
         });
         let fmt3 = vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx));
         vcx.run_until_parked();
-        drop(fmt3);
-
-        let (msg, action_run) = wb.read_with(vcx, |w, _| {
-            let n = w.notifications.items.first().expect("multiple formatters notification");
+        wb.read_with(vcx, |w, _| {
+            assert!(w.notifications.items.is_empty(), "explicit format should not show a notification");
+            let d = w.dialog.as_ref().expect("multiple formatters modal dialog");
+            assert_eq!(d.message, "Configure Default Formatter");
+            let detail = d.detail.as_deref().expect("dialog detail");
             assert!(
-                n.message.starts_with("There are multiple formatters for '")
-                    && n.message.ends_with("files. One of them should be configured as default formatter."),
-                "unexpected notification message: {}",
-                n.message
+                detail.starts_with("There are multiple formatters for '")
+                    && detail.ends_with("files. One of them should be configured as default formatter."),
+                "unexpected dialog detail: {detail}"
             );
-            let act = n
-                .actions
-                .iter()
-                .find(|a| a.label == "Configure...")
-                .expect("Configure... action");
-            (n.message.clone(), act.run.clone())
+            assert_eq!(d.buttons, ["Configure...", "Cancel"]);
         });
-        assert!(!msg.is_empty());
 
-        // Clicking Configure... opens the quick pick, and accepting Prettier writes [rust].editor.defaultFormatter.
-        wb.update_in(vcx, |w, window, cx| (action_run)(w, window, cx));
+        // Clicking Configure... opens the quick pick, and accepting Prettier writes [rust].editor.defaultFormatter
+        // and immediately formats the document with Prettier.
+        wb.update_in(vcx, |w, window, cx| w.close_dialog(Some(0), window, cx));
         vcx.run_until_parked();
+        drop(fmt3);
         let prettier_idx = wb.read_with(vcx, |w, _| {
             let q = w.quick.as_ref().expect("quick pick should open");
             q.items
@@ -2469,13 +2470,32 @@ mod tests {
         wb.update_in(vcx, |w, window, cx| {
             w.quick_accept(prettier_idx, window, cx);
         });
-        vcx.run_until_parked();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            vcx.run_until_parked();
+            while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+                if let FakeHostCmd::Call { actor, method, reply, .. } = cmd
+                    && actor == "ExtHostLanguageFeatures"
+                    && method == "$provideDocumentFormattingEdits"
+                {
+                    reply.send(Ok(Reply::Json(json!([{
+                        "range": {"startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 16},
+                        "text": "fn configured_fmt()"
+                    }]))));
+                }
+            }
+            if view.read_with(vcx, |v, _| v.full_text() == "fn configured_fmt()\n") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
 
         let saved = std::fs::read_to_string(user_dir.join("settings.json")).unwrap();
         let parsed = crate::settings::parse_settings_json(&saved);
         assert_eq!(parsed["[rust]"]["editor.defaultFormatter"], json!("acme.prettier"));
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "fn configured_fmt()\n");
 
-        // 4. Another language's built-in id does not pick this server: it is reported as unavailable.
+        // 4. Another language's built-in id does not pick this server: explicit format reports it in the modal dialog.
         vcx.update(|_, cx| {
             let mut m = serde_json::Map::new();
             m.insert("editor.defaultFormatter".into(), json!("golang.go"));
@@ -2485,8 +2505,13 @@ mod tests {
         vcx.run_until_parked();
         wb.read_with(vcx, |w, _| {
             let want = "Extension 'golang.go' is configured as formatter but not available. Select a different default formatter to continue.";
-            assert!(w.notifications.items.iter().any(|n| n.message == want), "no 'not available' notification");
+            let d = w.dialog.as_ref().expect("not available modal dialog");
+            assert_eq!(d.message, "Configure Default Formatter");
+            assert_eq!(d.detail.as_deref(), Some(want));
+            assert_eq!(d.buttons, ["Configure...", "Cancel"]);
         });
+        wb.update_in(vcx, |w, window, cx| w.close_dialog(None, window, cx));
+        vcx.run_until_parked();
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);
@@ -2764,6 +2789,7 @@ mod tests {
                     "newText": "x = 1"
                 }]},
                 {"expect": "textDocument/didChange"},
+                {"expect": "textDocument/didChange"},
                 {"expect": "shutdown"},
                 {"reply": null},
                 {"expect": "exit"},
@@ -2805,12 +2831,8 @@ mod tests {
         wb.read_with(vcx, |w, _| w.notifications.items.iter().map(|n| n.message.clone()).collect())
     }
 
-    fn configure_choices(wb: &gpui::Entity<Workbench>, vcx: &mut VisualTestContext) -> Vec<String> {
-        let run = wb.read_with(vcx, |w, _| {
-            let n = w.notifications.items.first().expect("notification");
-            n.actions.iter().find(|a| a.label == "Configure...").expect("Configure...").run.clone()
-        });
-        wb.update_in(vcx, |w, window, cx| run(w, window, cx));
+    fn configure_dialog_choices(wb: &gpui::Entity<Workbench>, vcx: &mut VisualTestContext) -> Vec<String> {
+        wb.update_in(vcx, |w, window, cx| w.close_dialog(Some(0), window, cx));
         vcx.run_until_parked();
         wb.read_with(vcx, |w, _| {
             w.quick.as_ref().expect("quick pick").items.iter().map(|i| i.label.clone()).collect()
@@ -2832,22 +2854,40 @@ mod tests {
         while fakes.borrow_mut()[0].try_recv().is_some() {}
         let want = format!("Extension 'Acme Lang' is configured as formatter but it cannot format '{lang}'-files");
 
-        // Both a command and format on save say it, and neither formats.
-        for timeout in [None, Some(Duration::from_millis(200))] {
-            vcx.update(|_, cx| crate::lsp::apply::format_document_with_timeout(view.clone(), timeout, cx)).detach();
-            vcx.run_until_parked();
-        }
+        // Explicit command shows modal dialog and does not format.
+        vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx)).detach();
+        vcx.run_until_parked();
+        wb.read_with(vcx, |w, _| {
+            assert!(w.notifications.items.is_empty());
+            let d = w.dialog.as_ref().expect("miss.1 modal dialog");
+            assert_eq!(d.message, "Configure Default Formatter");
+            assert_eq!(d.detail.as_deref(), Some(want.as_str()));
+            assert_eq!(d.buttons, ["Configure...", "Cancel"]);
+        });
+        assert!(asked_format(&fakes, "$provideDocumentFormattingEdits", "no").is_empty());
+        assert_eq!(configure_dialog_choices(&wb, vcx), ["acme.other"]);
+
+        // Format on save (silent) shows a notification instead of a modal dialog, and does not format.
+        vcx.update(|_, cx| {
+            crate::lsp::apply::format_document_with_timeout(view.clone(), Some(Duration::from_millis(200)), cx)
+        })
+        .detach();
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |w, _| w.dialog.is_none()));
         assert_eq!(notification_messages(&wb, vcx).first(), Some(&want));
         assert!(asked_format(&fakes, "$provideDocumentFormattingEdits", "no").is_empty());
-        assert_eq!(configure_choices(&wb, vcx), ["acme.other"]);
     }
 
     #[gpui::test]
     fn configured_formatter_without_range_support_says_miss_2(cx: &mut TestAppContext) {
         cx.background_executor.allow_parking();
         let dir = tempfile::tempdir().unwrap();
+        let user_dir = dir.path().join("user");
+        std::fs::create_dir_all(&user_dir).unwrap();
+        std::fs::write(user_dir.join("settings.json"), "{}\n").unwrap();
         let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
         let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        wb.update(vcx, |w, _| w.user_dir_override = Some(user_dir.clone()));
         name_acme_lang(vcx);
         register_formatter(&fakes, 1, "$registerDocumentFormattingSupport", 12, "acme.lang");
         register_formatter(&fakes, 2, "$registerRangeFormattingSupport", 13, "acme.range");
@@ -2857,14 +2897,26 @@ mod tests {
         set_default_formatter(vcx, "acme.lang");
         while fakes.borrow_mut()[0].try_recv().is_some() {}
 
+        select(&view, vcx, &[(0, 0, 0, 3)]);
         format_selection_command(&wb, vcx);
-        assert_eq!(
-            notification_messages(&wb, vcx),
-            [format!("Extension 'Acme Lang' is configured as formatter but it can only format '{lang}'-files as a whole, not selections or parts of it.")]
+        let want = format!(
+            "Extension 'Acme Lang' is configured as formatter but it can only format '{lang}'-files as a whole, not selections or parts of it."
         );
+        wb.read_with(vcx, |w, _| {
+            assert!(w.notifications.items.is_empty());
+            let d = w.dialog.as_ref().expect("miss.2 modal dialog");
+            assert_eq!(d.message, "Configure Default Formatter");
+            assert_eq!(d.detail.as_deref(), Some(want.as_str()));
+            assert_eq!(d.buttons, ["Configure...", "Cancel"]);
+        });
         assert!(asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "no").is_empty());
-        // Only formatters that can format a selection are offered.
-        assert_eq!(configure_choices(&wb, vcx), ["acme.range"]);
+        // Only formatters that can format a selection are offered; accepting one formats the selection.
+        assert_eq!(configure_dialog_choices(&wb, vcx), ["acme.range"]);
+        wb.update_in(vcx, |w, window, cx| w.quick_accept(0, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(asked_format(&fakes, "$provideDocumentRangeFormattingEdits", "ONE"), [irange(1, 1, 1, 4)]);
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.full_text()), "ONE");
     }
 
     #[gpui::test]
@@ -2895,10 +2947,138 @@ mod tests {
             w.close_dialog(Some(0), window, cx);
         });
         vcx.run_until_parked();
-        wb.read_with(vcx, |w, _| {
+        wb.read_with(vcx, |w, cx| {
             assert_eq!(crate::activity_bar::ACTIVITY_VIEWS[w.activity].1, "Extensions");
             assert!(w.layout.sidebar_visible);
+            assert_eq!(w.extensions.input.read(cx).text(), "category:formatters plaintext");
         });
+        assert_eq!(
+            crate::extensions_view::list::split_category("category:formatters plaintext"),
+            ("plaintext".to_owned(), Some("Formatters".to_owned()))
+        );
+    }
+
+    #[gpui::test]
+    fn lsp_range_only_formatter_formats_whole_document(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (cmd, log) = write_script(
+            dir.path(),
+            "fmt_range_only_doc.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"documentRangeFormattingProvider": true}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/rangeFormatting"},
+                {"reply": [{
+                    "range": {"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 8}},
+                    "newText": "formatted"
+                }]},
+                {"expect": "textDocument/didChange"},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        let (_eh, wb, _fakes, vcx) = setup_exthost_with_lsp(cx, servers.clone());
+        let view = open_text(dir.path(), "a.rs", "one\nti\u{1EBF}ng \u{1F980}", &wb, vcx);
+        wait_until_vcx(vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some())
+                && count_method(&log, "textDocument/didOpen") == 1
+        });
+
+        vcx.update(|_, cx| crate::lsp::apply::format_document(view.clone(), cx)).detach();
+        wait_until_vcx(vcx, |vcx| view.read_with(vcx, |v, _| v.full_text() == "formatted"));
+        let msgs = crate::lsp::test_support::read_log(&log);
+        let req = msgs.iter().find(|m| m["method"] == "textDocument/rangeFormatting").unwrap();
+        assert_eq!(
+            req["params"]["range"],
+            json!({"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 8}})
+        );
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn formatting_language_status_item_reports_conflict_and_configures_default(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let user_dir = dir.path().join("user");
+        std::fs::create_dir_all(&user_dir).unwrap();
+        std::fs::write(user_dir.join("settings.json"), "{}\n").unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        wb.update(vcx, |w, _| w.user_dir_override = Some(user_dir.clone()));
+
+        register_formatter(&fakes, 1, "$registerDocumentFormattingSupport", 12, "acme.one");
+        vcx.run_until_parked();
+        let view = open_text(dir.path(), "a.txt", "one", &wb, vcx);
+
+        // Single formatter: no conflict status item.
+        let statuses = wb.read_with(vcx, |w, cx| w.active_language_statuses(cx));
+        assert!(statuses.iter().all(|s| s.id != "formatter.conflict"));
+
+        // Second formatter with no default: Formatting conflict status item appears.
+        register_formatter(&fakes, 2, "$registerRangeFormattingSupport", 13, "acme.two");
+        vcx.run_until_parked();
+        while fakes.borrow_mut()[0].try_recv().is_some() {}
+        let statuses = wb.read_with(vcx, |w, cx| w.active_language_statuses(cx));
+        let item = statuses
+            .iter()
+            .find(|s| s.id == "formatter.conflict")
+            .expect("Formatting language status item");
+        assert_eq!(item.name, "Formatter Conflicts");
+        assert_eq!(item.label, "Formatting");
+        assert_eq!(item.severity, crate::notifications::Severity::Error);
+        assert!(
+            item.detail.starts_with("There are multiple formatters for '")
+                && item.detail.ends_with("files. One of them should be configured as default formatter."),
+            "unexpected detail: {}",
+            item.detail
+        );
+        let (title, cmd_id, args) = item.command.clone().expect("Configure... command");
+        assert_eq!(title, "Configure...");
+
+        // Running its command opens the quick pick; accepting sets default, does not format, and clears the status item.
+        wb.update_in(vcx, |w, window, cx| {
+            crate::exthost::status::execute_status_command(&cmd_id, args.clone(), w, window, cx);
+        });
+        vcx.run_until_parked();
+        let idx = wb.read_with(vcx, |w, _| {
+            w.quick
+                .as_ref()
+                .expect("quick pick should open")
+                .items
+                .iter()
+                .position(|i| i.label == "acme.one")
+                .expect("acme.one in quick pick")
+        });
+        wb.update_in(vcx, |w, window, cx| w.quick_accept(idx, window, cx));
+        vcx.run_until_parked();
+        assert!(asked_format(&fakes, "$provideDocumentFormattingEdits", "no").is_empty());
+        let saved = std::fs::read_to_string(user_dir.join("settings.json")).unwrap();
+        let parsed = crate::settings::parse_settings_json(&saved);
+        assert_eq!(parsed["[plaintext]"]["editor.defaultFormatter"], json!("acme.one"));
+        let statuses = wb.read_with(vcx, |w, cx| w.active_language_statuses(cx));
+        assert!(statuses.iter().all(|s| s.id != "formatter.conflict"));
+
+        // Setting an unavailable default brings the conflict item back.
+        set_default_formatter(vcx, "acme.missing");
+        let statuses = wb.read_with(vcx, |w, cx| w.active_language_statuses(cx));
+        let item = statuses
+            .iter()
+            .find(|s| s.id == "formatter.conflict")
+            .expect("Formatting conflict status item for missing formatter");
+        assert_eq!(
+            item.detail,
+            "Extension 'acme.missing' is configured as formatter but not available. Select a different default formatter to continue."
+        );
+        let _ = view;
     }
 
     #[gpui::test]

@@ -166,11 +166,19 @@ pub(crate) const CATEGORIES: [&str; 20] = [
     "Testing", "Themes", "Visualization", "Other",
 ];
 
-/// The query without `@category:x` (quotes allowed), and the category `x` names.
+/// The query without `@category:x` or `category:x` (quotes allowed), and the category `x` names.
 pub(crate) fn split_category(query: &str) -> (String, Option<String>) {
-    const TAG: &str = "@category:";
-    let Some(start) = query.to_ascii_lowercase().find(TAG) else { return (query.to_string(), None) };
-    let after = &query[start + TAG.len()..];
+    let lower = query.to_ascii_lowercase();
+    let (start, tag_len) = if let Some(i) = lower.find("@category:") {
+        (i, "@category:".len())
+    } else if let Some(i) = lower.find("category:")
+        && (i == 0 || query[..i].ends_with(char::is_whitespace))
+    {
+        (i, "category:".len())
+    } else {
+        return (query.to_string(), None);
+    };
+    let after = &query[start + tag_len..];
     let (value, rest) = match after.strip_prefix('"') {
         Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
         None => after.split_once(char::is_whitespace).unwrap_or((after, "")),

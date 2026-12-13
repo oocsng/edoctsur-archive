@@ -348,10 +348,20 @@ fn format_with_extension(
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FormatKind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormatKind {
     File,
     Selection,
+}
+
+pub(crate) const CONFIGURE_DEFAULT_FORMATTER_CMD: &str = "formatter.configureDefault";
+
+fn full_document_range(buffer: &edoctsur_text::Buffer) -> Range {
+    let last = buffer.line_count().saturating_sub(1);
+    Range {
+        start: Position { line: 0, column: 0 },
+        end: Position { line: last, column: buffer.line_len(last) },
+    }
 }
 
 /// The selections as ranges to format: an empty one stands for its line, and touching ones are joined.
@@ -411,16 +421,165 @@ fn offer_to_install_formatter(lang_id: String, cx: &mut App) -> Task<()> {
         if answer.await != Some(0) {
             return;
         }
-        // shortcut: the Extensions view has no search yet; open it with `category:formatters <lang>` once it does.
-        let _ = wb_handle.update(cx, |wb, _, cx| {
-            if let Some(i) = crate::activity_bar::ACTIVITY_VIEWS.iter().position(|(_, title)| *title == "Extensions") {
-                wb.activity = i;
-                wb.layout.sidebar_visible = true;
-                wb.show_references = false;
-                cx.notify();
-            }
+        let _ = wb_handle.update(cx, |wb, window, cx| {
+            wb.show_extensions_view(window, cx);
+            wb.set_extensions_query(&format!("category:formatters {lang_id}"), cx);
         });
     })
+}
+
+struct FormatterConflict {
+    message: String,
+    placeholder: String,
+    items: Vec<crate::quick_input::QuickItem>,
+}
+
+fn build_formatter_conflict(
+    kind: FormatKind,
+    (lang_id, lang_name): (&str, &str),
+    configured: Option<&str>,
+    (server_name, lsp_server_id): (Option<&str>, Option<&str>),
+    ext_cands: &[crate::exthost::languages::ProviderEntry],
+    then_format: Option<FormatKind>,
+    cx: &App,
+) -> FormatterConflict {
+    let display_lang = if lang_name.is_empty() { lang_id } else { lang_name };
+    let quoted = maybe_quotes(display_lang);
+    let message = match configured {
+        Some(id) => match installed_formatter_name(id, server_name, cx) {
+            Some(name) if kind == FormatKind::File => format!(
+                "Extension '{name}' is configured as formatter but it cannot format '{display_lang}'-files"
+            ),
+            Some(name) => format!(
+                "Extension '{name}' is configured as formatter but it can only format '{display_lang}'-files as a whole, not selections or parts of it."
+            ),
+            None => format!(
+                "Extension '{id}' is configured as formatter but not available. Select a different default formatter to continue."
+            ),
+        },
+        None => format!(
+            "There are multiple formatters for '{quoted}' files. One of them should be configured as default formatter."
+        ),
+    };
+    let placeholder = format!("Select a default formatter for '{quoted}' files");
+    let mut items: Vec<crate::quick_input::QuickItem> = Vec::new();
+    if let Some(srv) = lsp_server_id {
+        let fid = builtin_formatter_id(srv);
+        items.push(crate::quick_input::QuickItem {
+            label: srv.to_string(),
+            label_hits: Vec::new(),
+            description: Some(fid.clone()),
+            description_hits: Vec::new(),
+            keybinding: None,
+            icon: None,
+            action: crate::quick_input::QuickAction::SetDefaultFormatter {
+                lang_id: lang_id.to_owned(),
+                formatter_id: fid,
+                then_format,
+            },
+            separator: None,
+        });
+    }
+    for p in ext_cands {
+        let fid = p.extension_id.clone().unwrap_or_else(|| format!("ext:{}", p.handle));
+        let label = p.extra.display_name.clone().unwrap_or_else(|| fid.clone());
+        items.push(crate::quick_input::QuickItem {
+            label,
+            label_hits: Vec::new(),
+            description: Some(fid.clone()),
+            description_hits: Vec::new(),
+            keybinding: None,
+            icon: None,
+            action: crate::quick_input::QuickAction::SetDefaultFormatter {
+                lang_id: lang_id.to_owned(),
+                formatter_id: fid,
+                then_format,
+            },
+            separator: None,
+        });
+    }
+    FormatterConflict { message, placeholder, items }
+}
+
+fn active_file_formatter_conflict(view: &Entity<EditorView>, cx: &App) -> Option<FormatterConflict> {
+    let v = view.read(cx);
+    let (doc, ext_doc, lang_id, lang_name) = (v.lsp_doc(), v.ext_doc().clone(), v.language_id(), v.language_name());
+    let lsp_info = (|| {
+        let doc = doc?;
+        let lsp = cx.try_global::<LanguageServersGlobal>()?.0.read(cx);
+        let ((_, caps, _), server_id) = (lsp.server_for(doc)?, lsp.server_id_for(doc)?);
+        Some((server_id, caps))
+    })();
+    let server_name = lsp_info.as_ref().map(|(s, _)| *s);
+    let lsp_cand = lsp_info
+        .as_ref()
+        .filter(|(_, caps)| supports_formatting(caps) || supports_range_formatting(caps))
+        .map(|(s, _)| *s);
+    let ext_cands = crate::exthost::languages::format_providers(&ext_doc, cx);
+    let total = usize::from(lsp_cand.is_some()) + ext_cands.len();
+    if total == 0 {
+        return None;
+    }
+    let configured = default_formatter_setting(lang_id, cx);
+    let has_conflict = match configured.as_deref() {
+        Some(wanted) => {
+            !ext_cands
+                .iter()
+                .any(|p| p.extension_id.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(wanted)))
+                && !lsp_cand.is_some_and(|srv| is_builtin_formatter(wanted, srv))
+        }
+        None => total > 1,
+    };
+    has_conflict.then(|| {
+        build_formatter_conflict(
+            FormatKind::File,
+            (lang_id, lang_name),
+            configured.as_deref(),
+            (server_name, lsp_cand),
+            &ext_cands,
+            None,
+            cx,
+        )
+    })
+}
+
+/// Code-OSS `formatActionsMultiple.ts` `DefaultFormatter._updateStatus`: "Formatting" language status item.
+pub(crate) fn formatter_language_status(
+    view: &Entity<EditorView>,
+    cx: &App,
+) -> Option<crate::exthost::status::LanguageStatusItem> {
+    let conflict = active_file_formatter_conflict(view, cx)?;
+    Some(crate::exthost::status::LanguageStatusItem {
+        handle: u32::MAX,
+        id: "formatter.conflict".to_owned(),
+        name: "Formatter Conflicts".to_owned(),
+        source: String::new(),
+        selector: serde_json::Value::Null,
+        label: "Formatting".to_owned(),
+        short_label: "Formatting".to_owned(),
+        detail: conflict.message,
+        severity: crate::notifications::Severity::Error,
+        busy: false,
+        command: Some((
+            "Configure...".to_owned(),
+            CONFIGURE_DEFAULT_FORMATTER_CMD.to_owned(),
+            Vec::new(),
+        )),
+        command_tooltip: None,
+    })
+}
+
+pub(crate) fn configure_default_formatter_for_active(
+    wb: &mut crate::app::Workbench,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<crate::app::Workbench>,
+) {
+    let Some(view) = wb.area.active_view() else {
+        return;
+    };
+    if let Some(conflict) = active_file_formatter_conflict(view, cx) {
+        wb.open_quick_pick_owned(conflict.placeholder, conflict.items, window, cx);
+    }
 }
 
 /// Formats `view` through its configured language server or extension formatter using `FormattingOptions` from `EditOptions`.
@@ -479,11 +638,12 @@ fn format(view: Entity<EditorView>, kind: FormatKind, timeout: Option<Duration>,
     })();
     let server_name = lsp_server.as_ref().map(|s| s.5);
     let lsp_cand = lsp_server.and_then(|(lsp_entity, doc, path, client, version, server_id, caps)| {
-        let supported = match kind {
-            FormatKind::File => supports_formatting(&caps),
-            FormatKind::Selection => supports_range_formatting(&caps),
+        let use_range = match kind {
+            FormatKind::File if supports_formatting(&caps) => false,
+            FormatKind::File | FormatKind::Selection if supports_range_formatting(&caps) => true,
+            _ => return None,
         };
-        supported.then_some((lsp_entity, doc, path, client, version, server_id))
+        Some((lsp_entity, doc, path, client, version, server_id, use_range))
     });
 
     let ext_cands = match kind {
@@ -510,7 +670,7 @@ fn format(view: Entity<EditorView>, kind: FormatKind, timeout: Option<Duration>,
             Chosen::Ext(p.handle, p.kind)
         } else if lsp_cand
             .as_ref()
-            .is_some_and(|(_, _, _, _, _, srv)| is_builtin_formatter(wanted, srv))
+            .is_some_and(|(_, _, _, _, _, srv, _)| is_builtin_formatter(wanted, srv))
         {
             Chosen::Lsp
         } else {
@@ -533,75 +693,53 @@ fn format(view: Entity<EditorView>, kind: FormatKind, timeout: Option<Duration>,
             let ranges = match kind {
                 FormatKind::Selection => selected.into_iter().map(Some).collect(),
                 // a range formatter formats the document by being given all of it
-                FormatKind::File => vec![(provider == ProviderKind::RangeFormatting).then(|| {
-                    let buffer = &view.read(cx).state.buffer;
-                    let last = buffer.line_count() - 1;
-                    Range { start: Position { line: 0, column: 0 }, end: Position { line: last, column: buffer.line_len(last) } }
-                })],
+                FormatKind::File => vec![(provider == ProviderKind::RangeFormatting)
+                    .then(|| full_document_range(&view.read(cx).state.buffer))],
             };
             return format_with_extension(view, handle, ranges, fmt_opts, timeout, cx);
         }
         Chosen::Multiple => {
-            let display_lang = if lang_name.is_empty() { lang_id.as_str() } else { lang_name.as_str() };
-            let quoted = maybe_quotes(display_lang);
-            let msg = match &configured {
-                Some(id) => match installed_formatter_name(id, server_name, cx) {
-                    Some(name) if kind == FormatKind::File => format!(
-                        "Extension '{name}' is configured as formatter but it cannot format '{display_lang}'-files"
-                    ),
-                    Some(name) => format!(
-                        "Extension '{name}' is configured as formatter but it can only format '{display_lang}'-files as a whole, not selections or parts of it."
-                    ),
-                    None => format!(
-                        "Extension '{id}' is configured as formatter but not available. Select a different default formatter to continue."
-                    ),
-                },
-                None => format!(
-                    "There are multiple formatters for '{quoted}' files. One of them should be configured as default formatter."
-                ),
-            };
-            let placeholder = format!("Select a default formatter for '{quoted}' files");
-            let mut items: Vec<crate::quick_input::QuickItem> = Vec::new();
-            if let Some((_, _, _, _, _, srv)) = &lsp_cand {
-                let fid = builtin_formatter_id(srv);
-                items.push(crate::quick_input::QuickItem {
-                    label: srv.to_string(),
-                    label_hits: Vec::new(),
-                    description: Some(fid.clone()),
-                    description_hits: Vec::new(),
-                    keybinding: None,
-                    icon: None,
-                    action: crate::quick_input::QuickAction::SetDefaultFormatter {
-                        lang_id: lang_id.clone(),
-                        formatter_id: fid,
-                    },
-                    separator: None,
-                });
-            }
-            for p in &ext_cands {
-                let fid = p.extension_id.clone().unwrap_or_else(|| format!("ext:{}", p.handle));
-                let label = p.extra.display_name.clone().unwrap_or_else(|| fid.clone());
-                items.push(crate::quick_input::QuickItem {
-                    label,
-                    label_hits: Vec::new(),
-                    description: Some(fid.clone()),
-                    description_hits: Vec::new(),
-                    keybinding: None,
-                    icon: None,
-                    action: crate::quick_input::QuickAction::SetDefaultFormatter {
-                        lang_id: lang_id.clone(),
-                        formatter_id: fid,
-                    },
-                    separator: None,
-                });
-            }
+            let explicit = timeout.is_none();
+            let conflict = build_formatter_conflict(
+                kind,
+                (&lang_id, &lang_name),
+                configured.as_deref(),
+                (server_name, lsp_cand.as_ref().map(|(_, _, _, _, _, srv, _)| *srv)),
+                &ext_cands,
+                explicit.then_some(kind),
+                cx,
+            );
             if let Some(wb_handle) = find_open_views(cx).0 {
+                if explicit {
+                    return cx.spawn(async move |cx| {
+                        let Ok(answer) = wb_handle.update(cx, |wb, window, cx| {
+                            crate::dialog::show_dialog(
+                                wb,
+                                crate::notifications::Severity::Info,
+                                "Configure Default Formatter".to_owned(),
+                                Some(conflict.message),
+                                vec!["&&Configure...".to_owned(), "Cancel".to_owned()],
+                                window,
+                                cx,
+                            )
+                        }) else {
+                            return;
+                        };
+                        if answer.await == Some(0) {
+                            let _ = wb_handle.update(cx, |wb, window, cx| {
+                                wb.open_quick_pick_owned(conflict.placeholder, conflict.items, window, cx);
+                            });
+                        }
+                    });
+                }
                 return cx.spawn(async move |cx| {
                     cx.update(|cx| {
                         let _ = wb_handle.update(cx, |wb, window, cx| {
+                            let placeholder = conflict.placeholder;
+                            let items = conflict.items;
                             wb.notify(
                                 crate::notifications::Severity::Info,
-                                msg,
+                                conflict.message,
                                 vec![crate::notifications::NotificationAction {
                                     id: "format.configure",
                                     label: "Configure...".to_owned(),
@@ -621,18 +759,23 @@ fn format(view: Entity<EditorView>, kind: FormatKind, timeout: Option<Duration>,
         Chosen::Lsp => {}
     }
 
-    let Some((lsp_entity, doc, path, client, req_lsp_version, server_id)) = lsp_cand else {
+    let Some((lsp_entity, doc, path, client, req_lsp_version, server_id, use_range)) = lsp_cand else {
         return Task::ready(());
     };
 
     let text_document = TextDocumentIdentifier { uri: path_to_uri(&path) };
-    let pending: Vec<_> = match kind {
-        FormatKind::File => vec![client.request::<Formatting>(DocumentFormattingParams {
+    let pending: Vec<_> = if !use_range {
+        vec![client.request::<Formatting>(DocumentFormattingParams {
             text_document,
             options: fmt_opts,
             work_done_progress_params: Default::default(),
-        })],
-        FormatKind::Selection => selected
+        })]
+    } else {
+        let ranges = match kind {
+            FormatKind::Selection => selected,
+            FormatKind::File => vec![full_document_range(&view.read(cx).state.buffer)],
+        };
+        ranges
             .into_iter()
             .map(|r| {
                 client.request::<RangeFormatting>(DocumentRangeFormattingParams {
@@ -645,7 +788,7 @@ fn format(view: Entity<EditorView>, kind: FormatKind, timeout: Option<Duration>,
                     work_done_progress_params: Default::default(),
                 })
             })
-            .collect(),
+            .collect()
     };
     let weak_view = view.downgrade();
 

@@ -65,7 +65,11 @@ pub enum QuickAction {
     Open(PathBuf, Option<Position>),
     GotoLine(u32, Option<u32>),
     SetDefaultProfile(edoctsur_terminal::Profile),
-    SetDefaultFormatter { lang_id: String, formatter_id: String },
+    SetDefaultFormatter {
+        lang_id: String,
+        formatter_id: String,
+        then_format: Option<crate::lsp::apply::FormatKind>,
+    },
     TerminalSendText(String),
     SetDecorationsEnabled(String),
     RunTask(usize),
@@ -1611,7 +1615,7 @@ impl Workbench {
             QuickAction::SetDefaultProfile(profile) => {
                 self.set_default_terminal_profile(&profile, window, cx);
             }
-            QuickAction::SetDefaultFormatter { lang_id, formatter_id } => {
+            QuickAction::SetDefaultFormatter { lang_id, formatter_id, then_format } => {
                 let lang_key = format!("[{lang_id}]");
                 let val = serde_json::Value::String(formatter_id);
                 if self
@@ -1630,6 +1634,14 @@ impl Workbench {
                     && let Some(map) = crate::settings::parse_settings_json(&text).as_object().cloned()
                 {
                     cx.set_global(crate::app::UserSettingsJson(map));
+                    if let Some(kind) = then_format
+                        && let Some(view) = self.area.active_view().cloned()
+                    {
+                        match kind {
+                            crate::lsp::apply::FormatKind::File => crate::lsp::apply::format_document(view, cx).detach(),
+                            crate::lsp::apply::FormatKind::Selection => crate::lsp::apply::format_selection(view, cx).detach(),
+                        }
+                    }
                 }
             }
             QuickAction::TerminalSendText(text) => {

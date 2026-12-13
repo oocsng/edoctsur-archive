@@ -132,21 +132,34 @@ fn language_status_icon(items: &[LanguageStatusItem]) -> &'static str {
 
 impl Workbench {
     pub(crate) fn active_language_statuses(&self, cx: &App) -> Vec<LanguageStatusItem> {
-        let Some(eh) = cx.try_global::<ExtHostGlobal>() else {
-            return Vec::new();
-        };
         let Some(view) = self.area.active_view() else {
             return Vec::new();
         };
-        let v = view.read(cx);
-        let lang_id = v.language_id();
-        let scheme = if v.path.is_some() { "file" } else { "untitled" };
-        eh.0.read(cx)
-            .status()
-            .matching_language_statuses(lang_id, scheme, v.path.as_deref())
-            .into_iter()
-            .cloned()
-            .collect()
+        let mut items: Vec<LanguageStatusItem> = cx
+            .try_global::<ExtHostGlobal>()
+            .map(|eh| {
+                let v = view.read(cx);
+                let lang_id = v.language_id();
+                let scheme = if v.path.is_some() { "file" } else { "untitled" };
+                eh.0.read(cx)
+                    .status()
+                    .matching_language_statuses(lang_id, scheme, v.path.as_deref())
+                    .into_iter()
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(fmt_status) = crate::lsp::apply::formatter_language_status(view, cx) {
+            items.push(fmt_status);
+            items.sort_by_key(|i| {
+                std::cmp::Reverse(match i.severity {
+                    Severity::Info => 0u8,
+                    Severity::Warning => 1,
+                    Severity::Error => 2,
+                })
+            });
+        }
+        items
     }
 
     fn render_language_status_hover(

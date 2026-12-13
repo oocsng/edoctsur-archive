@@ -217,6 +217,11 @@ pub fn execute(
         return cx.spawn(async move |_, _| task.await.map(|()| Value::Null));
     }
 
+    if id == crate::lsp::apply::CONFIGURE_DEFAULT_FORMATTER_CMD {
+        crate::lsp::apply::configure_default_formatter_for_active(wb, window, cx);
+        return Task::ready(Ok(Value::Null));
+    }
+
     if run_builtin(id, wb, window, cx) {
         return Task::ready(Ok(Value::Null));
     }
