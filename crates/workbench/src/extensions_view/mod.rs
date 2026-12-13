@@ -74,7 +74,6 @@ pub struct ExtensionsViewState {
     /// Gallery icon url to its cached file.
     icons: HashMap<String, Option<PathBuf>>,
     collapsed: HashSet<Pane>,
-    hovered: Option<Pane>,
     /// `(release, pre_release)` of the Open VSX rows that have been on screen.
     channels: HashMap<String, (bool, bool)>,
     /// The "@" suggestions: closed until the text changes, and the focused one.
@@ -121,7 +120,6 @@ impl ExtensionsViewState {
             listings: HashMap::new(),
             asked: HashSet::new(),
             icons: HashMap::new(),
-            hovered: None,
             collapsed: HashSet::new(),
             channels: HashMap::new(),
             suggest_closed: false,

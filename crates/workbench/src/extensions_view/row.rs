@@ -49,14 +49,14 @@ fn part(name: &str, of: &str) -> Div {
 
 impl Workbench {
     /// `width` is the side bar's, unscaled.
-    pub(crate) fn render_extensions_view(&mut self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_extensions_view(&mut self, width: f32, panes: Vec<PaneData>, cx: &mut Context<Self>) -> impl IntoElement {
         // First sight of the view, however it was opened, or another folder's recommendations.
         if !self.extensions.loaded || self.extensions.recommended.0 != self.folder {
             let me = cx.entity();
             cx.defer(move |cx| me.update(cx, |wb, cx| wb.load_extensions_view(cx)));
         }
         let s = ui_scale(cx);
-        let panes = self.extension_panes(cx);
+        let single = panes.len() == 1;
         let restart = installed_global(cx).is_some_and(|installed| {
             let state = installed.read(cx);
             state.all().iter().any(|e| state.needs_restart(&e.id, cx))
@@ -84,7 +84,7 @@ impl Workbench {
             );
         }
         for data in panes {
-            body = body.child(self.render_extension_pane(data, width, cx));
+            body = body.child(self.render_extension_pane(data, width, single, cx));
         }
         body
     }
@@ -186,23 +186,29 @@ impl Workbench {
         Some(gpui::deferred(list).into_any_element())
     }
 
-    /// The header actions of a hovered pane (Code-OSS `ViewTitle`).
-    fn render_pane_actions(&self, pane: Pane, cx: &mut Context<Self>) -> Option<Div> {
+    /// A pane's header actions, always shown (Code-OSS `ViewPaneShowActions.Always`).
+    pub(super) fn render_pane_actions(&self, pane: Pane, cx: &mut Context<Self>) -> Option<Div> {
         let s = ui_scale(cx);
         let outdated = installed_global(cx).is_some_and(|i| !i.read(cx).outdated().is_empty());
         let fg = color(cx, "sideBarSectionHeader.foreground");
         let off = color(cx, "disabledForeground");
         let hover = color(cx, "toolbar.hoverBackground");
         type Run = fn(&mut Workbench, &mut Window, &mut Context<Workbench>);
-        let actions: Vec<(&'static str, &'static str, bool, Run)> = match pane {
-            Pane::Updates => vec![("ext-update-all", "cloud-download", outdated, |wb, window, cx| wb.update_all_extensions(window, cx))],
+        let actions: Vec<(&'static str, &'static str, &'static str, bool, Run)> = match pane {
+            Pane::Updates => vec![("ext-update-all", "cloud-download", "Update All Extensions", outdated, |wb, window, cx| {
+                wb.update_all_extensions(window, cx)
+            })],
             Pane::WorkspaceRecommendations if self.folder.is_some() => vec![
-                ("ext-install-recommended", "cloud-download", true, |wb, window, cx| wb.install_recommended_extensions(window, cx)),
-                ("ext-configure-recommended", "edit", true, |wb, window, cx| wb.configure_recommended_extensions(window, cx)),
+                ("ext-install-recommended", "cloud-download", "Install Workspace Recommended Extensions", true, |wb, window, cx| {
+                    wb.install_recommended_extensions(window, cx)
+                }),
+                ("ext-configure-recommended", "edit", "Configure Recommended Extensions (Workspace Folder)", true, |wb, window, cx| {
+                    wb.configure_recommended_extensions(window, cx)
+                }),
             ],
             _ => Vec::new(),
         };
-        let buttons = actions.into_iter().map(|(id, glyph, enabled, run)| {
+        let buttons = actions.into_iter().map(|(id, glyph, label, enabled, run)| {
             div()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -212,6 +218,7 @@ impl Workbench {
                 .justify_center()
                 .rounded(px(5. * s))
                 .when(enabled, |d| d.hover(move |d| d.bg(hover)).cursor_pointer())
+                .tooltip(crate::find_widget::tooltip(label))
                 .child(icon(glyph, 16. * s, if enabled { fg } else { off }))
                 .on_click(cx.listener(move |wb, _, window, cx| {
                     cx.stop_propagation();
@@ -223,12 +230,12 @@ impl Workbench {
         (buttons.len() > 0).then(|| div().flex_none().flex().gap(px(4. * s)).mr(px(8. * s)).children(buttons))
     }
 
-    fn render_extension_pane(&mut self, data: PaneData, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_extension_pane(&mut self, data: PaneData, width: f32, single: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let s = ui_scale(cx);
         let PaneData { pane, entries, message } = data;
         let title = pane.title();
         let empty = entries.is_empty() && message.is_none();
-        let open = !self.extensions.collapsed.contains(&pane) && !(empty && pane.hides_when_empty());
+        let open = single || (!self.extensions.collapsed.contains(&pane) && !(empty && pane.hides_when_empty()));
         let count = if pane.lists_gallery() {
             (self.extensions.results.total as usize).max(entries.len())
         } else {
@@ -251,7 +258,7 @@ impl Workbench {
             .hover(move |d| d.bg(hover))
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16. * s, fg).mx(px(2. * s)))
             .child(div().flex_1().min_w_0().truncate().child(title))
-            .children((open && self.extensions.hovered == Some(pane)).then(|| self.render_pane_actions(pane, cx)).flatten())
+            .children(self.render_pane_actions(pane, cx))
             .child(
                 part("count", title)
                     .flex_none()
@@ -277,18 +284,10 @@ impl Workbench {
             }));
         let mut section = div()
             .id(("ext-pane", pane as usize))
-            .on_hover(cx.listener(move |wb, on: &bool, _, cx| {
-                if *on {
-                    wb.extensions.hovered = Some(pane);
-                } else if wb.extensions.hovered == Some(pane) {
-                    wb.extensions.hovered = None;
-                }
-                cx.notify();
-            }))
             .flex()
             .flex_col()
             .min_h_0()
-            .child(header);
+            .when(!single, |d| d.child(header));
         if !open {
             return section.flex_none();
         }
@@ -348,7 +347,10 @@ impl Workbench {
 
         let picture = (!mini).then(|| {
             let size = if narrow { 24. } else { 36. };
-            let image = match self.extension_icon(entry, cx) {
+            let picture_icon = self.extension_icon(entry, cx);
+            // Code-OSS narrow: an <img> keeps the 16px margin-right under the 8px padding-right; the codicon has only the padding.
+            let gap = match (narrow, picture_icon.is_some()) { (true, true) => 24., (true, false) => 8., _ => 16. };
+            let image = match picture_icon {
                 Some(path) => img(path).size(px(size * s)).rounded(px(2. * s)).into_any_element(),
                 None => icon("extensions-large", size * s, color(cx, "icon.foreground")).into_any_element(),
             };
@@ -357,7 +359,7 @@ impl Workbench {
                 .h_full()
                 .flex()
                 .map(|d| if narrow { d.items_start().pt(px(10. * s)) } else { d.items_center() })
-                .mr(px(if narrow { 8. } else { 16. } * s))
+                .mr(px(gap * s))
                 .child(part("icon", id).size(px(size * s)).when(state.disabled, |d| d.opacity(0.5)).child(image))
         });
 
@@ -371,7 +373,7 @@ impl Workbench {
                 .gap(px(2. * s))
                 .text_size(px(11. * s))
                 .text_color(dim)
-                .child(icon("cloud-download", 11. * s, dim))
+                .child(icon("cloud-download", 16. * s, dim))
                 .child(count)
         });
         let rating = entry.rating.filter(|_| gallery_numbers && !mini && entry.reviews > 0).map(|rating| {
@@ -381,7 +383,7 @@ impl Workbench {
                 .items_center()
                 .gap(px(2. * s))
                 .text_size(px(10.4 * s))
-                .child(icon("star-full", 10.4 * s, color(cx, "extensionIcon.starForeground")))
+                .child(icon("star-full", 16. * s, color(cx, "extensionIcon.starForeground")))
                 .child(rating_label(rating))
         });
         let header = div()

@@ -358,7 +358,7 @@ fn build_output_channel_entries(cx: &App) -> Vec<MenuEntry> {
 }
 
 /// Records where its parent was painted, for menus that drop from it.
-fn bounds_probe(cell: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
+pub(crate) fn bounds_probe(cell: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
     canvas(move |bounds, _, _| cell.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
 }
 

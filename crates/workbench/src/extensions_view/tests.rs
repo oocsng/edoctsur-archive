@@ -81,12 +81,6 @@ impl Fixture<'_> {
         self.panes().iter().flat_map(|p| p.entries.iter()).find(|e| e.id == id).cloned().unwrap_or_else(|| panic!("no row {id}"))
     }
 
-    fn hover(&mut self, selector: &'static str) {
-        let bounds = self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} not rendered"));
-        self.cx.simulate_mouse_move(bounds.center(), None, Modifiers::none());
-        self.cx.run_until_parked();
-    }
-
     fn click(&mut self, selector: &'static str) {
         let bounds = self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} not rendered"));
         self.cx.simulate_click(bounds.center(), Modifiers::none());
@@ -348,6 +342,43 @@ fn narrow_and_mini_side_bars_shrink_the_icon(cx: &mut TestAppContext) {
     assert_eq!(width(&mut f, 300.0), Some(px(36.)));
     assert_eq!(width(&mut f, 250.0), Some(px(24.)));
     assert_eq!(width(&mut f, 200.0), None);
+}
+
+fn pictured(user: &Path, _: &Path) {
+    put(user, "alpha", "1.0.0", json!({"icon": "i.png"}));
+    std::fs::write(user.join("acme.alpha-1.0.0/i.png"), b"png").unwrap();
+    put(user, "beta", "1.0.0", json!({}));
+}
+
+#[gpui::test]
+fn narrow_rows_keep_code_oss_icon_gaps(cx: &mut TestAppContext) {
+    let mut f = setup(cx, pictured);
+    f.open_view();
+    let gap = |f: &mut Fixture, w: f32, [icon, name]: [&'static str; 2]| {
+        f.wb.update(f.cx, |wb, cx| {
+            wb.layout.sidebar_width = Some(w);
+            cx.notify();
+        });
+        f.cx.run_until_parked();
+        let (icon, name) = (f.cx.debug_bounds(icon).unwrap(), f.cx.debug_bounds(name).unwrap());
+        name.origin.x - (icon.origin.x + icon.size.width)
+    };
+    const ALPHA: [&str; 2] = ["ext-icon:acme.alpha", "ext-name:acme.alpha"];
+    assert_eq!(gap(&mut f, 300.0, ALPHA), px(16.));
+    assert_eq!(gap(&mut f, 250.0, ALPHA), px(24.));
+    assert_eq!(gap(&mut f, 250.0, ["ext-icon:acme.beta", "ext-name:acme.beta"]), px(8.));
+}
+
+#[gpui::test]
+fn a_lone_pane_joins_the_view_title(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    f.serve("root", "1.0.0", "2026-01-01T00:00:00Z", json!({}));
+    f.results("root", "relevance", &["root"]);
+    f.open_view();
+    assert!(f.shown("sidebar-title:Extensions") && f.shown("ext-section:Installed"));
+    f.query("root");
+    assert!(f.shown("sidebar-title:Extensions: Marketplace"));
+    assert!(!f.shown("ext-section:Marketplace") && f.shown("ext-row:acme.root"));
 }
 
 #[gpui::test]
@@ -768,9 +799,11 @@ fn title_more_menu_matches_code_oss(cx: &mut TestAppContext) {
     f.click("ext-more");
     assert_eq!(f.labels(), [
         "Views", "Check for Extension Updates", "Update All Extensions", "Disable Auto Update for Extensions",
-        "Enable All Extensions", "Disable All Installed Extensions", "Install from VSIX...",
+        "Enable All Extensions", "Disable All Installed Extensions", "Start Extension Bisect", "Install from VSIX...",
     ]);
     assert_eq!(f.offered("Update All Extensions"), Some(false));
+    let anchor = f.wb.read_with(f.cx, |wb, _| wb.context_menu.as_ref().and_then(|m| m.anchor).map(|a| (a.owner, a.align_right)));
+    assert_eq!(anchor, Some(("ext-more", false)), "drops left-aligned from the button");
     f.choose("Disable All Installed Extensions");
     assert!(!f.is_on("acme.alpha") && !f.is_on("acme.beta"));
     f.click("ext-more");
@@ -780,6 +813,10 @@ fn title_more_menu_matches_code_oss(cx: &mut TestAppContext) {
     f.choose("Check for Extension Updates");
     let dialog = f.wb.read_with(f.cx, |wb, _| wb.dialog.as_ref().map(|d| d.message.clone()));
     assert_eq!(dialog.as_deref(), Some("All extensions are up to date."));
+    f.wb.update(f.cx, |wb, _| wb.dialog = None);
+    f.query("@installed");
+    f.click("ext-more");
+    assert_eq!(f.labels()[0], "Check for Extension Updates", "no Views submenu outside the default view");
 }
 
 #[gpui::test]
@@ -977,8 +1014,7 @@ fn the_updates_pane_title_updates_all(cx: &mut TestAppContext) {
     f.check_for_updates();
     f.open_view();
     f.query("@outdated");
-    assert!(!f.shown("ext-update-all"), "a pane's actions show while it is hovered");
-    f.hover("ext-section:Available Updates");
+    assert!(f.shown("sidebar-title:Extensions: Available Updates"), "the lone pane's actions join the view title");
     f.click("ext-update-all");
     let versions = f.installed.read_with(f.cx, |s, _| {
         s.all().iter().filter(|e| !e.builtin).map(|e| e.manifest["version"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>()
@@ -994,7 +1030,6 @@ fn workspace_recommendations_title_actions(cx: &mut TestAppContext) {
     f.open_view();
     f.folder_recommending(&["acme.gamma", "acme.alpha"]);
     f.query("@recommended");
-    f.hover("ext-section:Workspace Recommendations");
     f.click("ext-install-recommended");
     assert!(f.installed.read_with(f.cx, |s, _| s.all().iter().any(|e| e.id == "acme.gamma")));
     f.click("ext-install-recommended");

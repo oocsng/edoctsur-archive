@@ -1,14 +1,19 @@
 //! The view's title actions and their "..." menu (Code-OSS `ViewContainerTitle`).
-use super::{installed_global, item, menu_of, toggle_item, unavailable};
+use super::{Pane, installed_global, item, menu_of, toggle_item, unavailable};
 use crate::app::Workbench;
 use crate::colors::color;
 use crate::context_menu::MenuEntry;
 use crate::dialog::show_dialog;
-use crate::extensions::{auto_update_all, set_listed, stored_ids};
+use crate::context_menu::{ContextMenu, MenuAnchor};
+use crate::extensions::{auto_update_all, bisecting, set_listed, stored_ids};
+use crate::find_widget::tooltip;
+use crate::panel::bounds_probe;
 use crate::icons::icon;
 use crate::notifications::Severity;
 use crate::scale::ui_scale;
-use gpui::{App, Context, IntoElement, Pixels, Point, Window, div, prelude::*, px};
+use gpui::{App, Bounds, Context, IntoElement, Pixels, Point, Window, div, prelude::*, px};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::collections::HashSet;
 
 /// The default view's panes the "Views" submenu toggles: `(title, shown unless toggled)`.
@@ -40,11 +45,13 @@ pub(super) fn toggled_views(cx: &App) -> HashSet<String> {
 }
 
 impl Workbench {
-    pub(crate) fn render_extension_title_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_extension_title_actions(&self, lone: Option<Pane>, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
         let fg = color(cx, "sideBarTitle.foreground");
         let hover = color(cx, "toolbar.hoverBackground");
-        let button = |id: &'static str, glyph: &'static str| {
+        let menu_open = self.context_menu.as_ref().and_then(|m| m.anchor).is_some_and(|a| a.owner == "ext-more");
+        let bounds = Rc::new(Cell::new(Bounds::default()));
+        let button = |id: &'static str, glyph: &'static str, label: &'static str| {
             div()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -55,6 +62,7 @@ impl Workbench {
                 .justify_center()
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
+                .when(!menu_open, |d| d.tooltip(tooltip(label)))
                 .child(icon(glyph, 16. * s, fg))
         };
         div()
@@ -62,10 +70,16 @@ impl Workbench {
             .pr(px(8. * s))
             .flex()
             .gap(px(2. * s))
-            .child(button("ext-refresh", "refresh").on_click(cx.listener(|wb, _, _, cx| wb.refresh_extensions(cx))))
-            .child(button("ext-more", "ellipsis").on_click(cx.listener(|wb, ev: &gpui::ClickEvent, _, cx| {
-                wb.open_extension_view_menu(ev.position(), cx)
-            })))
+            .children(lone.and_then(|pane| self.render_pane_actions(pane, cx)))
+            .child(button("ext-refresh", "refresh", "Refresh").on_click(cx.listener(|wb, _, _, cx| wb.refresh_extensions(cx))))
+            .child(
+                button("ext-more", "ellipsis", "Views and More Actions...")
+                    .when(menu_open, |d| d.bg(hover))
+                    .child(bounds_probe(bounds.clone()))
+                    .on_click(cx.listener(move |wb, ev: &gpui::ClickEvent, _, cx| {
+                        wb.open_extension_view_menu(ev.position(), bounds.get(), cx)
+                    })),
+            )
     }
 
     /// "Install Workspace Recommended Extensions", one after another so that shared
@@ -120,7 +134,7 @@ impl Workbench {
         self.search_extensions(cx);
     }
 
-    fn open_extension_view_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn open_extension_view_menu(&mut self, at: Point<Pixels>, button: Bounds<Pixels>, cx: &mut Context<Self>) {
         let Some(installed) = installed_global(cx) else { return };
         let outdated = !installed.read(cx).outdated().is_empty();
         let toggled = toggled_views(cx);
@@ -147,7 +161,8 @@ impl Workbench {
         };
         let menu = menu_of(
             vec![
-                vec![MenuEntry::Submenu { label: "Views".into(), entries: views }],
+                // The default view's panes are the only ones the submenu can toggle; Code-OSS hides an empty submenu.
+                if self.extensions.input.read(cx).text().trim().is_empty() { vec![MenuEntry::Submenu { label: "Views".into(), entries: views }] } else { Vec::new() },
                 vec![
                     item("Check for Extension Updates", true, |wb, window, cx| wb.check_extension_updates(window, cx)),
                     item("Update All Extensions", outdated, |wb, window, cx| wb.update_all_extensions(window, cx)),
@@ -156,11 +171,16 @@ impl Workbench {
                 vec![
                     item("Enable All Extensions", true, all(true)),
                     item("Disable All Installed Extensions", true, all(false)),
+                    item("Start Extension Bisect", !bisecting(cx), |wb, window, cx| {
+                        wb.run_command("extension.bisect.start", window, cx);
+                    }),
                 ],
                 vec![item("Install from VSIX...", true, |wb, window, cx| wb.install_from_vsix(window, cx))],
             ],
             at,
         );
+        // `sidebarPart.ts getTitleAreaDropDownAnchorAlignment`: left-aligned while the side bar is on the left.
+        let menu = ContextMenu { anchor: Some(MenuAnchor { owner: "ext-more", bounds: button, align_right: false }), ..menu };
         self.show_context_menu(menu, cx);
     }
 

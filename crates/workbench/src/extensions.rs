@@ -964,6 +964,10 @@ impl Bisect {
     }
 }
 
+pub(crate) fn bisecting(cx: &App) -> bool {
+    bisect(cx).is_some()
+}
+
 fn bisect(cx: &App) -> Option<Bisect> {
     serde_json::from_value(stored(BISECT_KEY, cx)).ok()
 }
