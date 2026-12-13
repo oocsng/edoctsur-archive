@@ -91,6 +91,7 @@ pub struct SelectBox {
     scroll: ScrollHandle,
     /// The width of a select box in a title toolbar, which also takes that look.
     toolbar_width: Option<f32>,
+    disabled: bool,
 }
 
 impl EventEmitter<SelectBoxEvent> for SelectBox {}
@@ -114,7 +115,23 @@ impl SelectBox {
             box_bounds: Rc::new(Cell::new(Bounds::default())),
             scroll: ScrollHandle::new(),
             toolbar_width: None,
+            disabled: false,
         }
+    }
+
+    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        if self.disabled != disabled {
+            self.disabled = disabled;
+            if disabled {
+                self.open = false;
+                self.hovered = None;
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
     }
 
     pub(crate) fn set_toolbar_width(&mut self, width: f32) {
@@ -159,7 +176,7 @@ impl SelectBox {
     }
 
     fn open_dropdown(&mut self, cx: &mut Context<Self>) {
-        if self.options.is_empty() {
+        if self.disabled || self.options.is_empty() {
             return;
         }
         self.open = true;
@@ -194,6 +211,9 @@ impl SelectBox {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         let key = keystroke_name(&ev.keystroke);
         if !self.open {
             if matches!(key.as_str(), "enter" | "space" | "alt-down" | "down") {
@@ -265,19 +285,21 @@ impl Render for SelectBox {
             .flex()
             .items_center()
             .justify_between()
-            .cursor_pointer()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.focus, cx);
-                    if this.open {
-                        this.close(cx);
-                    } else {
-                        this.open_dropdown(cx);
-                    }
-                }),
-            )
+            .when(self.disabled, |d| d.opacity(0.5))
+            .when(!self.disabled, |d| {
+                d.cursor_pointer().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&this.focus, cx);
+                        if this.open {
+                            this.close(cx);
+                        } else {
+                            this.open_dropdown(cx);
+                        }
+                    }),
+                )
+            })
             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
             .child(div().flex_shrink_0().child(icon("chevron-down", CHEVRON_SIZE * s, fg)))
             .child(

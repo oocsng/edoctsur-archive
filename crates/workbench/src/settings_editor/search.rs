@@ -166,15 +166,19 @@ pub(crate) fn count_text(count: usize) -> String {
 pub(crate) fn search_settings_with_extras(
     query: &str,
     user: &Map<String, Value>,
+    policy: &Map<String, Value>,
     extra: &[SettingDef],
 ) -> Vec<String> {
     let mut only_modified = false;
+    let mut only_policy = false;
     let mut id_filter: Option<String> = None;
     let mut rest = Vec::new();
 
     for token in query.split_whitespace() {
         if token.eq_ignore_ascii_case("@modified") {
             only_modified = true;
+        } else if token.eq_ignore_ascii_case("@hasPolicy") {
+            only_policy = true;
         } else if let Some(id) = token.strip_prefix("@id:").or_else(|| token.strip_prefix("@ID:")) {
             if !id.is_empty() {
                 id_filter = Some(id.to_string());
@@ -186,25 +190,18 @@ pub(crate) fn search_settings_with_extras(
 
     let remaining_query = rest.join(" ");
     let all = || schema().settings.iter().chain(extra.iter());
+    let matches_filters = |key: &str| (!only_modified || user.contains_key(key)) && (!only_policy || policy.contains_key(key));
 
     if let Some(target_id) = id_filter {
         let mut out: Vec<&SettingDef> = all()
-            .filter(|def| {
-                def.key.eq_ignore_ascii_case(&target_id)
-                    && (!only_modified || user.contains_key(&def.key))
-            })
+            .filter(|def| def.key.eq_ignore_ascii_case(&target_id) && matches_filters(&def.key))
             .collect();
         out.sort_by_key(|d| d.order);
         return out.into_iter().map(|d| d.key.clone()).collect();
     }
 
     if remaining_query.is_empty() {
-        if !only_modified {
-            let mut out: Vec<&SettingDef> = all().collect();
-            out.sort_by_key(|d| d.order);
-            return out.into_iter().map(|d| d.key.clone()).collect();
-        }
-        let mut out: Vec<&SettingDef> = all().filter(|d| user.contains_key(&d.key)).collect();
+        let mut out: Vec<&SettingDef> = all().filter(|d| matches_filters(&d.key)).collect();
         out.sort_by_key(|d| d.order);
         return out.into_iter().map(|d| d.key.clone()).collect();
     }
@@ -213,7 +210,7 @@ pub(crate) fn search_settings_with_extras(
     let mut top_key_match_type = 0u32;
 
     for def in all() {
-        if only_modified && !user.contains_key(&def.key) {
+        if !matches_filters(&def.key) {
             continue;
         }
         let (mut mt, score) = setting_matches(&remaining_query, def);

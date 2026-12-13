@@ -33,6 +33,7 @@ pub mod notifications;
 mod output_view;
 pub mod panel;
 pub mod parameter_hints;
+pub mod policy;
 pub mod problems;
 pub mod quick_input;
 pub mod references;

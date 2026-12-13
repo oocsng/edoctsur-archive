@@ -12,6 +12,8 @@ pub struct SettingDef {
     pub markdown: bool,
     pub default: serde_json::Value,
     pub control: Control,
+    #[serde(default)]
+    pub policy: Option<String>,
     pub order: usize,
 }
 
@@ -104,6 +106,9 @@ mod tests {
         assert_eq!((allowed.label.as_str(), allowed.category.as_str()), ("Allowed", "Extensions"));
         assert_eq!(allowed.default, json!("*"));
         assert_eq!(allowed.control, Control::Complex);
+        assert_eq!(allowed.policy.as_deref(), Some("AllowedExtensions"));
+        assert_eq!(auto.policy.as_deref(), Some("ExtensionsAutoUpdate"));
+        assert_eq!(delay.policy.as_deref(), Some("ExtensionsAutoUpdateDelay"));
         assert!(allowed.markdown && allowed.description.starts_with("Specify a list of extensions that are allowed to use."));
     }
 

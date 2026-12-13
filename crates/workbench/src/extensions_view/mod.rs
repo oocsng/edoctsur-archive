@@ -570,9 +570,14 @@ impl Workbench {
             .collect();
         disallowed.sort();
         if !disallowed.is_empty() {
+            let message = if crate::policy::has_policy(cx, "extensions.allowed") {
+                crate::policy::DISALLOWED_BY_POLICY_NOTIFICATION
+            } else {
+                "Some extensions are disabled because they are configured not to be allowed."
+            };
             notifications.push(ExtensionNotification {
                 key: format!("disallowedExtensions:{}", disallowed.join("-")),
-                message: "Some extensions are disabled because they are configured not to be allowed.",
+                message,
                 severity: Severity::Warning,
                 extensions: disallowed,
                 query: None,

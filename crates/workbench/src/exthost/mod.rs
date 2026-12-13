@@ -760,7 +760,14 @@ impl ExtHostService {
             let text = std::fs::read_to_string(f.join(".vscode").join("settings.json")).ok()?;
             Some(parse_settings_json(&text))
         });
-        configuration::init_data(&contribs, &user, workspace.as_ref(), self.folder.as_deref())
+        let policy = cx.try_global::<crate::policy::PolicyValues>().map(|p| p.as_json());
+        configuration::init_data_with_policy(
+            &contribs,
+            &user,
+            workspace.as_ref(),
+            self.folder.as_deref(),
+            policy.as_ref(),
+        )
     }
 
     /// Recomputes configuration data and sends `$acceptConfigurationChanged` if anything changed.
