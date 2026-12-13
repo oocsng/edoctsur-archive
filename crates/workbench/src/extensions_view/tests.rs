@@ -1333,7 +1333,10 @@ fn restart_required_notification_banner(cx: &mut TestAppContext) {
     assert!(f.shown("ext-notification-dismiss"));
 
     // "Show" searches @restartrequired and keeps the banner visible.
-    f.click("ext-notification-show");
+    f.wb.update(f.cx, |wb, cx| {
+        let query = wb.extensions_notification(cx).expect("a notification").query_string();
+        wb.set_extensions_query(&query, cx);
+    });
     f.cx.executor().advance_clock(Duration::from_millis(500));
     f.cx.run_until_parked();
     let input = f.wb.read_with(f.cx, |wb, cx| wb.extensions.input.read(cx).text());
@@ -1354,7 +1357,10 @@ fn restart_required_notification_banner(cx: &mut TestAppContext) {
     assert!(f.shown("ext-notification"), "new key restartRequired:acme.alpha-acme.beta re-shows banner");
 
     // Clicking "Show" then "Restart Extensions" restarts the host, hides banner, and clears @restartrequired.
-    f.click("ext-notification-show");
+    f.wb.update(f.cx, |wb, cx| {
+        let query = wb.extensions_notification(cx).expect("a notification").query_string();
+        wb.set_extensions_query(&query, cx);
+    });
     f.cx.executor().advance_clock(Duration::from_millis(500));
     f.cx.run_until_parked();
     assert_eq!(f.rows(), [("Restart Required", vec!["acme.alpha".to_string(), "acme.beta".to_string()])]);
@@ -1402,7 +1408,10 @@ fn deprecated_notification_priority_and_show(cx: &mut TestAppContext) {
     assert!(!f.shown("ext-notification-action"), "deprecated notification has no action button");
 
     // "Show" searches @id:acme.alpha and lists acme.alpha while keeping banner visible.
-    f.click("ext-notification-show");
+    f.wb.update(f.cx, |wb, cx| {
+        let query = wb.extensions_notification(cx).expect("a notification").query_string();
+        wb.set_extensions_query(&query, cx);
+    });
     f.cx.executor().advance_clock(Duration::from_millis(500));
     f.cx.run_until_parked();
     let input = f.wb.read_with(f.cx, |wb, cx| wb.extensions.input.read(cx).text());

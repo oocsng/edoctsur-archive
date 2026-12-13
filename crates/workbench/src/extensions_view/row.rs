@@ -9,8 +9,8 @@ use crate::notifications::Severity;
 use crate::scale::ui_scale;
 use gpui::{
     AnyElement, Context, Div, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Stateful, Styled, div, img, prelude::*, px, uniform_list,
-    Window,
+    InteractiveText, ParentElement, SharedString, Stateful, Styled, StyledText, div, img, prelude::*, px,
+    uniform_list, Window,
 };
 
 const HEADER_HEIGHT: f32 = 28.0;
@@ -100,10 +100,9 @@ impl Workbench {
         let popup = self.render_extension_suggestions(cx);
         div()
             .flex_none()
-            .pt(px(5. * s))
-            .pr(px(12. * s))
-            .pb(px(6. * s))
-            .pl(px(20. * s))
+            // VS Code 1.143 runs modern UI: modernUI/browser/media/padding.css `padding: 4px 8px`.
+            .px(px(8. * s))
+            .py(px(4. * s))
             .child(
                 div()
                     .debug_selector(|| "ext-search".into())
@@ -152,19 +151,25 @@ impl Workbench {
             Severity::Info => ("info", "editorInfo.foreground"),
         };
         let link_fg = color(cx, "textLink.foreground");
-        let link_active = color(cx, "textLink.activeForeground");
-        let show = (!status.extensions.is_empty()).then(|| {
-            let target = query.unwrap_or_default();
-            div()
-                .id("ext-notification-show")
-                .debug_selector(|| "ext-notification-show".into())
-                .cursor_pointer()
-                .ml(px(5. * s))
-                .text_color(link_fg)
-                .underline()
-                .hover(move |d| d.text_color(link_active))
-                .child("Show")
-                .on_click(cx.listener(move |wb, _, _, cx| wb.set_extensions_query(&target, cx)))
+        // Code-OSS: span.message then span.message-text-action "Show" (margin-left 5px) in one inline run, so it wraps with the text.
+        let show = !status.extensions.is_empty();
+        let message: SharedString = if show { format!("{} Show", status.message).into() } else { status.message.into() };
+        let show_range = status.message.len() + 1..message.len();
+        let mut styled = StyledText::new(message);
+        if show {
+            styled = styled.with_highlights([(
+                show_range.clone(),
+                gpui::HighlightStyle {
+                    color: Some(link_fg),
+                    underline: Some(gpui::UnderlineStyle { thickness: px(1.), color: Some(link_fg), wavy: false }),
+                    ..Default::default()
+                },
+            )]);
+        }
+        let me = cx.entity().downgrade();
+        let text = InteractiveText::new("ext-notification-text", styled).on_click(vec![show_range], move |_, _, cx| {
+            let target = query.clone().unwrap_or_default();
+            let _ = me.update(cx, |wb, cx| wb.set_extensions_query(&target, cx));
         });
         let message_container = div()
             .flex()
@@ -174,15 +179,12 @@ impl Workbench {
             .child(div().flex_none().pr(px(5. * s)).pt(px(2. * s)).child(icon(glyph, 16. * s, color(cx, tint))))
             .child(
                 div()
+                    .debug_selector(move || if show { "ext-notification-show".into() } else { "ext-notification-message".into() })
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
                     .text_size(px(13. * s))
                     .text_color(color(cx, "sideBar.foreground"))
-                    .child(status.message)
-                    .children(show),
+                    .child(text),
             );
         let btn_hover = color(cx, "button.hoverBackground");
         let action = status.action.map(|label| {
@@ -519,7 +521,18 @@ impl Workbench {
                     .child(entry.display_name.clone()),
             )
             .when(state.restart, |d| {
-                d.child(part("restart", id).flex_none().ml(px(8. * s)).text_size(px(11. * s)).text_color(dim).child("Restart Required"))
+                // Code-OSS `.restart-required`: the refresh codicon, then the 11px label.
+                d.child(
+                    part("restart", id)
+                        .flex_none()
+                        .ml(px(8. * s))
+                        .mr(px(4. * s))
+                        .flex()
+                        .items_center()
+                        .gap(px(3. * s))
+                        .child(icon("refresh", 13. * s, color(cx, "icon.foreground")))
+                        .child(div().text_size(px(11. * s)).text_color(dim).child("Restart Required")),
+                )
             })
             .child(div().flex_1())
             .children(activation)
