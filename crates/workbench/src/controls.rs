@@ -5,7 +5,7 @@ use crate::icons::icon;
 use crate::scale::ui_scale;
 use gpui::{
     App, Bounds, BoxShadow, ScrollHandle, Context, Div, ElementId, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, Pixels, Render, Stateful, StatefulInteractiveElement, Styled, Window, canvas, deferred, div, point, prelude::*, px,
+    ParentElement, Pixels, Render, Stateful, StatefulInteractiveElement, Styled, TextRun, Window, canvas, deferred, div, point, prelude::*, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -17,6 +17,8 @@ const CHECKBOX_ICON_SIZE: f32 = 16.0;
 
 const SELECT_WIDTH: f32 = 320.0;
 const SELECT_HEIGHT: f32 = 26.0;
+/// A title toolbar action's height.
+const TOOLBAR_SELECT_HEIGHT: f32 = 22.0;
 const SELECT_PAD_Y: f32 = 2.0;
 const SELECT_PAD_X: f32 = 6.0;
 const SELECT_RADIUS: f32 = 4.0;
@@ -69,6 +71,8 @@ pub struct SelectOption {
     /// Right-aligned, e.g. "default".
     pub decorator: String,
     pub description: String,
+    /// A dividing line, which can't be chosen.
+    pub separator: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +89,8 @@ pub struct SelectBox {
     focus: FocusHandle,
     box_bounds: Rc<Cell<Bounds<Pixels>>>,
     scroll: ScrollHandle,
+    /// The width of a select box in a title toolbar, which also takes that look.
+    toolbar_width: Option<f32>,
 }
 
 impl EventEmitter<SelectBoxEvent> for SelectBox {}
@@ -107,7 +113,31 @@ impl SelectBox {
             focus: cx.focus_handle(),
             box_bounds: Rc::new(Cell::new(Bounds::default())),
             scroll: ScrollHandle::new(),
+            toolbar_width: None,
         }
+    }
+
+    pub(crate) fn set_toolbar_width(&mut self, width: f32) {
+        self.toolbar_width = Some(width);
+    }
+
+    pub(crate) fn set_options(&mut self, options: Vec<SelectOption>, selected: usize, cx: &mut Context<Self>) {
+        let selected = selected.min(options.len().saturating_sub(1));
+        if self.options != options || self.selected != selected {
+            if !self.open || self.options != options {
+                self.focused = selected;
+            }
+            (self.options, self.selected) = (options, selected);
+            cx.notify();
+        }
+    }
+
+    /// The next choosable option from `from` going `step`, or `from`.
+    fn step(&self, from: usize, step: isize) -> usize {
+        std::iter::successors(from.checked_add_signed(step), |i| i.checked_add_signed(step))
+            .take_while(|&i| i < self.options.len())
+            .find(|&i| !self.options[i].separator)
+            .unwrap_or(from)
     }
 
     pub fn selected(&self) -> usize {
@@ -174,16 +204,14 @@ impl SelectBox {
         }
         match key.as_str() {
             "up" => {
-                self.focused = self.focused.saturating_sub(1);
+                self.focused = self.step(self.focused, -1);
                 self.hovered = None;
                 self.scroll.scroll_to_item(self.focused);
                 cx.notify();
                 cx.stop_propagation();
             }
             "down" => {
-                if !self.options.is_empty() {
-                    self.focused = (self.focused + 1).min(self.options.len() - 1);
-                }
+                self.focused = self.step(self.focused, 1);
                 self.hovered = None;
                 self.scroll.scroll_to_item(self.focused);
                 cx.notify();
@@ -210,9 +238,13 @@ impl SelectBox {
 impl Render for SelectBox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = ui_scale(cx);
-        let bg = color(cx, "settings.dropdownBackground");
-        let fg = color(cx, "settings.dropdownForeground");
-        let border = color(cx, "settings.dropdownBorder");
+        let toolbar = self.toolbar_width.is_some();
+        let key = |settings, toolbar_key| color(cx, if toolbar { toolbar_key } else { settings });
+        let bg = key("settings.dropdownBackground", "dropdown.background");
+        let fg = key("settings.dropdownForeground", "dropdown.foreground");
+        let border = key("settings.dropdownBorder", "dropdown.border");
+        let width = self.toolbar_width.unwrap_or(SELECT_WIDTH * s);
+        let height = if toolbar { TOOLBAR_SELECT_HEIGHT } else { SELECT_HEIGHT } * s;
         let label = self.options.get(self.selected).map(|o| o.label.clone()).unwrap_or_default();
         let bounds_cell = self.box_bounds.clone();
 
@@ -220,9 +252,9 @@ impl Render for SelectBox {
             .id("select-box")
             .debug_selector(|| "select-box".into())
             .relative()
-            .w(px(SELECT_WIDTH * s))
-            .h(px(SELECT_HEIGHT * s))
-            .py(px(SELECT_PAD_Y * s))
+            .w(px(width))
+            .h(px(height))
+            .when(!toolbar, |d| d.py(px(SELECT_PAD_Y * s)))
             .px(px(SELECT_PAD_X * s))
             .rounded(px(SELECT_RADIUS * s))
             .border_1()
@@ -276,6 +308,24 @@ impl Render for SelectBox {
             let below = fit(viewport_h - f32::from(b.bottom()) - DROPDOWN_MIN_BOTTOM_MARGIN * s);
             let above = fit(f32::from(b.top()) - DROPDOWN_MIN_TOP_MARGIN * s);
             let n = self.options.len();
+            // `selectBoxCustom.ts`: as wide as the longest option, and at least as the box.
+            let longest = self
+                .options
+                .iter()
+                .map(|o| {
+                    let run = TextRun {
+                        len: o.label.len(),
+                        font: window.text_style().font(),
+                        color: fg,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let size = px(SELECT_FONT_SIZE * s);
+                    f32::from(window.text_system().shape_line(o.label.clone().into(), size, &[run], None).width).ceil()
+                })
+                .fold(0.0, f32::max);
+            let list_width = if toolbar { width.max(longest + (OPTION_PAD_LEFT + OPTION_PAD_RIGHT + 8.0) * s) } else { width };
             let open_above = below < MIN_VISIBLE_OPTIONS && above > below && n > below;
             let visible = n.min(if open_above { above } else { below }).max(1);
 
@@ -284,6 +334,15 @@ impl Render for SelectBox {
                 .iter()
                 .enumerate()
                 .map(|(i, opt)| {
+                    if opt.separator {
+                        return div()
+                            .w_full()
+                            .h(px(OPTION_HEIGHT * s))
+                            .flex()
+                            .items_center()
+                            .child(div().w_full().h(px(1.0)).bg(color(cx, "menu.separatorBackground")))
+                            .into_any_element();
+                    }
                     let is_focused = i == self.focused;
                     div()
                         .id(("select-option", i))
@@ -343,7 +402,7 @@ impl Render for SelectBox {
                 .debug_selector(|| "select-dropdown".into())
                 .absolute()
                 .left_0()
-                .w(px(SELECT_WIDTH * s))
+                .w(px(list_width))
                 .bg(list_bg)
                 .text_color(fg)
                 .text_size(px(SELECT_FONT_SIZE * s))
@@ -390,13 +449,13 @@ impl Render for SelectBox {
                     )
                 });
 
-            panel = if open_above { panel.bottom(px(SELECT_HEIGHT * s)) } else { panel.top(px(SELECT_HEIGHT * s)) };
+            panel = if open_above { panel.bottom(px(height)) } else { panel.top(px(height)) };
             deferred(panel).with_priority(1)
         });
 
         div()
             .relative()
-            .w(px(SELECT_WIDTH * s))
+            .w(px(width))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .child(trigger)

@@ -1,12 +1,9 @@
 use crate::app::{DraggingTerminalTab, Sash, Workbench, at};
 use crate::colors::{color, color_or};
 use crate::context_menu::{ContextMenu, MenuAnchor, MenuEntry};
-use crate::editor_view::EditorFont;
-use crate::exthost::output::{EXTENSION_HOST_CHANNEL, OutputChannelsGlobal, notify_visible_channel};
 use crate::find_widget::tooltip;
 use crate::icons::icon;
 use crate::layout::*;
-use crate::lsp::LanguageServersGlobal;
 use crate::scale::ui_scale;
 use crate::terminal::{
     SPLIT_PANE_MIN_SIZE, TERMINAL_TABS_ACTIONBAR_MIN_WIDTH, TERMINAL_TABS_MIDPOINT_WIDTH,
@@ -15,11 +12,10 @@ use crate::terminal::{
 use edoctsur_terminal::Profile;
 use gpui::{
     AnyElement, App, Bounds, Context, Font, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, ScrollStrategy, StatefulInteractiveElement, Styled, TextRun, Window, canvas, div,
-    prelude::*, px, uniform_list,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, TextRun, Window, canvas, div,
+    prelude::*, px,
 };
 use std::cell::Cell;
-use std::ops::Range;
 use std::rc::Rc;
 
 const TABS: &[&str] = &["Problems", "Output", "Debug Console", "Terminal", "Ports"];
@@ -45,7 +41,11 @@ const MIN_COMPOSITE_BAR_WIDTH: f32 = 50.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PanelAction {
+    OutputFilter,
     OutputChannelPicker,
+    ClearOutput,
+    ScrollLock,
+    LogLevel,
     TerminalLabel,
     NewTerminalSplit,
     SplitTerminal,
@@ -320,43 +320,6 @@ pub(crate) fn build_terminal_overflow_entries(cx: &App, dictation_in_progress: b
     ]
 }
 
-fn sync_lsp_output_channels(cx: &mut App) {
-    let lsp_lines = cx
-        .try_global::<LanguageServersGlobal>()
-        .map(|g| g.0.read(cx).output_lines().to_vec());
-    if let (Some(lines), Some(oc)) = (lsp_lines, cx.try_global::<OutputChannelsGlobal>()) {
-        let entity = oc.0.clone();
-        entity.update(cx, |channels, _| channels.sync_lsp(&lines));
-    }
-}
-
-fn build_output_channel_entries(cx: &App) -> Vec<MenuEntry> {
-    let list = cx
-        .try_global::<OutputChannelsGlobal>()
-        .map(|g| g.0.read(cx).channels())
-        .unwrap_or_else(|| vec![(EXTENSION_HOST_CHANNEL.to_owned(), EXTENSION_HOST_CHANNEL.to_owned())]);
-    list.into_iter()
-        .map(|(id, name)| MenuEntry::Action {
-            label: name,
-            keys: None,
-            enabled: true,
-            run: Rc::new(move |wb, _window, cx| {
-                if let Some(g) = cx.try_global::<OutputChannelsGlobal>() {
-                    let entity = g.0.clone();
-                    let id_clone = id.clone();
-                    entity.update(cx, |channels, cx| {
-                        channels.set_active(&id_clone);
-                        cx.notify();
-                    });
-                }
-                wb.last_output_rev = 0;
-                notify_visible_channel(Some(&id), cx);
-                cx.notify();
-            }),
-        })
-        .collect()
-}
-
 /// Records where its parent was painted, for menus that drop from it.
 pub(crate) fn bounds_probe(cell: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
     canvas(move |bounds, _, _| cell.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
@@ -381,19 +344,29 @@ impl Workbench {
         // Collect right-side view actions and global panel actions with their widths.
         let mut view_actions: Vec<(PanelAction, f32)> = Vec::new();
         let mut terminal_label_info: Option<(String, String)> = None;
-        let mut output_channel_info: Option<(String, f32)> = None;
-        let has_secondary = self.panel_tab == 3;
+        let has_secondary = matches!(self.panel_tab, 1 | 3);
+        // Code-OSS `viewPane.ts` `shouldShowFilterInHeader`.
+        let filter_in_body = r.w < 600.0 * s && r.h > 100.0 * s;
+        // Code-OSS `views.css:343-347`: max-width 200px, margin-right 10px.
+        let filter_w = 200.0 * s;
         if self.panel_tab == 1 {
-            sync_lsp_output_channels(cx);
-            let active_name = cx
-                .try_global::<OutputChannelsGlobal>()
-                .map(|g| g.0.read(cx).active_name().to_owned())
-                .unwrap_or_else(|| EXTENSION_HOST_CHANNEL.to_owned());
-            // Code-OSS `selectBox.css:24-29`: min-width 100px, padding 2px 23px 2px 8px.
-            let picker_w = (measure_text_width(window, &font, &active_name, 13. * s) + (8.0 + 23.0 + 2.0) * s)
-                .clamp(100.0 * s, 220.0 * s);
-            output_channel_info = Some((active_name, picker_w));
-            view_actions.push((PanelAction::OutputChannelPicker, picker_w));
+            self.sync_output_picker(cx);
+            if !filter_in_body {
+                view_actions.push((PanelAction::OutputFilter, filter_w + 10.0 * s));
+            }
+            // Code-OSS `selectBox.css` min-width 100px, `actionbar.css:104-112` max-width 170px, margin-right 10px.
+            let longest = cx.try_global::<crate::exthost::OutputChannelsGlobal>().map_or(0.0, |g| {
+                let names = g.0.read(cx).channels();
+                names.iter().map(|(_, n)| measure_text_width(window, &font, n, 13. * s)).fold(0.0, f32::max)
+            });
+            let picker_w = (longest + (8.0 + 23.0 + 2.0) * s).clamp(100.0 * s, 170.0 * s);
+            self.output.picker.update(cx, |p, _| p.set_toolbar_width(picker_w));
+            view_actions.push((PanelAction::OutputChannelPicker, picker_w + 10.0 * s));
+            view_actions.push((PanelAction::ClearOutput, ACTION_SIZE * s));
+            view_actions.push((PanelAction::ScrollLock, ACTION_SIZE * s));
+            if crate::output_view::log_level_entries(cx).is_some() {
+                view_actions.push((PanelAction::LogLevel, ACTION_SIZE * s));
+            }
         }
         if self.panel_tab == 3 {
             let show_inline = terminal_header_shows_inline_actions(
@@ -571,7 +544,7 @@ impl Workbench {
             &hidden_actions,
             show_more,
             terminal_label_info,
-            output_channel_info,
+            window,
             cx,
         );
         let tabs_shown = self.terminals.instance_count() > 1;
@@ -607,19 +580,19 @@ impl Workbench {
                     .child(header_actions),
             )
             .when(self.panel_tab == 0, |d| d.child(self.render_problems_tab(cx)))
-            .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(cx)))
+            .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(filter_in_body, window, cx)))
             .when(self.panel_tab == 3, |d| d.child(self.render_terminal_tab(cx)))
     }
 
     #[allow(clippy::too_many_arguments)]
     fn render_panel_actions(
-        &self,
+        &mut self,
         visible_view: &[PanelAction],
         visible_global: &[PanelAction],
         hidden_actions: &[PanelAction],
         show_more: bool,
         terminal_label: Option<(String, String)>,
-        output_channel: Option<(String, f32)>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let s = ui_scale(cx);
@@ -651,78 +624,65 @@ impl Workbench {
 
         for &action in visible_view {
             match action {
+                PanelAction::OutputFilter => {
+                    let filter = self.render_output_filter(Some(200.0 * s), window, cx);
+                    bar = bar.child(div().flex_none().mr(px(10.0 * s)).child(filter));
+                }
                 PanelAction::OutputChannelPicker => {
-                    if let Some((ref label, width)) = output_channel {
-                        let bounds = Rc::new(Cell::new(Bounds::default()));
-                        let select_bg = color_or(cx, &["dropdown.background", "settings.dropdownBackground"]);
-                        let select_fg = color_or(cx, &["dropdown.foreground", "settings.dropdownForeground", "foreground"]);
-                        let select_border = color_or(cx, &["dropdown.border", "settings.dropdownBorder", "widget.border"]);
-                        bar = bar.child(
-                            div()
-                                .id("panel-action-output-channel")
-                                .debug_selector(|| "panel-action:output-channel".into())
-                                .relative()
-                                .w(px(width))
-                                .min_w(px(100.0 * s))
-                                .h(px(ACTION_SIZE * s))
-                                .pl(px(8.0 * s))
-                                .pr(px(23.0 * s))
-                                .py(px(2.0 * s))
-                                .rounded(px(PILL_RADIUS * s))
-                                .border_1()
-                                .border_color(select_border)
-                                .bg(select_bg)
-                                .text_color(select_fg)
-                                .text_size(px(13. * s))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .cursor_pointer()
-                                .when(open_menu_owner.is_none(), |d| d.tooltip(tooltip("Switch Output Channel")))
-                                .child(bounds_probe(bounds.clone()))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .child(label.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .right(px(5.0 * s))
-                                        .top_0()
-                                        .bottom_0()
-                                        .flex()
-                                        .items_center()
-                                        .child(icon("chevron-down", 14. * s, select_fg)),
-                                )
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        sync_lsp_output_channels(cx);
-                                        let entries = build_output_channel_entries(cx);
-                                        this.show_context_menu(
-                                            ContextMenu {
-                                                at: ev.position,
-                                                entries,
-                                                above: false,
-                                                open_submenu: None,
-                                                anchor: Some(MenuAnchor {
-                                                    owner: "panel-action-output-channel",
-                                                    bounds: bounds.get(),
-                                                    align_right: false,
-                                                }),
-                                            },
-                                            cx,
-                                        );
-                                    }),
-                                ),
-                        );
-                    }
+                    bar = bar.child(
+                        div()
+                            .debug_selector(|| "panel-action:output-channel".into())
+                            .flex_none()
+                            .mr(px(10.0 * s))
+                            .child(self.output.picker.clone()),
+                    );
+                }
+                PanelAction::ClearOutput => {
+                    let command = "workbench.output.action.clearOutput";
+                    bar = bar.child(icon_action("panel-action-clear-output", "Clear Output", "clear-all", command, cx));
+                }
+                PanelAction::ScrollLock => {
+                    let (label, glyph) = if self.output.scroll_lock {
+                        ("Turn Auto Scrolling On", "unlock")
+                    } else {
+                        ("Turn Auto Scrolling Off", "lock")
+                    };
+                    let command = "workbench.output.action.toggleAutoScroll";
+                    bar = bar.child(icon_action("panel-action-scroll-lock", label, glyph, command, cx));
+                }
+                PanelAction::LogLevel => {
+                    let bounds = Rc::new(Cell::new(Bounds::default()));
+                    bar = bar.child(
+                        div()
+                            .id("panel-action-log-level")
+                            .debug_selector(|| "panel-action:Set Log Level...".into())
+                            .size(px(ACTION_SIZE * s))
+                            .rounded(px(PILL_RADIUS * s))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .map(|d| match open_menu_owner {
+                                Some("panel-action-log-level") => d.bg(active),
+                                _ => d.hover(move |d| d.bg(hover)),
+                            })
+                            .when(open_menu_owner.is_none(), |d| d.tooltip(tooltip("Set Log Level...")))
+                            .child(bounds_probe(bounds.clone()))
+                            .child(icon("gear", 16. * s, fg))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let Some(entries) = crate::output_view::log_level_entries(cx) else { return };
+                                    let anchor = MenuAnchor { owner: "panel-action-log-level", bounds: bounds.get(), align_right: true };
+                                    this.show_context_menu(
+                                        ContextMenu { at: ev.position, entries, above: false, open_submenu: None, anchor: Some(anchor) },
+                                        cx,
+                                    );
+                                }),
+                            ),
+                    );
                 }
                 PanelAction::TerminalLabel => {
                     if let Some((ref glyph, ref title)) = terminal_label {
@@ -837,6 +797,7 @@ impl Workbench {
         if show_more {
             let hidden = hidden_actions.to_vec();
             let include_terminal_secondary = self.panel_tab == 3;
+            let include_output_secondary = self.panel_tab == 1;
             let bounds = Rc::new(Cell::new(Bounds::default()));
             bar = bar.child(
                 div()
@@ -861,20 +822,28 @@ impl Workbench {
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
-                            if hidden.contains(&PanelAction::OutputChannelPicker) {
-                                sync_lsp_output_channels(cx);
-                            }
                             let mut entries: Vec<MenuEntry> = hidden
                                 .iter()
+                                // The filter box has no menu form.
+                                .filter(|a| **a != PanelAction::OutputFilter)
                                 .map(|a| {
                                     let (label, command) = match a {
                                         // Code-OSS's overflow shows the channel picker as its "Switch Output" submenu.
                                         PanelAction::OutputChannelPicker => {
                                             return MenuEntry::Submenu {
                                                 label: "Switch Output".into(),
-                                                entries: build_output_channel_entries(cx),
+                                                entries: this.switch_output_entries(cx),
                                             };
                                         }
+                                        PanelAction::LogLevel => {
+                                            return MenuEntry::Submenu {
+                                                label: "Set Log Level...".into(),
+                                                entries: crate::output_view::log_level_entries(cx).unwrap_or_default(),
+                                            };
+                                        }
+                                        PanelAction::OutputFilter => unreachable!("filtered out above"),
+                                        PanelAction::ClearOutput => ("Clear Output", "workbench.output.action.clearOutput"),
+                                        PanelAction::ScrollLock => ("Toggle Auto Scrolling", "workbench.output.action.toggleAutoScroll"),
                                         PanelAction::TerminalLabel => ("Focus Terminal", "workbench.action.terminal.focus"),
                                         PanelAction::NewTerminalSplit => ("New Terminal", "workbench.action.terminal.new"),
                                         PanelAction::SplitTerminal => ("Split Terminal", "workbench.action.terminal.split"),
@@ -885,6 +854,12 @@ impl Workbench {
                                     command_entry(label, command, cx)
                                 })
                                 .collect();
+                            if include_output_secondary {
+                                if !entries.is_empty() {
+                                    entries.push(MenuEntry::Separator);
+                                }
+                                entries.extend(this.output_menu_entries());
+                            }
                             if include_terminal_secondary {
                                 if !entries.is_empty() {
                                     entries.push(MenuEntry::Separator);
@@ -947,90 +922,6 @@ impl Workbench {
         }
 
         bar.into_any_element()
-    }
-
-    fn render_output_tab(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let s = ui_scale(cx);
-        let font = cx.try_global::<EditorFont>().cloned().unwrap_or_default();
-        sync_lsp_output_channels(cx);
-        let has_channels = cx.try_global::<OutputChannelsGlobal>().is_some();
-        let (count, rev) = if let Some(g) = cx.try_global::<OutputChannelsGlobal>() {
-            let channels = g.0.read(cx);
-            (channels.lines(channels.active_id()).len(), channels.rev())
-        } else {
-            cx.try_global::<LanguageServersGlobal>()
-                .map(|g| {
-                    let s = g.0.read(cx);
-                    (s.output_lines().len(), s.output_rev())
-                })
-                .unwrap_or((0, 0))
-        };
-        if rev != self.last_output_rev && count > 0 {
-            self.output_scroll.scroll_to_item(count - 1, ScrollStrategy::Bottom);
-        }
-        self.last_output_rev = rev;
-        let scroll = self.output_scroll.clone();
-        div()
-            .debug_selector(|| "panel-output".into())
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .child(
-                uniform_list(
-                    "panel-output-rows",
-                    count,
-                    cx.processor(move |_this, range: Range<usize>, _window, cx| {
-                        if has_channels {
-                            let Some(g) = cx.try_global::<OutputChannelsGlobal>() else {
-                                return Vec::new();
-                            };
-                            let channels = g.0.read(cx);
-                            let lines = channels.lines(channels.active_id());
-                            return range
-                                .filter_map(|i| {
-                                    let text = lines.get(i)?;
-                                    Some(
-                                        div()
-                                            .h(px(font.line_height))
-                                            .px(px(12. * s))
-                                            .flex()
-                                            .items_center()
-                                            .font(font.font.clone())
-                                            .text_size(px(font.size))
-                                            .whitespace_nowrap()
-                                            .child(text.clone())
-                                            .into_any_element(),
-                                    )
-                                })
-                                .collect::<Vec<_>>();
-                        }
-                        let Some(g) = cx.try_global::<LanguageServersGlobal>() else {
-                            return Vec::new();
-                        };
-                        let lines = g.0.read(cx).output_lines();
-                        range
-                            .filter_map(|i| {
-                                let (server, text) = lines.get(i)?;
-                                Some(
-                                    div()
-                                        .h(px(font.line_height))
-                                        .px(px(12. * s))
-                                        .flex()
-                                        .items_center()
-                                        .font(font.font.clone())
-                                        .text_size(px(font.size))
-                                        .whitespace_nowrap()
-                                        .child(format!("[{server}] {text}"))
-                                        .into_any_element(),
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&scroll)
-                .size_full(),
-            )
-            .into_any_element()
     }
 
     fn render_terminal_tab(&self, cx: &mut Context<Self>) -> AnyElement {

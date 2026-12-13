@@ -4,7 +4,7 @@ use crate::colors::{color, color_or};
 use crate::commands::{COMMANDS, palette_label};
 use crate::controls::checkbox;
 use crate::editor_view::EditorView;
-use crate::exthost::ExtHostGlobal;
+use crate::exthost::{ChannelId, ExtHostGlobal};
 use crate::exthost::quick_open::{self, ExtPickItem, QuickSession};
 use crate::file_icons;
 use crate::icons::icon;
@@ -12,6 +12,7 @@ use crate::keybinding_rows::effective_keys;
 use crate::keymap::{Keymap, key_label};
 use crate::layout::LIST_ROW_HEIGHT;
 use crate::notifications::Severity;
+use crate::output_view::ChannelPick;
 use crate::scale::ui_scale;
 use crate::settings::SearchSettings;
 use crate::text_input::{TextInput, TextInputEvent};
@@ -546,6 +547,12 @@ impl QuickProvider for ExtItemsProvider<'_> {
 }
 
 pub(crate) enum ExtQuickMode {
+    /// The workbench's own multi-pick of output channels; an item's handle indexes `ids`.
+    Channels {
+        pick: ChannelPick,
+        ids: Vec<ChannelId>,
+        items: Vec<ExtPickItem>,
+    },
     ShowPick {
         instance: u32,
         req_id: u32,
@@ -674,7 +681,8 @@ impl QuickInput {
         matches!(
             self.ext,
             Some(
-                ExtQuickMode::ShowPick { can_pick_many: true, .. }
+                ExtQuickMode::Channels { .. }
+                    | ExtQuickMode::ShowPick { can_pick_many: true, .. }
                     | ExtQuickMode::Session { can_pick_many: true, is_input_box: false, .. }
             )
         )
@@ -698,6 +706,7 @@ impl QuickInput {
 
 fn cancel_ext_mode(ext: ExtQuickMode, cx: &App) {
     match ext {
+        ExtQuickMode::Channels { .. } => {}
         ExtQuickMode::ShowPick { req_id, handle, .. }
         | ExtQuickMode::ShowInput { req_id, handle, .. } => {
             handle.reply(req_id, Ok(Reply::Json(Value::Null)));
@@ -709,6 +718,27 @@ fn cancel_ext_mode(ext: ExtQuickMode, cx: &App) {
 }
 
 impl Workbench {
+    /// Code-OSS "Select Log" multi-pick; `channels` are `(id, label, extension's)`.
+    pub(crate) fn pick_channels(
+        &mut self,
+        channels: Vec<(ChannelId, String, bool)>,
+        pick: ChannelPick,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut ids = Vec::new();
+        let mut items = Vec::new();
+        let mut extensions = false;
+        for (id, label, extension) in channels {
+            let separator = (extension && !extensions && !items.is_empty()).then(|| "Extension Logs".to_owned());
+            extensions |= extension;
+            let handle = ids.len() as u32;
+            ids.push(id);
+            items.push(ExtPickItem { handle, label, description: None, detail: None, picked: false, always_show: false, separator });
+        }
+        self.open_quick_mode("Select Log".into(), ExtQuickMode::Channels { pick, ids, items }, window, cx);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open_ext_quick_pick(
         &mut self,
@@ -725,6 +755,22 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mode = ExtQuickMode::ShowPick {
+            instance,
+            req_id,
+            handle,
+            can_pick_many,
+            match_on_description,
+            match_on_detail,
+            items: Vec::new(),
+        };
+        self.open_quick_mode(placeholder, mode, window, cx);
+        if let Some(q) = &mut self.quick {
+            (q.title, q.prompt, q.ignore_focus_out) = (title, prompt, ignore_focus_out);
+        }
+    }
+
+    fn open_quick_mode(&mut self, placeholder: String, mode: ExtQuickMode, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         self.end_theme_preview(cx);
         if let Some(prev) = self.quick.take()
@@ -747,21 +793,13 @@ impl Workbench {
             prev_focus,
             custom_pick: None,
             prompt_box: None,
-            title,
-            prompt,
+            title: None,
+            prompt: None,
             validation: None,
             checked: HashSet::new(),
-            ignore_focus_out,
+            ignore_focus_out: false,
             last_emitted_value: None,
-            ext: Some(ExtQuickMode::ShowPick {
-                instance,
-                req_id,
-                handle,
-                can_pick_many,
-                match_on_description,
-                match_on_detail,
-                items: Vec::new(),
-            }),
+            ext: Some(mode),
             files: Vec::new(),
             files_cancel: Arc::new(AtomicBool::new(false)),
             _files_task: None,
@@ -1024,6 +1062,20 @@ impl Workbench {
     fn quick_accept_multi(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(q) = &self.quick else { return };
         match &q.ext {
+            Some(ExtQuickMode::Channels { .. }) => {
+                let mut checked = q.checked.iter().copied().collect::<Vec<_>>();
+                checked.sort_unstable();
+                if let Some(mut closed) = self.quick.take()
+                    && let Some(ExtQuickMode::Channels { pick, ids, .. }) = closed.ext.take()
+                {
+                    if let Some(prev) = closed.prev_focus {
+                        window.focus(&prev, cx);
+                    }
+                    let ids = checked.into_iter().filter_map(|i| ids.get(i as usize).cloned()).collect();
+                    self.accept_channel_pick(pick, ids, window, cx);
+                }
+                cx.notify();
+            }
             Some(ExtQuickMode::ShowPick { items, .. }) => {
                 let handles: Vec<u32> = items
                     .iter()
@@ -1296,17 +1348,15 @@ impl Workbench {
         let raw = q.input.read(cx).text();
         if let Some(ext) = &q.ext {
             match ext {
-                ExtQuickMode::ShowPick {
-                    items,
-                    match_on_description,
-                    match_on_detail,
-                    ..
-                } => {
-                    let mut provider = ExtItemsProvider {
-                        items,
-                        match_on_description: *match_on_description,
-                        match_on_detail: *match_on_detail,
+                ExtQuickMode::ShowPick { .. } | ExtQuickMode::Channels { .. } => {
+                    let (items, match_on_description, match_on_detail) = match ext {
+                        ExtQuickMode::ShowPick { items, match_on_description, match_on_detail, .. } => {
+                            (items, *match_on_description, *match_on_detail)
+                        }
+                        ExtQuickMode::Channels { items, .. } => (items, false, false),
+                        _ => unreachable!("matched above"),
                     };
+                    let mut provider = ExtItemsProvider { items, match_on_description, match_on_detail };
                     let filtered = provider.items(&raw, cx);
                     let empty_message = (filtered.is_empty() && !raw.trim().is_empty())
                         .then(|| "No matching results".to_string());
@@ -1632,7 +1682,7 @@ impl Workbench {
             "enter" => {
                 if let Some(ext) = &q.ext {
                     match ext {
-                        ExtQuickMode::ShowPick { can_pick_many: true, .. } => {
+                        ExtQuickMode::Channels { .. } | ExtQuickMode::ShowPick { can_pick_many: true, .. } => {
                             self.quick_accept_multi(window, cx);
                         }
                         ExtQuickMode::ShowPick { can_pick_many: false, .. } => {

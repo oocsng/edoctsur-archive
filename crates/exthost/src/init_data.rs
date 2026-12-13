@@ -109,7 +109,7 @@ pub fn init_data(p: &InitParams) -> Value {
         "parentPid": p.parent_pid,
         "autoStart": true,
         "uiKind": 1,
-        "logLevel": 2,
+        "logLevel": 3,
         "loggers": [],
         "logsLocation": file_uri(&p.logs),
         "environment": {

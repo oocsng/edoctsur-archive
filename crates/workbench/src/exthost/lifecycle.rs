@@ -1,12 +1,16 @@
 //! Lifecycle MainThread actors: Window, ExtensionService, Console, Errors, Logger, Telemetry, FileSystem, Commands activation.
 
 use edoctsur_exthost::host::{Reply, Request};
+use edoctsur_exthost::uri::uri_path;
 use gpui::{App, Window};
 use serde_json::{Value, json};
 
 use crate::exthost::{Activation, ExtHostGlobal};
-use crate::exthost::output::append_exthost;
+use crate::exthost::output::{
+    EXTENSION_HOST_CHANNEL, LOG_LEVEL_INFO, Logger, OutputChannelsGlobal, append_exthost,
+};
 use crate::exthost::router::Routed;
+use crate::output_view::{default_log_level, set_log_level};
 
 pub fn window_get_initial_state(window: &Window) -> Routed {
     Routed::Now(Ok(Reply::Json(json!({
@@ -15,19 +19,68 @@ pub fn window_get_initial_state(window: &Window) -> Routed {
     }))))
 }
 
+/// Code-OSS `mainThreadLogService.ts`.
 pub fn handle_logger(req: &Request, cx: &mut App) -> Routed {
-    if req.method == "$log"
-        && let Some(entries) = req.args.get(1).and_then(Value::as_array)
-    {
-        for entry in entries {
-            if let Some(arr) = entry.as_array()
-                && let Some(msg) = arr.get(1).and_then(Value::as_str)
-            {
-                append_exthost(cx, msg);
-            }
+    let Some(channels) = cx.try_global::<OutputChannelsGlobal>().map(|g| g.0.clone()) else {
+        return Routed::Now(Ok(Reply::Empty));
+    };
+    let first = req.args.first().unwrap_or(&Value::Null);
+    let second = req.args.get(1).unwrap_or(&Value::Null);
+    let logger = match req.method.as_str() {
+        "$registerLogger" => logger_dto(first.get("resource"), first),
+        "$createLogger" => logger_dto(Some(first), second),
+        _ => None,
+    };
+    // "Set As Default" levels apply as the logger appears.
+    let default = logger.as_ref().and_then(|l| {
+        let level = default_log_level(l.extension_id.as_deref().unwrap_or_default())?;
+        (level != l.level).then(|| (l.path.clone(), level))
+    });
+    channels.update(cx, |channels, cx| {
+        if let Some(logger) = logger {
+            channels.register_logger(logger);
+            return cx.notify();
         }
+        match (req.method.as_str(), uri_path(first)) {
+            ("$deregisterLogger", Some(path)) => channels.deregister_logger(&path),
+            ("$setVisibility", Some(path)) => channels.set_visibility(&path, second.as_bool() == Some(true)),
+            ("$log", path) => {
+                let messages: Vec<(u64, &str)> = second
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| Some((e.get(0)?.as_u64()?, e.get(1)?.as_str()?)))
+                    .collect();
+                if !path.is_some_and(|p| channels.log(&p, &messages)) {
+                    for (_, message) in messages {
+                        channels.append(EXTENSION_HOST_CHANNEL, message);
+                    }
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    });
+    if let Some((path, level)) = default {
+        set_log_level(&path, level, cx);
     }
     Routed::Now(Ok(Reply::Empty))
+}
+
+/// An `ILoggerResource` (or `ILoggerOptions`) for the file at `resource`.
+fn logger_dto(resource: Option<&Value>, dto: &Value) -> Option<Logger> {
+    let path = uri_path(resource?)?;
+    let text = |key: &str| dto.get(key).and_then(Value::as_str).map(str::to_owned);
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    Some(Logger {
+        id: text("id").unwrap_or_else(|| path.to_string_lossy().into_owned()),
+        name: text("name").unwrap_or_else(|| text("id").unwrap_or(stem)),
+        hidden: dto["hidden"].as_bool() == Some(true),
+        extension_id: text("extensionId"),
+        group: dto["group"]["id"].as_str().map(|id| (id.to_owned(), dto["group"]["name"].as_str().unwrap_or(id).to_owned())),
+        level: dto["logLevel"].as_u64().unwrap_or(LOG_LEVEL_INFO),
+        path,
+    })
 }
 
 pub fn handle_extension_service(req: &Request, cx: &mut App) -> Routed {

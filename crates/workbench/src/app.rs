@@ -9,7 +9,7 @@ use crate::when::ContextKeys;
 use edoctsur_theme::Theme;
 use gpui::{
     App, Bounds, Context, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, ParentElement,
-    Pixels, Render, Stateful, Styled, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, point,
+    Pixels, Render, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, point,
     prelude::*, px, size,
 };
 use std::borrow::Cow;
@@ -79,8 +79,7 @@ pub struct Workbench {
     pub area: EditorArea,
     last_title: String,
     pub status: Option<StatusInfo>,
-    pub(crate) output_scroll: UniformListScrollHandle,
-    pub(crate) last_output_rev: u64,
+    pub(crate) output: crate::output_view::OutputView,
     pub(crate) problems: crate::problems::ProblemsState,
     pub(crate) references: crate::references::ReferencesState,
     pub search: crate::search_view::SearchViewState,
@@ -240,8 +239,7 @@ impl Workbench {
             hover_terminal_tab: None,
             hover_activity: None,
             status: None,
-            output_scroll: UniformListScrollHandle::new(),
-            last_output_rev: 0,
+            output: crate::output_view::OutputView::new(cx),
             problems: crate::problems::ProblemsState::default(),
             references: crate::references::ReferencesState::default(),
             search: crate::search_view::SearchViewState::new(cx),
@@ -683,6 +681,19 @@ impl Workbench {
     /// Opens a compact auxiliary window whose editor area hosts a new terminal editor.
     /// Source: Code-OSS `terminalActions.ts:356-374`, `auxiliaryWindowService.ts:331-364`, `auxiliaryEditorPart.ts:126-265`.
     pub(crate) fn open_new_terminal_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_auxiliary_window("Terminal", window, cx, |wb, window, cx| {
+            wb.create_terminal_editor(window, cx);
+        });
+    }
+
+    /// Opens a compact auxiliary window and lets `fill` put an editor in it.
+    pub(crate) fn open_auxiliary_window(
+        &mut self,
+        title: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        fill: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) {
         let main_target = self
             .main_workbench
             .clone()
@@ -695,7 +706,7 @@ impl Workbench {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Terminal".into()),
+                    title: Some(title.into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
@@ -708,7 +719,7 @@ impl Workbench {
                     {
                         wb.user_dir_override = user_dir_override;
                     }
-                    wb.create_terminal_editor(aux_window, cx);
+                    fill(&mut wb, aux_window, cx);
                     wb
                 });
                 let closing = wb.clone();
@@ -922,6 +933,14 @@ impl Workbench {
                     self.layout.panel_visible = true;
                 }
             }
+            "workbench.output.action.clearOutput" => self.clear_output(cx),
+            "workbench.output.action.toggleAutoScroll" => self.toggle_output_scroll_lock(cx),
+            "workbench.action.openActiveLogOutputFile" => self.open_output_in_editor(false, window, cx),
+            "workbench.action.openActiveLogOutputFileInNewWindow" => self.open_output_in_editor(true, window, cx),
+            "workbench.action.saveActiveLogOutputAs" => self.save_active_output_as(window, cx),
+            "workbench.action.exportLogs" => self.export_logs(window, cx),
+            "workbench.action.output.addCompoundLog" => self.add_compound_log(window, cx),
+            "workbench.action.importLog" => self.import_log(window, cx),
             "workbench.action.output.toggleOutput" => {
                 if self.layout.panel_visible && self.panel_tab == 1 {
                     self.layout.panel_visible = false;
@@ -1935,6 +1954,7 @@ impl Render for Workbench {
             cx.set_global(crate::context_menu::MenuOpen(self.context_menu.is_some()));
         }
         self.sync_dirty(cx);
+        self.sync_output_view(cx);
         // A hidden terminal gives the keyboard back, or no key binding would reach the workbench.
         if !self.terminal_shown() && self.terminals.all_views().any(|v| v.focus_handle(cx).is_focused(window)) {
             self.focus_active_editor(window, cx);

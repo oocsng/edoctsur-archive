@@ -467,10 +467,6 @@ impl LanguageServers {
         self.output.lines()
     }
 
-    pub(crate) fn output_rev(&self) -> u64 {
-        self.output.rev()
-    }
-
     pub fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
     }

@@ -30,6 +30,7 @@ pub(crate) mod marker_nav;
 mod word_highlight;
 pub(crate) mod modal_editor;
 pub mod notifications;
+mod output_view;
 pub mod panel;
 pub mod parameter_hints;
 pub mod problems;

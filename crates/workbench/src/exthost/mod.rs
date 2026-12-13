@@ -33,7 +33,7 @@ use crate::app::{ContributionsGlobal, UserSettingsJson, Workbench};
 use crate::notifications::{NotificationAction, Severity};
 use crate::settings::{load_user_settings_json, parse_settings_json, user_settings_path};
 
-pub use output::{ChannelId, ChannelSource, OutputChannels, OutputChannelsGlobal};
+pub use output::{ChannelGroup, ChannelId, ChannelSource, FileSource, OutputChannels, OutputChannelsGlobal};
 
 const CRASH_WINDOW: Duration = Duration::from_secs(5 * 60);
 const CRASH_LIMIT: usize = 3;
@@ -123,6 +123,30 @@ pub fn workspace_id(folder: &Path) -> String {
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{hash:016x}")
+}
+
+/// This run's folder under `logs`, so Output never shows an earlier run's lines. Like Code-OSS
+/// `logsDataCleaner.ts`, only the newest ten runs are kept.
+fn session_logs(logs: &Path) -> PathBuf {
+    static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let session = SESSION.get_or_init(|| {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        since.map_or(0, |d| d.as_millis()).to_string()
+    });
+    let mut old: Vec<PathBuf> = std::fs::read_dir(logs)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            p.is_dir() && name != session && !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit())
+        })
+        .collect();
+    old.sort();
+    for dir in old.iter().take(old.len().saturating_sub(9)) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    logs.join(session)
 }
 
 /// Base data directory under `%APPDATA%\edoctsur` (parent of `User`).
@@ -779,7 +803,7 @@ impl ExtHostService {
         let workspace_storage = ws
             .as_ref()
             .map(|w| self.data_dir.join("workspaceStorage").join(&w.id));
-        let logs = self.data_dir.join("logs").join("exthost");
+        let logs = session_logs(&self.data_dir.join("logs")).join("exthost");
         let _ = std::fs::create_dir_all(&global_storage);
         if let Some(ref ws_dir) = workspace_storage {
             let _ = std::fs::create_dir_all(ws_dir);
