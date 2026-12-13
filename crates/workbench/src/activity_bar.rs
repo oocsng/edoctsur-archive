@@ -23,12 +23,15 @@ impl Workbench {
         let (active_bg, active_fg) = (color(cx, "modernActivityBarItem.activeBackground"), color(cx, "modernActivityBarItem.activeForeground"));
         let (hover_bg, hover_fg) = (color(cx, "modernActivityBarItem.hoverBackground"), color(cx, "modernActivityBarItem.hoverForeground"));
         let pill = || div().w(px(PILL_SIZE * s)).h(px(PILL_SIZE * s)).rounded(px(PILL_RADIUS * s)).flex().items_center().justify_center();
+        let badge = crate::extensions_view::installed_global(cx).map_or(0, |i| i.read(cx).badge_count(cx));
         let top = ACTIVITY_VIEWS.iter().enumerate().map(|(i, (name, _))| {
             let active = self.activity == i;
             let hovered = !active && self.hover_activity == Some(i);
             let fg = if active { active_fg } else if hovered { hover_fg } else { dim };
             div()
                 .id(("activity", i))
+                .debug_selector(move || format!("activity:{name}"))
+                .relative()
                 .w_full()
                 .h(px(ACTIVITY_BAR_WIDTH * s))
                 .pt(px(PILL_TOP_INSET * s))
@@ -41,6 +44,26 @@ impl Workbench {
                         .when(hovered, |d| d.bg(hover_bg))
                         .child(icon(name, 24. * s, fg)),
                 )
+                // Code-OSS `activityaction.css` `.badge-content`.
+                .children(Some(badge).filter(|n| *name == "extensions" && *n > 0).map(|count| {
+                    div()
+                        .debug_selector(|| "activity-badge".into())
+                        .absolute()
+                        .top(px(24. * s))
+                        .right(px(8. * s))
+                        .min_w(px(16. * s))
+                        .h(px(16. * s))
+                        .px(px(4. * s))
+                        .rounded(px(8. * s))
+                        .flex()
+                        .justify_center()
+                        .line_height(px(16. * s))
+                        .text_size(px(9. * s))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .bg(color(cx, "activityBarBadge.background"))
+                        .text_color(color(cx, "activityBarBadge.foreground"))
+                        .child(count.to_string())
+                }))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over {
                         this.hover_activity = Some(i);
@@ -49,11 +72,15 @@ impl Workbench {
                     }
                     cx.notify();
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     // clicking the active item hides the side bar, any other shows it
                     this.layout.sidebar_visible = !(this.activity == i && this.layout.sidebar_visible);
                     this.activity = i;
                     this.show_references = false;
+                    // Code-OSS `ExtensionsViewPaneContainer.focus`: opening it focuses the search box.
+                    if *name == "extensions" && this.layout.sidebar_visible {
+                        this.show_extensions_view(window, cx);
+                    }
                     cx.notify();
                 }))
         });
@@ -146,7 +173,7 @@ mod tests {
                 .iter()
                 .map(|e| match e {
                     MenuEntry::Separator => None,
-                    MenuEntry::Action { label, keys, .. } => Some((label.as_str(), keys.as_deref())),
+                    MenuEntry::Action { label, keys, .. } | MenuEntry::Toggle { label, keys, .. } => Some((label.as_str(), keys.as_deref())),
                     MenuEntry::Submenu { label, .. } => Some((label.as_str(), None)),
                 })
                 .collect();

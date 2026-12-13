@@ -96,12 +96,16 @@ pub(crate) fn format_from_now(timestamp_ms: u64, now_ms: u64) -> String {
             format!("{hours} hrs ago")
         };
     }
-    let days = hours / 24;
-    if days == 1 {
-        "1 day ago".to_string()
-    } else {
-        format!("{days} days ago")
-    }
+    const DAY: u64 = 24 * 60 * 60;
+    let (size, unit) = match seconds {
+        s if s < 7 * DAY => (DAY, "day"),
+        s if s < 30 * DAY => (7 * DAY, "wk"),
+        s if s < 365 * DAY => (30 * DAY, "mo"),
+        _ => (365 * DAY, "yr"),
+    };
+    let n = (seconds + size / 2) / size;
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{n} {unit}{plural} ago")
 }
 
 /// Formats duration matching Code-OSS `base/common/date.ts:getDurationString(ms)`.

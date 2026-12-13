@@ -15,6 +15,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "workbench.actions.view.problems", title: "Show Problems", category: Some("View") },
     CommandInfo { id: "workbench.action.output.toggleOutput", title: "Toggle Output", category: Some("View") },
     CommandInfo { id: "workbench.view.explorer", title: "Show Explorer", category: Some("View") },
+    CommandInfo { id: "workbench.view.extensions", title: "Show Extensions", category: Some("View") },
     CommandInfo { id: "workbench.action.findInFiles", title: "Find in Files", category: Some("Search") },
     CommandInfo { id: "workbench.action.replaceInFiles", title: "Replace in Files", category: Some("Search") },
     CommandInfo { id: "workbench.action.files.newUntitledFile", title: "New Untitled Text File", category: Some("File") },

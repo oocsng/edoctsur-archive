@@ -7,6 +7,7 @@ use crate::keymap::resolved_keybinding_label;
 use crate::scale::ui_scale;
 use crate::when::{ContextKeys, Expr};
 use edoctsur_extensions::Contributions;
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Bounds, Context, Font, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Size, StatefulInteractiveElement, Styled,
     TextRun, Window, div, px, relative,
@@ -18,6 +19,8 @@ pub type MenuAction = Rc<dyn Fn(&mut Workbench, &mut Window, &mut Context<Workbe
 
 pub enum MenuEntry {
     Action { label: String, keys: Option<String>, enabled: bool, run: MenuAction },
+    /// An action with Code-OSS's check mark in the left gutter while it is on.
+    Toggle { label: String, keys: Option<String>, checked: bool, enabled: bool, run: MenuAction },
     Submenu { label: String, entries: Vec<MenuEntry> },
     Separator,
 }
@@ -92,12 +95,16 @@ fn menu_width(entries: &[MenuEntry], s: f32, window: &Window) -> f32 {
     let widest = entries
         .iter()
         .map(|e| match e {
-            MenuEntry::Action { label, keys, .. } => measure(label) + keys.as_deref().map_or(0.0, |k| GAP * s + measure(k)),
+            MenuEntry::Action { label, keys, .. } | MenuEntry::Toggle { label, keys, .. } => measure(label) + keys.as_deref().map_or(0.0, |k| GAP * s + measure(k)),
             MenuEntry::Submenu { label, .. } => measure(label) + (GAP + 14.0) * s,
             MenuEntry::Separator => 0.0,
         })
         .fold(0.0, f32::max);
     (widest + 2.0 * PAD_X * s + 2.0).max(MIN_WIDTH * s)
+}
+
+fn check_mark(s: f32, fg: gpui::Hsla) -> gpui::Div {
+    div().absolute().left_0().top_0().h_full().w(px(26. * s)).flex().items_center().justify_center().child(icon("check", 13. * s, fg))
 }
 
 const MIN_WIDTH: f32 = 220.0;
@@ -296,8 +303,11 @@ impl Workbench {
                 .enumerate()
                 .map(|(i, entry)| match entry {
                     MenuEntry::Separator => div().h(px(1.0)).my(px(SEP_MARGIN_Y * s)).bg(sep_bg).into_any_element(),
-                    MenuEntry::Action { label, keys, enabled, run } => {
+                    MenuEntry::Action { label, keys, enabled, run } | MenuEntry::Toggle { label, keys, enabled, run, .. } => {
+                        let checked = matches!(entry, MenuEntry::Toggle { checked: true, .. });
                         let row = div()
+                            .relative()
+                            .when(checked, |d| d.child(check_mark(s, fg)))
                             .id((prefix, i))
                             .debug_selector(move || format!("{prefix}-{i}"))
                             .h(px(ROW_HEIGHT * s))
@@ -336,8 +346,11 @@ impl Workbench {
                                 .enumerate()
                                 .map(|(si, se)| match se {
                                     MenuEntry::Separator => div().h(px(1.0)).my(px(SEP_MARGIN_Y * s)).bg(sep_bg).into_any_element(),
-                                    MenuEntry::Action { label, keys, enabled, run } => {
+                                    MenuEntry::Action { label, keys, enabled, run } | MenuEntry::Toggle { label, keys, enabled, run, .. } => {
+                                        let checked = matches!(se, MenuEntry::Toggle { checked: true, .. });
                                         let r = div()
+                                            .relative()
+                                            .when(checked, |d| d.child(check_mark(s, fg)))
                                             .id(("context-submenu-item", si))
                                             .debug_selector(move || format!("context-submenu-item-{si}"))
                                             .h(px(ROW_HEIGHT * s))
@@ -424,7 +437,7 @@ impl Workbench {
                 .entries
                 .iter()
                 .map(|e| match e {
-                    MenuEntry::Action { .. } | MenuEntry::Submenu { .. } => ROW_HEIGHT * s,
+                    MenuEntry::Action { .. } | MenuEntry::Toggle { .. } | MenuEntry::Submenu { .. } => ROW_HEIGHT * s,
                     MenuEntry::Separator => 1.0 + SEP_MARGIN_Y * 2.0 * s,
                 })
                 .sum::<f32>();
@@ -634,7 +647,7 @@ mod tests {
             editor_context_menu_entries(&contribs, &ctx, cx)
                 .into_iter()
                 .map(|e| match e {
-                    MenuEntry::Action { label, .. } => Box::leak(label.into_boxed_str()) as &str,
+                    MenuEntry::Action { label, .. } | MenuEntry::Toggle { label, .. } => Box::leak(label.into_boxed_str()) as &str,
                     MenuEntry::Submenu { label, .. } => Box::leak(label.into_boxed_str()) as &str,
                     MenuEntry::Separator => "---",
                 })

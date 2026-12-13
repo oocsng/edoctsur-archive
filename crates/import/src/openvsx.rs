@@ -91,6 +91,84 @@ pub struct Meta {
     pub pre_release: bool,
 }
 
+/// What Open VSX knows about one extension: every version this build can install, newest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Listing {
+    pub versions: Vec<Meta>,
+    pub verified: bool,
+    pub downloads: u64,
+    pub rating: Option<f32>,
+}
+
+/// Lists `id`'s builds for this platform, then the universal ones.
+/// Matches Code-OSS `getAllCompatibleVersions`, as "Install Specific Version..." uses it.
+pub fn listing(id: &str, fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Listing, String> {
+    let (id, namespace, name) = split_id(id)?;
+    let query_id = format!("{namespace}.{name}").replace('+', "%2B");
+    let mut listing = Listing::default();
+    for platform in [TARGET_PLATFORM, "universal"] {
+        let mut offset = 0;
+        loop {
+            let page = query_versions(&query_id, platform, offset, fetch)?;
+            let versions = page["extensions"]
+                .as_array()
+                .ok_or("Invalid Open VSX metadata: no extensions.")?;
+            for version in versions {
+                listing.verified |= version["verified"] == true;
+                listing.downloads = listing.downloads.max(version["downloadCount"].as_u64().unwrap_or(0));
+                listing.rating = listing.rating.or(version["averageRating"].as_f64().map(|r| r as f32));
+                if compatible(version)
+                    && let Ok(found) = meta(id.clone(), version)
+                    && !listing.versions.iter().any(|m| m.version == found.version)
+                {
+                    listing.versions.push(found);
+                }
+            }
+            offset += versions.len() as u64;
+            if versions.is_empty() || offset >= page["totalSize"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
+    }
+    Ok(listing)
+}
+
+/// `(id, namespace, name)`, lowercased and safe to put in a URL.
+fn split_id(id: &str) -> Result<(String, String, String), String> {
+    let id_lower = id.to_ascii_lowercase();
+    match id_lower.split_once('.') {
+        Some((namespace, name))
+            if is_safe_segment(namespace)
+                && is_safe_segment(name)
+                && !id_lower.contains(['?', '#', '%', '&']) =>
+        {
+            let (namespace, name) = (namespace.to_string(), name.to_string());
+            Ok((id_lower, namespace, name))
+        }
+        _ => Err(format!("Invalid extension id: {id}")),
+    }
+}
+
+fn compatible(version: &Value) -> bool {
+    version["engines"]["vscode"]
+        .as_str()
+        .is_none_or(|engine| engine.is_empty() || is_engine_valid(engine))
+}
+
+/// One page of every version of an extension; only this lists `preRelease` per version.
+fn query_versions(
+    query_id: &str,
+    platform: &str,
+    offset: u64,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<Value, String> {
+    let url = format!(
+        "{OPEN_VSX_API}/v2/-/query?extensionId={query_id}&includeAllVersions=true\
+         &targetPlatform={platform}&size=1000&offset={offset}"
+    );
+    serde_json::from_slice(&fetch(&url)?).map_err(|e| format!("Invalid Open VSX metadata: {e}"))
+}
+
 /// The version of `id` to install: the newest release, or with `pre_release` the newest of all.
 pub fn latest(
     id: &str,
@@ -108,16 +186,7 @@ pub(crate) fn newest(
     pre_release: &dyn Fn() -> Result<bool, String>,
     fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<Meta, String> {
-    let id_lower = id.to_ascii_lowercase();
-    let Some((namespace, name)) = id_lower.split_once('.') else {
-        return Err(format!("Invalid extension id: {id}"));
-    };
-    if !is_safe_segment(namespace)
-        || !is_safe_segment(name)
-        || id_lower.contains(['?', '#', '%', '&'])
-    {
-        return Err(format!("Invalid extension id: {id}"));
-    }
+    let (id_lower, namespace, name) = split_id(id)?;
     let json = |url: &str| -> Result<Value, String> {
         serde_json::from_slice(&fetch(url)?).map_err(|e| format!("Invalid Open VSX metadata: {e}"))
     };
@@ -138,11 +207,6 @@ pub(crate) fn newest(
         },
         Err(err) => return Err(err),
     };
-    let compatible = |v: &Value| {
-        v["engines"]["vscode"]
-            .as_str()
-            .is_none_or(|engine| engine.is_empty() || is_engine_valid(engine))
-    };
     let (top_pre, top_ok) = (top["preRelease"] == true, compatible(&top));
     if top_ok && !top_pre {
         return meta(id_lower, &top);
@@ -160,10 +224,7 @@ pub(crate) fn newest(
     for platform in platforms {
         let mut offset = 0;
         loop {
-            let page = json(&format!(
-                "{OPEN_VSX_API}/v2/-/query?extensionId={query_id}&includeAllVersions=true\
-                 &targetPlatform={platform}&size=1000&offset={offset}"
-            ))?;
+            let page = query_versions(&query_id, platform, offset, fetch)?;
             let versions = page["extensions"]
                 .as_array()
                 .ok_or("Invalid Open VSX metadata: no extensions.")?;
@@ -504,6 +565,28 @@ pub(crate) mod tests {
             requests.get()
         );
         assert_ne!(release.version, pre.version);
+    }
+
+    #[test]
+    fn listing_merges_platforms_and_drops_incompatible() {
+        let fetch = |url: &str| -> Result<Vec<u8>, String> {
+            let version = |v: &str, engine: &str| {
+                serde_json::json!({"version": v, "verified": true, "engines": {"vscode": engine},
+                    "files": {"download": format!("https://open-vsx.org/api/a/b/{v}.vsix")}})
+            };
+            let versions = if url.contains("targetPlatform=win32-x64") {
+                vec![version("3.0.0", "^99.0.0"), version("2.0.0", "^1.0.0")]
+            } else {
+                vec![version("2.0.0", "^1.0.0"), version("1.0.0", "*")]
+            };
+            let page = serde_json::json!({"totalSize": versions.len(), "extensions": versions});
+            Ok(page.to_string().into_bytes())
+        };
+        let listing = listing("A.b", &fetch).unwrap();
+        let versions: Vec<&str> = listing.versions.iter().map(|m| m.version.as_str()).collect();
+        assert_eq!(versions, ["2.0.0", "1.0.0"]);
+        assert!(listing.verified);
+        assert_eq!(listing.versions[0].id, "a.b");
     }
 
     #[test]

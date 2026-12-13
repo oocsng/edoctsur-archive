@@ -21,6 +21,8 @@ pub struct UserBinding {
     pub remove: bool,
     pub when: Option<Expr>,
     pub when_text: Option<String>,
+    /// The extension that contributed the binding.
+    pub ext_id: Option<String>,
 }
 
 fn is_known_command(id: &str, extra: &[&str]) -> bool {
@@ -187,7 +189,7 @@ fn parse_checked(text: &str, extra_commands: &[&str]) -> Result<(Vec<UserBinding
         if obj.get("args").is_some_and(|v| !v.is_null()) {
             warnings.push(format!("keybindings.json[{idx}]: ignoring unsupported \"args\" for {cmd_id:?}"));
         }
-        bindings.push(UserBinding { keys, command: cmd_id.to_string(), remove, when, when_text });
+        bindings.push(UserBinding { keys, command: cmd_id.to_string(), remove, when, when_text, ext_id: None });
     }
     Ok((bindings, warnings))
 }
@@ -219,6 +221,7 @@ pub fn from_contributions(contribs: &[edoctsur_extensions::KeybindingContributio
             remove: false,
             when,
             when_text,
+            ext_id: Some(c.ext_id.clone()),
         });
     }
     out

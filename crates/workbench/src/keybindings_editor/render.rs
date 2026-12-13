@@ -450,12 +450,15 @@ impl KeybindingsEditor {
                 .child(when_el)
         };
 
+        let source_text = row.source_text().to_string();
+        let source_selector = format!("keybinding-source:{source_text}");
         let source_cell = div()
+            .debug_selector(move || source_selector.clone())
             .w(relative(COL_WEIGHT_SOURCE))
             .min_w_0()
             .pl(px(CELL_PAD_LEFT * s))
             .overflow_hidden()
-            .child(highlight_text(row.source.label(), &m.source_matches, fg, highlight_fg));
+            .child(highlight_text(&source_text, &m.source_matches, fg, highlight_fg));
 
         let row_for_dbl = row.clone();
         let row_clone = row.clone();

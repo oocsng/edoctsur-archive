@@ -187,7 +187,7 @@ pub(crate) fn edit_ops(
                 let entry = make_entry(&key_label, &row.command, row_when);
                 text = set_property(&text, &[Seg::Index(-1)], Some(&entry), fmt)?;
             }
-            if row.source == Source::System
+            if row.source != Source::User
                 && let Some(old_key) = row.keys.as_deref()
             {
                 let old_label = user_settings_label(old_key);
@@ -205,7 +205,7 @@ pub(crate) fn edit_ops(
             text = set_property(&text, &[Seg::Index(-1)], Some(&entry), fmt)?;
         }
         Op::Remove => match row.source {
-            Source::System => {
+            Source::System | Source::Extension => {
                 if let Some(old_key) = row.keys.as_deref() {
                     let old_label = user_settings_label(old_key);
                     let remove_cmd = format!("-{}", row.command);
@@ -255,7 +255,7 @@ pub(crate) fn edit_ops(
                 let key_label = user_settings_label(old_key);
                 let entry = make_entry(&key_label, &row.command, target_when);
                 text = set_property(&text, &[Seg::Index(-1)], Some(&entry), fmt)?;
-                if row.source == Source::System {
+                if row.source != Source::User {
                     let remove_cmd = format!("-{}", row.command);
                     if !has_removal_entry(&entries, &remove_cmd, &key_label, row_when) {
                         let rem = make_entry(&key_label, &remove_cmd, row_when);

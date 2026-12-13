@@ -74,6 +74,8 @@ pub enum QuickAction {
     RestartTask(u64),
     FocusTaskTerminal(u64),
     PickTaskInput(String),
+    InstallExtensionVersion { id: String, version: String },
+    SetTheme { key: &'static str, value: serde_json::Value },
     ExtPick(u32),
     None,
 }
@@ -724,6 +726,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_menu = None;
+        self.end_theme_preview(cx);
         if let Some(prev) = self.quick.take()
             && let Some(prev_ext) = prev.ext
         {
@@ -829,6 +832,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_menu = None;
+        self.end_theme_preview(cx);
         if let Some(prev) = self.quick.take()
             && let Some(prev_ext) = prev.ext
         {
@@ -891,6 +895,7 @@ impl Workbench {
                 return;
             }
             self.open_menu = None;
+            self.end_theme_preview(cx);
             if let Some(prev) = self.quick.take()
                 && let Some(prev_ext) = prev.ext
             {
@@ -1044,8 +1049,12 @@ impl Workbench {
         }
     }
 
-    fn quick_notify_focus(&self, cx: &App) {
+    pub(crate) fn quick_notify_focus(&mut self, cx: &mut Context<Self>) {
         let Some(q) = &self.quick else { return };
+        if let Some(QuickAction::SetTheme { key, value }) = q.items.get(q.focus).map(|i| &i.action) {
+            let (key, value) = (*key, value.clone());
+            return self.preview_theme(key, &value, cx);
+        }
         let Some(QuickAction::ExtPick(handle)) = q.items.get(q.focus).map(|i| &i.action) else {
             return;
         };
@@ -1153,6 +1162,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_menu = None;
+        self.end_theme_preview(cx);
         if let Some(prev) = self.quick.take()
             && let Some(prev_ext) = prev.ext
         {
@@ -1197,6 +1207,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.open_menu = None;
+        self.end_theme_preview(cx);
         if let Some(prev) = self.quick.take()
             && let Some(prev_ext) = prev.ext
         {
@@ -1469,6 +1480,7 @@ impl Workbench {
     }
 
     fn quick_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_theme_preview(cx);
         if let Some(mut q) = self.quick.take() {
             q.files_cancel.store(true, Ordering::Relaxed);
             if let Some(ext) = q.ext.take() {
@@ -1601,6 +1613,10 @@ impl Workbench {
             QuickAction::PickTaskInput(val) => {
                 self.submit_task_input_value(val, window, cx);
             }
+            QuickAction::InstallExtensionVersion { id, version } => {
+                self.install_extension_version(&id, &version, window, cx);
+            }
+            QuickAction::SetTheme { key, value } => self.accept_theme(key, value, window, cx),
             QuickAction::ExtPick(_) | QuickAction::None => {}
         }
         cx.notify();

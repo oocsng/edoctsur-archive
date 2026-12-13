@@ -181,6 +181,14 @@ impl Workbench {
         self.tabs_changed(true, window, cx);
     }
 
+    pub fn open_keybindings_filtered(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_keybindings(window, cx);
+        if let Some(TabContent::Keybindings(ed)) = self.area.content.values().find(|c| matches!(c, TabContent::Keybindings(_))) {
+            let ed = ed.clone();
+            ed.update(cx, |ed, cx| ed.search(query, cx));
+        }
+    }
+
     /// Opens the Keyboard Shortcuts editor tab, or activates and focuses it if already open.
     pub fn open_keybindings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((&id, _)) = self.area.content.iter().find(|(_, c)| matches!(c, TabContent::Keybindings(_))) {

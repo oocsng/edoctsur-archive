@@ -2,6 +2,7 @@
 
 use crate::commands::{COMMANDS, palette_label};
 use crate::keymap::{Keymap, default_bindings};
+use edoctsur_extensions::CommandContribution;
 use icu_collator::options::CollatorOptions;
 use icu_collator::{CollatorBorrowed, CollatorPreferences};
 use std::cmp::Ordering;
@@ -10,6 +11,7 @@ use std::collections::HashSet;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     System,
+    Extension,
     User,
 }
 
@@ -17,6 +19,7 @@ impl Source {
     pub fn label(self) -> &'static str {
         match self {
             Source::System => "System",
+            Source::Extension => "Extension",
             Source::User => "User",
         }
     }
@@ -29,6 +32,15 @@ pub struct KeybindingRow {
     pub keys: Option<String>,
     pub when: Option<String>,
     pub source: Source,
+    /// `(id, display name)` of the extension behind an extension row.
+    pub extension: Option<(String, String)>,
+}
+
+impl KeybindingRow {
+    /// What the Source column shows: an extension row names its extension.
+    pub fn source_text(&self) -> &str {
+        self.extension.as_ref().map_or_else(|| self.source.label(), |(_, name)| name)
+    }
 }
 
 fn command_label(id: &str) -> Option<String> {
@@ -71,6 +83,22 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
             keys,
             when: b.when_text.clone(),
             source: Source::User,
+            extension: None,
+        });
+    }
+
+    for b in keymap.ext_bindings().iter().rev() {
+        if b.remove || is_default_removed(keymap, &b.keys, &b.command) {
+            continue;
+        }
+        bound_commands.insert(b.command.clone());
+        rows.push(KeybindingRow {
+            label: command_label(&b.command),
+            command: b.command.clone(),
+            keys: Some(b.keys.clone()),
+            when: b.when_text.clone(),
+            source: Source::Extension,
+            extension: b.ext_id.as_ref().map(|id| (id.clone(), id.clone())),
         });
     }
 
@@ -85,6 +113,7 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
             keys: Some(keys.to_string()),
             when: when.map(str::to_string),
             source: Source::System,
+            extension: None,
         });
     }
 
@@ -98,6 +127,7 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
                 keys: None,
                 when: None,
                 source: if has_default { Source::User } else { Source::System },
+                extension: None,
             });
         }
     }
@@ -108,6 +138,43 @@ pub fn rows_by_precedence(keymap: &Keymap) -> Vec<KeybindingRow> {
 /// Effective keybinding rows sorted like Code-OSS `compareKeybindingData`.
 pub fn rows_sorted(keymap: &Keymap) -> Vec<KeybindingRow> {
     let mut rows = rows_by_precedence(keymap);
+    sort_rows(&mut rows);
+    rows
+}
+
+/// Adds what the keymap alone doesn't know of the extensions: command labels, their unbound
+/// commands and display names.
+pub fn add_contributed(rows: &mut Vec<KeybindingRow>, commands: &[CommandContribution], name_of: impl Fn(&str) -> Option<String>) {
+    let mut listed: HashSet<String> = rows.iter().map(|r| r.command.clone()).collect();
+    for c in commands {
+        if listed.insert(c.command.clone()) {
+            rows.push(KeybindingRow {
+                command: c.command.clone(),
+                label: None,
+                keys: None,
+                when: None,
+                source: Source::Extension,
+                extension: Some((c.ext_id.clone(), c.ext_id.clone())),
+            });
+        }
+    }
+    for row in rows {
+        if row.label.is_none() {
+            row.label = commands.iter().find(|c| c.command == row.command).map(|c| match &c.category {
+                Some(category) => format!("{category}: {}", c.title),
+                None => c.title.clone(),
+            });
+        }
+        if let Some((id, name)) = &mut row.extension
+            && let Some(found) = name_of(id)
+        {
+            *name = found;
+        }
+    }
+}
+
+/// Code-OSS `compareKeybindingData`.
+pub fn sort_rows(rows: &mut [KeybindingRow]) {
     rows.sort_by(|a, b| {
         b.keys
             .is_some()
@@ -121,12 +188,11 @@ pub fn rows_sorted(keymap: &Keymap) -> Vec<KeybindingRow> {
             .then_with(|| {
                 let rank = |s: Source| match s {
                     Source::User => 0u8,
-                    Source::System => 1u8,
+                    Source::System | Source::Extension => 1u8,
                 };
                 rank(a.source).cmp(&rank(b.source))
             })
     });
-    rows
 }
 
 /// Highest-precedence bound keystroke for `command`, if any.

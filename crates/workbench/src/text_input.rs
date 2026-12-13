@@ -200,6 +200,8 @@ pub struct TextInput {
     scroll_x: f32,
     reveal: bool,
     inner_bounds: Bounds<Pixels>,
+    height: f32,
+    inset_right: f32,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -221,7 +223,15 @@ impl TextInput {
             scroll_x: 0.0,
             reveal: false,
             inner_bounds: Bounds::default(),
+            height: HEIGHT,
+            inset_right: 0.0,
         }
+    }
+
+    /// A box `height` tall that keeps `inset_right` clear for buttons drawn over its end.
+    pub(crate) fn sized(mut self, height: f32, inset_right: f32) -> Self {
+        (self.height, self.inset_right) = (height, inset_right);
+        self
     }
 
     pub fn text(&self) -> String {
@@ -348,7 +358,7 @@ impl TextInput {
         let caret_w = CARET_WIDTH * scale;
         let inner = Bounds::new(
             point(bounds.origin.x + px(pad_x), bounds.origin.y + px(pad_y)),
-            size((bounds.size.width - px(2.0 * pad_x)).max(px(0.0)), (bounds.size.height - px(2.0 * pad_y)).max(px(0.0))),
+            size((bounds.size.width - px(2.0 * pad_x + self.inset_right * scale)).max(px(0.0)), (bounds.size.height - px(2.0 * pad_y)).max(px(0.0))),
         );
         self.inner_bounds = inner;
 
@@ -477,7 +487,7 @@ impl Render for TextInput {
         div()
             .track_focus(&self.focus)
             .w_full()
-            .h(px(HEIGHT * scale))
+            .h(px(self.height * scale))
             .bg(color(cx, "input.background"))
             .border(px(BORDER))
             .border_color(border_color)

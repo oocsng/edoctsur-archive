@@ -806,6 +806,11 @@ impl SettingsEditor {
     }
 
     /// Runs search immediately (cancelling any pending debounce) and syncs the search box.
+    #[cfg(test)]
+    pub(crate) fn results(&self) -> Vec<String> {
+        self.search_results.clone()
+    }
+
     pub fn search(&mut self, query: &str, cx: &mut Context<Self>) {
         self.search_task = None;
         if self.query.read(cx).text() != query {
@@ -820,7 +825,19 @@ impl SettingsEditor {
             self.search_results.clear();
             self.rows = build_grouped_rows(&self.ext_groups);
         } else {
-            self.search_results = search_settings_with_extras(query, &self.user, &self.ext_defs);
+            self.search_results = match crate::extensions::split_ext_filter(query) {
+                Some((id, rest)) => {
+                    let keys = crate::extensions::contributed_settings(&id, cx);
+                    let mut found = if rest.is_empty() {
+                        self.ext_defs.iter().map(|d| d.key.to_string()).collect()
+                    } else {
+                        search_settings_with_extras(&rest, &self.user, &self.ext_defs)
+                    };
+                    found.retain(|key| keys.iter().any(|k| k == key));
+                    found
+                }
+                None => search_settings_with_extras(query, &self.user, &self.ext_defs),
+            };
             self.rows = self
                 .search_results
                 .iter()

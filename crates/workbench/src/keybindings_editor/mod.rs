@@ -5,7 +5,11 @@ pub(crate) use render::render_keybinding_chips;
 pub mod search;
 
 use crate::app::keystroke_name;
-use crate::keybinding_rows::{KeybindingRow, rows_by_precedence, rows_sorted, user_settings_label};
+use crate::app::ContributionsGlobal;
+use crate::extensions::InstalledGlobal;
+#[cfg(test)]
+use crate::keybinding_rows::rows_sorted;
+use crate::keybinding_rows::{KeybindingRow, add_contributed, rows_by_precedence, sort_rows, user_settings_label};
 use crate::keymap::Keymap;
 use crate::text_input::{TextInput, TextInputEvent};
 use define::{DefineWidget, Op, format_copy_json};
@@ -59,12 +63,19 @@ impl Focusable for KeybindingsEditor {
 }
 
 fn build_rows(by_precedence: bool, cx: &App) -> Vec<KeybindingRow> {
-    match cx.try_global::<Keymap>() {
-        Some(km) if by_precedence => rows_by_precedence(km),
-        Some(km) => rows_sorted(km),
-        None if by_precedence => rows_by_precedence(&Keymap::default()),
-        None => rows_sorted(&Keymap::default()),
+    let defaults = Keymap::default();
+    let mut rows = rows_by_precedence(cx.try_global::<Keymap>().unwrap_or(&defaults));
+    if let Some(contribs) = cx.try_global::<ContributionsGlobal>() {
+        let installed = cx.try_global::<InstalledGlobal>().map(|g| g.0.read(cx));
+        add_contributed(&mut rows, &contribs.0.commands, |id| {
+            let ext = installed?.all().iter().find(|e| e.id == id)?;
+            ext.manifest["displayName"].as_str().map(str::to_string)
+        });
     }
+    if !by_precedence {
+        sort_rows(&mut rows);
+    }
+    rows
 }
 
 fn is_modifier_only(key: &str) -> bool {
@@ -466,6 +477,7 @@ mod tests {
                 keys: Some("ctrl-alt-z".into()),
                 when: None,
                 source: Source::User,
+                extension: None,
             },
             KeybindingRow {
                 command: "workbench.action.togglePanel".into(),
@@ -473,6 +485,7 @@ mod tests {
                 keys: Some("ctrl-j".into()),
                 when: None,
                 source: Source::System,
+                extension: None,
             },
         ];
         assert_eq!(filter_rows(&subset, "User"), vec![0]);
@@ -693,6 +706,7 @@ mod tests {
             keys: Some("ctrl-j".into()),
             when: None,
             source: Source::System,
+            extension: None,
         }
     }
 
@@ -719,6 +733,7 @@ mod tests {
             keys: Some("ctrl-b".into()),
             when: None,
             source: Source::User,
+            extension: None,
         };
         let out = define::edit_ops(initial, &row, Some("ctrl+shift+j"), None, Op::Define).unwrap();
         let val = parse_json(&out);
@@ -739,6 +754,7 @@ mod tests {
             keys: Some("ctrl-b".into()),
             when: None,
             source: Source::User,
+            extension: None,
         };
         let out = define::edit_ops(initial, &row, Some("ctrl+alt+p"), None, Op::Add).unwrap();
         let val = parse_json(&out);
@@ -769,6 +785,7 @@ mod tests {
             keys: Some("ctrl-b".into()),
             when: None,
             source: Source::User,
+            extension: None,
         };
         let initial_user = "[\n    {\n        \"key\": \"ctrl+b\",\n        \"command\": \"workbench.action.togglePanel\"\n    }\n]";
         let after_user = define::edit_ops(initial_user, &user_row, None, None, Op::Remove).unwrap();
@@ -784,6 +801,7 @@ mod tests {
             keys: Some("ctrl-b".into()),
             when: None,
             source: Source::User,
+            extension: None,
         };
         let out = define::edit_ops(initial, &user_row, None, None, Op::Reset).unwrap();
         let val = parse_json(&out);
@@ -814,6 +832,7 @@ mod tests {
             keys: Some("ctrl-j".into()),
             when: Some("editorTextFocus".into()),
             source: Source::User,
+            extension: None,
         };
         let cleared = define::edit_ops(&with_when, &user_row, None, Some(Some("")), Op::SetWhen).unwrap();
         let val2 = parse_json(&cleared);
@@ -834,6 +853,7 @@ mod tests {
             keys: Some("ctrl-j".into()),
             when: Some("editorTextFocus".into()),
             source: Source::User,
+            extension: None,
         };
         assert_eq!(
             define::format_copy_json(&row),
@@ -1018,7 +1038,7 @@ mod tests {
                 .iter()
                 .map(|e| match e {
                     MenuEntry::Separator => ("sep", String::new(), true),
-                    MenuEntry::Action { label, enabled, .. } => ("act", label.clone(), *enabled),
+                    MenuEntry::Action { label, enabled, .. } | MenuEntry::Toggle { label, enabled, .. } => ("act", label.clone(), *enabled),
                     MenuEntry::Submenu { label, .. } => ("sub", label.clone(), true),
                 })
                 .collect()
@@ -1064,6 +1084,7 @@ mod tests {
             keys: None,
             when: None,
             source: Source::System,
+            extension: None,
         };
         wb.update(vcx, |wb, cx| {
             wb.open_keybinding_context_menu(ed.clone(), unbound_row, gpui::Point::default(), cx);

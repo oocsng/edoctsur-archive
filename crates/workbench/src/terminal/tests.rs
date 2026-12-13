@@ -1403,7 +1403,7 @@ fn dropdown_items_and_overflow_order(cx: &mut TestAppContext) {
     let labels: Vec<&str> = entries
         .iter()
         .map(|e| match e {
-            MenuEntry::Action { label, .. } => label.as_str(),
+            MenuEntry::Action { label, .. } | MenuEntry::Toggle { label, .. } => label.as_str(),
             MenuEntry::Submenu { label, .. } => label.as_str(),
             MenuEntry::Separator => "---",
         })
@@ -2022,7 +2022,7 @@ fn shell_integration_settings_and_overflow_menu_order(cx: &mut TestAppContext) {
         .update(|cx| build_terminal_overflow_entries(cx, false))
         .into_iter()
         .map(|e| match e {
-            crate::context_menu::MenuEntry::Action { label, .. } => label,
+            crate::context_menu::MenuEntry::Action { label, .. } | crate::context_menu::MenuEntry::Toggle { label, .. } => label,
             crate::context_menu::MenuEntry::Separator => "---".to_string(),
             crate::context_menu::MenuEntry::Submenu { label, .. } => label,
         })
@@ -2709,7 +2709,7 @@ fn panel_header_overflow_hides_items_and_opens_menu_when_narrow(cx: &mut TestApp
             .entries
             .iter()
             .map(|e| match e {
-                MenuEntry::Action { label, .. } => label.clone(),
+                MenuEntry::Action { label, .. } | MenuEntry::Toggle { label, .. } => label.clone(),
                 MenuEntry::Separator => "---".to_string(),
                 MenuEntry::Submenu { label, .. } => label.clone(),
             })

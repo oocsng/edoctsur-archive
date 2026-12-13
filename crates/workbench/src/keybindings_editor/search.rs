@@ -1,5 +1,5 @@
 //! Filtering and match highlighting for the Keyboard Shortcuts editor.
-use crate::keybinding_rows::{KeybindingRow, user_settings_label};
+use crate::keybinding_rows::{KeybindingRow, Source, user_settings_label};
 use crate::keymap::key_label;
 use std::ops::Range;
 
@@ -95,8 +95,43 @@ fn key_matches_word(user_key: &str, display_key: &str, word: &str) -> bool {
     false
 }
 
+/// Takes `name:value` (quotes allowed) out of `query`.
+fn take_filter(query: &mut String, name: &str) -> Option<String> {
+    let start = query.to_ascii_lowercase().find(name)?;
+    let after = query[start + name.len()..].trim_start();
+    let (value, rest) = match after.strip_prefix('"').and_then(|q| q.split_once('"')) {
+        Some(quoted) => quoted,
+        None => after.split_once(char::is_whitespace).unwrap_or((after, "")),
+    };
+    let (value, rest) = (value.to_lowercase(), rest.to_string());
+    query.truncate(start);
+    query.push_str(&rest);
+    Some(value)
+}
+
 /// Filters `rows` by `query`, preserving row order and returning highlight ranges for each matching row.
+/// `@source:` and `@ext:` narrow the rows first, as Code-OSS `keybindingsEditorModel.ts`.
 pub(crate) fn search_rows(rows: &[KeybindingRow], query: &str) -> Vec<RowMatch> {
+    let mut rest = query.to_string();
+    let source = take_filter(&mut rest, "@source:").and_then(|s| match s.as_str() {
+        "default" | "system" => Some(Source::System),
+        "extension" => Some(Source::Extension),
+        "user" => Some(Source::User),
+        _ => None,
+    });
+    let extension = if source.is_none() { take_filter(&mut rest, "@ext:") } else { None };
+    let mut found = match_rows(rows, &rest);
+    found.retain(|m| {
+        let row = &rows[m.index];
+        source.is_none_or(|s| row.source == s)
+            && extension.as_ref().is_none_or(|wanted| {
+                row.extension.as_ref().is_some_and(|(id, name)| id == wanted || name.to_lowercase() == *wanted)
+            })
+    });
+    found
+}
+
+fn match_rows(rows: &[KeybindingRow], query: &str) -> Vec<RowMatch> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return (0..rows.len())
@@ -130,7 +165,7 @@ pub(crate) fn search_rows(rows: &[KeybindingRow], query: &str) -> Vec<RowMatch> 
         let mut m = RowMatch { index, ..RowMatch::default() };
         let user_key = row.keys.as_deref().map(user_settings_label);
         let display_key = row.keys.as_deref().map(key_label);
-        let source_label = row.source.label();
+        let source_label = row.source_text();
 
         let mut all_matched = true;
         for &word in &words {

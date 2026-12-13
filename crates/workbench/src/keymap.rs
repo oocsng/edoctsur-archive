@@ -108,6 +108,7 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("ctrl-shift-m", "workbench.actions.view.problems"),
     ("ctrl-shift-u", "workbench.action.output.toggleOutput"),
     ("ctrl-shift-e", "workbench.view.explorer"),
+    ("ctrl-shift-x", "workbench.view.extensions"),
     ("ctrl-shift-f", "workbench.action.findInFiles"),
     ("ctrl-shift-h", "workbench.action.replaceInFiles"),
     ("ctrl-n", "workbench.action.files.newUntitledFile"),
@@ -537,6 +538,7 @@ mod tests {
             remove: false,
             when: None,
             when_text: None,
+            ext_id: None,
         }];
 
         // Extension binding works on its own.
@@ -550,6 +552,7 @@ mod tests {
             remove: false,
             when: None,
             when_text: None,
+            ext_id: None,
         }];
         let km = Keymap::with_extensions(user_override, ext.clone());
         assert_eq!(km.command_for("ctrl-alt-x", &ctx), Some("workbench.action.togglePanel"));
@@ -561,6 +564,7 @@ mod tests {
             remove: true,
             when: None,
             when_text: None,
+            ext_id: None,
         }];
         let km = Keymap::with_extensions(user_remove, ext);
         assert_eq!(km.command_for("ctrl-alt-x", &ctx), None);

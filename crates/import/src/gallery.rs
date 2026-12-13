@@ -61,6 +61,7 @@ pub struct Details {
 /// One page of results and the total number of matches, when the gallery reports it.
 pub fn search(
     query: &str,
+    category: Option<&str>,
     sort: Sort,
     offset: u32,
     size: u32,
@@ -72,10 +73,13 @@ pub fn search(
         Sort::Rating => "rating",
         Sort::Updated => "timestamp",
     };
-    let url = format!(
+    let mut url = format!(
         "{API}/-/search?query={}&size={size}&offset={offset}&sortBy={sort}&sortOrder=desc",
         percent_encode(query)
     );
+    if let Some(category) = category {
+        url += &format!("&category={}", percent_encode(category));
+    }
     let page = json(&url, fetch)?;
     let items = page["extensions"]
         .as_array()
@@ -112,6 +116,22 @@ pub fn details(id: &str, fetch: &Fetch<'_>) -> Result<Details, String> {
         }),
         pre_release: meta["preRelease"] == true,
     })
+}
+
+/// Which channels `id` has: `(release, pre_release)`. The details answer names a `pre-release`
+/// alias when there is one; only when the newest version is a pre-release are versions asked for a release.
+pub fn channels(id: &str, fetch: &Fetch<'_>) -> Result<(bool, bool), String> {
+    let meta = json(&api_url(id)?, fetch)?;
+    if meta["preRelease"] != true {
+        return Ok((true, !meta["allVersions"]["pre-release"].is_null()));
+    }
+    // shortcut: only the newest 20 versions are asked (about 55 KB). With no release among them and
+    // more below, one is assumed to exist; "Install" then fails with Code-OSS's "no release version".
+    let url = format!("{API}/v2/-/query?extensionId={}&includeAllVersions=true&size=20", percent_encode(id));
+    let page = json(&url, fetch)?;
+    let versions = page["extensions"].as_array().ok_or("Invalid Open VSX metadata: no extensions.")?;
+    let more = page["totalSize"].as_u64().unwrap_or(0) > versions.len() as u64;
+    Ok((more || versions.iter().any(|v| v["preRelease"] != true), true))
 }
 
 /// A readme, changelog, license or manifest.
@@ -250,6 +270,24 @@ pub(crate) fn asset(url: &str, fetch: &Fetch<'_>) -> Result<Vec<u8>, String> {
     fetch(url)
 }
 
+/// A deprecated extension: its name, and the replacement's `(name, id)`.
+pub type Deprecation = (String, Option<(String, String)>);
+
+/// What Open VSX says before `id` is installed; `None` when it isn't deprecated.
+pub fn deprecation(id: &str, fetch: &Fetch<'_>) -> Result<Option<Deprecation>, String> {
+    let meta = json(&api_url(id)?, fetch)?;
+    if meta["deprecated"] != true {
+        return Ok(None);
+    }
+    let name = string(&meta["displayName"]).or_else(|| string(&meta["name"])).unwrap_or_else(|| id.to_string());
+    let replacement = &meta["replacement"];
+    let replacement = string(&replacement["url"]).and_then(|url| {
+        let id = url.split_once("/extension/")?.1.trim_end_matches('/').replace('/', ".");
+        Some((string(&replacement["displayName"]).unwrap_or_else(|| id.clone()), id))
+    });
+    Ok(Some((name, replacement)))
+}
+
 fn parse_ext(item: &Value) -> Option<GalleryExt> {
     let namespace = string(&item["namespace"])?;
     let name = string(&item["name"])?;
@@ -354,7 +392,7 @@ mod tests {
     #[test]
     fn search_parses_items() {
         let asked = RefCell::new(Vec::new());
-        let (items, total) = search("a b&c#\u{e9}", Sort::Downloads, 20, 10, &|url| {
+        let (items, total) = search("a b&c#\u{e9}", None, Sort::Downloads, 20, 10, &|url| {
             asked.borrow_mut().push(url.to_string());
             Ok(SEARCH.into())
         })
@@ -397,7 +435,7 @@ mod tests {
             "https://open-vsx.org/api/-/search?query=&size=5&offset=0&sortBy=relevance&sortOrder=desc",
             r#"{"extensions":[]}"#,
         )]);
-        assert_eq!(search("", Sort::Relevance, 0, 5, &none), Ok((vec![], None)));
+        assert_eq!(search("", None, Sort::Relevance, 0, 5, &none), Ok((vec![], None)));
     }
 
     #[test]
@@ -593,7 +631,7 @@ mod tests {
     fn network_error_is_err_not_panic() {
         let down = |_: &str| -> Result<Vec<u8>, String> { Err("connection reset".into()) };
         assert_eq!(
-            search("x", Sort::Rating, 0, 5, &down),
+            search("x", None, Sort::Rating, 0, 5, &down),
             Err("connection reset".into())
         );
         assert_eq!(details("a.b", &down), Err("connection reset".into()));
@@ -606,16 +644,29 @@ mod tests {
         // A proxy's error page, or an error object, is not a result.
         for body in ["<html>", r#"{"error":"down"}"#] {
             let fetch = |_: &str| Ok(body.as_bytes().to_vec());
-            assert!(search("x", Sort::Updated, 0, 5, &fetch).is_err(), "{body}");
+            assert!(search("x", None, Sort::Updated, 0, 5, &fetch).is_err(), "{body}");
             assert!(details("a.b", &fetch).is_err(), "{body}");
         }
     }
 
     #[test]
     #[ignore = "network"]
+    fn live_channels_and_category() {
+        assert_eq!(channels("eamodio.gitlens", &crate::http_get), Ok((true, true)));
+        assert_eq!(channels("esbenp.prettier-vscode", &crate::http_get), Ok((true, false)));
+        let (items, _) = search("", Some("Programming Languages"), Sort::Downloads, 0, 3, &crate::http_get).unwrap();
+        assert_eq!(items.len(), 3);
+        let replaced = deprecation("msjsdiag.debugger-for-chrome", &crate::http_get).unwrap().unwrap().1;
+        assert_eq!(replaced, Some(("JavaScript Debugger".into(), "ms-vscode.js-debug".into())));
+        let (items, _) = search("ms-vscode.js-debug", None, Sort::Relevance, 0, 5, &crate::http_get).unwrap();
+        assert!(items.iter().any(|e| e.id.eq_ignore_ascii_case("ms-vscode.js-debug")), "Open {{name}} finds it");
+    }
+
+    #[test]
+    #[ignore = "network"]
     fn live_search_indent_rainbow() {
         let (items, total) =
-            search("indent rainbow", Sort::Relevance, 0, 5, &crate::http_get).unwrap();
+            search("indent rainbow", None, Sort::Relevance, 0, 5, &crate::http_get).unwrap();
         assert!(total.is_some_and(|n| n > 0));
         let hit = items
             .iter()

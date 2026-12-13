@@ -10,6 +10,7 @@ pub mod editor_area;
 pub mod editor_view;
 pub mod exthost;
 pub mod extensions;
+pub mod extensions_view;
 pub mod explorer;
 pub mod file_icons;
 pub mod find_widget;

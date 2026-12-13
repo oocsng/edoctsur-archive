@@ -80,6 +80,7 @@ pub struct Workbench {
     pub(crate) problems: crate::problems::ProblemsState,
     pub(crate) references: crate::references::ReferencesState,
     pub search: crate::search_view::SearchViewState,
+    pub extensions: crate::extensions_view::ExtensionsViewState,
     /// The side bar shows the References view instead of the activity's.
     pub(crate) show_references: bool,
     pub(crate) sash: Option<Sash>,
@@ -239,6 +240,7 @@ impl Workbench {
             problems: crate::problems::ProblemsState::default(),
             references: crate::references::ReferencesState::default(),
             search: crate::search_view::SearchViewState::new(cx),
+            extensions: crate::extensions_view::ExtensionsViewState::new(cx),
             show_references: false,
             sash: None,
             dragging_terminal_tab: None,
@@ -914,6 +916,7 @@ impl Workbench {
                 self.show_references = false;
                 self.layout.sidebar_visible = true;
             }
+            "workbench.view.extensions" => self.show_extensions_view(window, cx),
             "workbench.action.findInFiles" => self.focus_search(false, window, cx),
             "workbench.action.replaceInFiles" => self.focus_search(true, window, cx),
             "workbench.action.showCommands" => self.open_quick(">", window, cx),
@@ -1022,6 +1025,8 @@ impl Workbench {
                         let f = wb.folder.clone();
                         eh.update(cx, |s, _| s.set_folder(f));
                     }
+                    // Another workspace, other extensions enabled.
+                    crate::extensions::apply_change(cx);
                     cx.notify();
                 })
                 .ok();
@@ -2138,8 +2143,7 @@ pub fn run(folder: Option<PathBuf>) {
         }
         let builtin_dir = crate::resources::resources_dir().join("extensions");
         let fetch: crate::extensions::Fetch = std::sync::Arc::new(edoctsur_import::http_get);
-        let installed = cx.new(|cx| crate::extensions::InstalledExtensions::new(builtin_dir, user_dir, fetch, cx));
-        cx.set_global(crate::extensions::InstalledGlobal(installed));
+        crate::extensions::init(builtin_dir, user_dir, fetch, folder.clone(), cx);
         let contribs = cx.global::<ContributionsGlobal>().0.clone();
         let wb_settings = crate::settings::load_workbench_settings();
         cx.set_global(CommandPaletteHistoryLimit(wb_settings.command_palette_history));

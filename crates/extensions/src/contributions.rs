@@ -59,6 +59,7 @@ pub struct CommandContribution {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeybindingContribution {
+    pub ext_id: String,
     pub key: String,
     pub command: String,
     pub when: Option<String>,
@@ -121,7 +122,7 @@ pub fn contributions(exts: &[Extension]) -> Contributions {
         collect_configuration(contributes, ext, &mut out.configuration);
         collect_configuration_defaults(contributes, &mut out.configuration_defaults);
         collect_commands(contributes, ext, &mut out.commands);
-        collect_keybindings(contributes, &mut out.keybindings);
+        collect_keybindings(contributes, ext, &mut out.keybindings);
         collect_menus(contributes, &mut out.menus);
         collect_colors(contributes, &mut out.colors);
         collect_semantic_token_scopes(contributes, &mut out.semantic_token_scopes);
@@ -394,7 +395,7 @@ fn collect_commands(
     }
 }
 
-fn collect_keybindings(contributes: &Map<String, Value>, out: &mut Vec<KeybindingContribution>) {
+fn collect_keybindings(contributes: &Map<String, Value>, ext: &Extension, out: &mut Vec<KeybindingContribution>) {
     let Some(raw) = contributes.get("keybindings") else {
         return;
     };
@@ -408,6 +409,7 @@ fn collect_keybindings(contributes: &Map<String, Value>, out: &mut Vec<Keybindin
         let when = non_empty_str(item, "when").map(str::to_owned);
         let args = item.get("args").filter(|v| !v.is_null()).cloned();
         out.push(KeybindingContribution {
+            ext_id: ext.id.clone(),
             key: key.to_owned(),
             command: command.to_owned(),
             when,

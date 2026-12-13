@@ -1,7 +1,7 @@
 //! The installed extensions: enable and disable, install and uninstall, update checks and
 //! Extension Bisect. `ExtensionsGlobal` and `ContributionsGlobal` hold the enabled ones.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use edoctsur_extensions::Extension;
 use edoctsur_import::gallery::{self, text_asset, updates};
 use edoctsur_import::install::{self, Plan, plan_gallery};
-use edoctsur_import::{ExtAction, Meta, classify, install_meta, installed};
+use edoctsur_import::{ExtAction, Meta, classify, install_meta, installed, latest};
 use gpui::{App, AppContext, Context, Entity, Global, Task, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,6 +22,12 @@ use crate::notifications::{NotificationAction, Severity};
 
 /// Code-OSS storage keys.
 const DISABLED_KEY: &str = "extensionsIdentifiers/disabled";
+/// In workspace storage, beside its own `DISABLED_KEY` list.
+const ENABLED_KEY: &str = "extensionsIdentifiers/enabled";
+/// With auto update on, the ids it leaves alone.
+const DONOT_AUTO_UPDATE_KEY: &str = "extensions.donotAutoUpdate";
+/// With auto update off, the ids that still update.
+const AUTO_UPDATE_KEY: &str = "extensions.autoUpdate";
 /// Ids auto update leaves alone (Code-OSS `metadata.pinned`).
 const PINNED_KEY: &str = "extensionsIdentifiers/pinned";
 /// Ids whose installed build came from a file (Code-OSS `metadata.source`).
@@ -29,12 +35,27 @@ const VSIX_KEY: &str = "extensionsIdentifiers/vsix";
 /// Ids on the pre-release channel (Code-OSS `metadata.preRelease`).
 const PRE_RELEASE_KEY: &str = "extensionsIdentifiers/preRelease";
 const BISECT_KEY: &str = "extensionBisectState";
+/// `[{"id", "at"}]`: when each extension was last updated, for "Recently Updated".
+const UPDATED_KEY: &str = "extensions/recentlyUpdated";
+/// Code-OSS `ExtensionsListView.RECENT_UPDATE_DURATION`.
+const RECENT_UPDATE_SECS: u64 = 7 * 24 * 60 * 60;
 /// Code-OSS `UpdatesCheckInterval`.
 const UPDATE_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 const NO_FOLDER: &str = "There is no folder to install extensions into.";
 
 pub struct InstalledGlobal(pub Entity<InstalledExtensions>);
 impl Global for InstalledGlobal {}
+
+/// The launch. The host learns the folder first, so the first published list already leaves
+/// out what this workspace has disabled.
+pub(crate) fn init(builtin_dir: PathBuf, user_dir: Option<PathBuf>, fetch: Fetch, folder: Option<PathBuf>, cx: &mut App) -> Entity<InstalledExtensions> {
+    if let Some(host) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+        host.update(cx, |s, _| s.set_folder(folder));
+    }
+    let installed = cx.new(|cx| InstalledExtensions::new(builtin_dir, user_dir, fetch, cx));
+    cx.set_global(InstalledGlobal(installed.clone()));
+    installed
+}
 
 /// How Open VSX is reached; tests serve pages instead.
 pub type Fetch = Arc<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync>;
@@ -48,6 +69,8 @@ pub struct InstalledExtensions {
     outdated: Vec<Meta>,
     fetch: Fetch,
     checks: Option<Task<()>>,
+    /// Ids being installed from Open VSX.
+    installing: HashSet<String>,
 }
 
 impl InstalledExtensions {
@@ -59,6 +82,7 @@ impl InstalledExtensions {
             outdated: Vec::new(),
             fetch,
             checks: None,
+            installing: HashSet::new(),
         };
         this.rescan();
         this.publish(cx);
@@ -75,6 +99,69 @@ impl InstalledExtensions {
 
     pub fn is_enabled(&self, id: &str, cx: &App) -> bool {
         self.enabled_ids(cx).contains(&id.to_ascii_lowercase())
+    }
+
+    pub fn is_installing(&self, id: &str) -> bool {
+        self.installing.contains(&id.to_ascii_lowercase())
+    }
+
+    /// Shows `id` as installing while something is asked before the install.
+    pub(crate) fn set_installing(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        let id = id.to_ascii_lowercase();
+        if on {
+            self.installing.insert(id);
+        } else {
+            self.installing.remove(&id);
+        }
+        cx.notify();
+    }
+
+    /// How Open VSX is reached, for the gallery views.
+    pub(crate) fn fetch(&self) -> Fetch {
+        self.fetch.clone()
+    }
+
+    /// Whether `id` follows the pre-release channel.
+    pub(crate) fn is_pre_release(&self, id: &str, cx: &App) -> bool {
+        stored_ids(PRE_RELEASE_KEY, cx).contains(&id.to_ascii_lowercase())
+    }
+
+    /// When each extension updated in the last 7 days was.
+    pub(crate) fn recently_updated(&self, cx: &App) -> HashMap<String, u64> {
+        let since = now().saturating_sub(RECENT_UPDATE_SECS);
+        stored(UPDATED_KEY, cx)
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| Some((e["id"].as_str()?.to_string(), e["at"].as_u64()?)))
+            .filter(|(_, at)| *at >= since)
+            .collect()
+    }
+
+    /// The activity bar number: updates to act on plus extensions waiting for a restart.
+    /// Matches Code-OSS `StatusUpdater.onServiceChange`.
+    pub(crate) fn badge_count(&self, cx: &App) -> usize {
+        let restart: HashSet<&str> = self
+            .all
+            .iter()
+            .filter(|e| !e.builtin && self.needs_restart(&e.id, cx))
+            .map(|e| e.id.as_str())
+            .collect();
+        let on = self.enabled_ids(cx);
+        let delayed = auto_update_on(setting(cx, "extensions.autoUpdate"));
+        let hours = update_delay(cx);
+        let outdated = self
+            .outdated
+            .iter()
+            .filter(|m| on.contains(&m.id) && !restart.contains(m.id.as_str()))
+            .filter(|m| !(delayed && is_delayed(m, hours)))
+            .count();
+        outdated + restart.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fetch(&mut self, fetch: Fetch) {
+        self.fetch = fetch;
     }
 
     pub fn needs_restart(&self, id: &str, cx: &App) -> bool {
@@ -94,7 +181,7 @@ impl InstalledExtensions {
 
     /// Neither disabled, nor disabled by bisect, nor depending on an installed one that is off.
     fn enabled_ids(&self, cx: &App) -> HashSet<String> {
-        let mut off = stored_ids(DISABLED_KEY, cx);
+        let mut off = disabled_ids(cx);
         if let Some(bisect) = bisect(cx) {
             off.extend(bisect.disabled().iter().cloned());
         }
@@ -206,13 +293,93 @@ impl InstalledExtensions {
         let mut off = stored_ids(DISABLED_KEY, cx);
         off.retain(|id| !ids.contains(id));
         if !enabled {
-            off.extend(ids);
+            off.extend(ids.iter().cloned());
         }
         store_ids(DISABLED_KEY, &off, cx);
+        // A global choice replaces what this workspace said.
+        if has_workspace(cx) {
+            for key in [DISABLED_KEY, ENABLED_KEY] {
+                let mut list = stored_ids_in(false, key, cx);
+                list.retain(|id| !ids.contains(id));
+                store_ids_in(false, key, &list, cx);
+            }
+        }
         self.apply_change(cx);
         if enabled && self.checks.is_some() && auto_check(cx) {
             self.check_for_updates(cx).detach();
         }
+    }
+
+    /// "Enable All Extensions" and "Disable All Installed Extensions".
+    pub(crate) fn set_all_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let ids = self.all.iter().filter(|e| !e.builtin).map(|e| e.id.clone()).collect();
+        self.store_enablement(ids, enabled, cx);
+    }
+
+    /// "Enable (Workspace)" and "Disable (Workspace)"; nothing without a folder.
+    pub(crate) fn set_workspace_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
+        if !has_workspace(cx) {
+            return;
+        }
+        let ids = self.with_members(id, enabled);
+        for (key, listed) in [(ENABLED_KEY, enabled), (DISABLED_KEY, !enabled)] {
+            let mut list = stored_ids_in(false, key, cx);
+            list.retain(|id| !ids.contains(id));
+            if listed {
+                list.extend(ids.iter().cloned());
+            }
+            store_ids_in(false, key, &list, cx);
+        }
+        self.apply_change(cx);
+    }
+
+    /// The lists' answer for `id`, pinned or not.
+    fn follows_auto_update(&self, id: &str, cx: &App) -> bool {
+        if auto_update_on(setting(cx, "extensions.autoUpdate")) {
+            return !stored_ids(DONOT_AUTO_UPDATE_KEY, cx).contains(id);
+        }
+        // The list holds ids, publishers, and `-id` for what a publisher's entry leaves out.
+        let listed = stored_ids(AUTO_UPDATE_KEY, cx);
+        listed.contains(id) || (listed.contains(publisher_of(id)) && !listed.contains(&format!("-{id}")))
+    }
+
+    /// Code-OSS `isAutoUpdateEnabledFor`: the "Auto Update" check mark.
+    /// Code-OSS `isAutoUpdateEnabledFor(publisher)`: the "Auto Update All (From Publisher)" mark.
+    pub(crate) fn publisher_auto_update(&self, publisher: &str, cx: &App) -> bool {
+        auto_update_all(cx) || stored_ids(AUTO_UPDATE_KEY, cx).contains(&publisher.to_ascii_lowercase())
+    }
+
+    pub(crate) fn set_publisher_auto_update(&mut self, publisher: &str, on: bool, cx: &mut Context<Self>) {
+        set_listed(AUTO_UPDATE_KEY, &publisher.to_ascii_lowercase(), on, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn auto_update(&self, id: &str, cx: &App) -> bool {
+        // Turned off for all, only the list counts: pins don't apply.
+        self.follows_auto_update(id, cx) && (!auto_update_all(cx) || !stored_ids(PINNED_KEY, cx).contains(id))
+    }
+
+    pub(crate) fn set_auto_update(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        if auto_update_on(setting(cx, "extensions.autoUpdate")) {
+            set_listed(DONOT_AUTO_UPDATE_KEY, id, !on, cx);
+        } else {
+            let by_publisher = stored_ids(AUTO_UPDATE_KEY, cx).contains(publisher_of(id));
+            set_listed(AUTO_UPDATE_KEY, id, on && !by_publisher, cx);
+            set_listed(AUTO_UPDATE_KEY, &format!("-{id}"), !on && by_publisher, cx);
+        }
+        if on {
+            set_listed(PINNED_KEY, id, false, cx);
+        }
+        cx.notify();
+    }
+
+    /// Turning auto update on or off for all forgets the per-extension choices; off pins them all.
+    pub(crate) fn reset_auto_update(&mut self, on: bool, cx: &mut Context<Self>) {
+        store_ids(DONOT_AUTO_UPDATE_KEY, &HashSet::new(), cx);
+        store_ids(AUTO_UPDATE_KEY, &HashSet::new(), cx);
+        let pinned = self.all.iter().filter(|e| !on && !e.builtin).map(|e| e.id.clone()).collect();
+        store_ids(PINNED_KEY, &pinned, cx);
+        cx.notify();
     }
 
     /// Installs a local file, then its dependencies and pack from Open VSX.
@@ -249,22 +416,73 @@ impl InstalledExtensions {
         })
     }
 
-    /// Installs the newest release from Open VSX with what it needs.
-    pub fn install_id(&mut self, id: &str, cx: &mut Context<Self>) -> Task<Result<Plan, String>> {
+    /// Installs the newest release from Open VSX, or the newest of all with `pre_release`, with
+    /// what it needs.
+    pub fn install_id(&mut self, id: &str, pre_release: bool, cx: &mut Context<Self>) -> Task<Result<Plan, String>> {
         let Some(dir) = self.user_dir.clone() else {
             return Task::ready(Err(NO_FOLDER.into()));
         };
-        let (fetch, id) = (self.fetch.clone(), id.to_string());
+        let (fetch, id) = (self.fetch.clone(), id.to_ascii_lowercase());
+        self.installing.insert(id.clone());
+        cx.notify();
         cx.spawn(async move |this, cx| {
+            let wanted = id.clone();
             let done = cx
                 .background_spawn(async move {
-                    let (plan, metas) = plan_gallery(&id, false, &dir, &*fetch)?;
+                    let (plan, metas) = plan_gallery(&wanted, pre_release, &dir, &*fetch)?;
                     install_all(&metas, &dir, &*fetch)?;
                     Ok(plan)
                 })
                 .await;
-            let _ = this.update(cx, |s, cx| s.apply_change(cx));
+            let _ = this.update(cx, |s, cx| {
+                s.installing.remove(&id);
+                if done.is_ok() && pre_release {
+                    set_listed(PRE_RELEASE_KEY, &id, true, cx);
+                }
+                s.apply_change(cx);
+            });
             done
+        })
+    }
+
+    /// Installs exactly `meta`, older or newer, on the given channel. `pin` keeps auto update off
+    /// it, as Code-OSS does for a version picked by hand.
+    pub(crate) fn install_version(&mut self, meta: Meta, pre_release: bool, pin: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let Some(dir) = self.user_dir.clone() else {
+            return Task::ready(Err(NO_FOLDER.into()));
+        };
+        let (fetch, before, id) = (self.fetch.clone(), self.all.clone(), meta.id.clone());
+        let replacing = before.iter().any(|e| e.id == id);
+        self.installing.insert(id.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_spawn(async move { install_update(&meta, &before, &dir, &*fetch) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.installing.remove(&id);
+                if done.is_ok() {
+                    set_listed(PINNED_KEY, &id, pin, cx);
+                    set_listed(VSIX_KEY, &id, false, cx);
+                    set_listed(PRE_RELEASE_KEY, &id, pre_release, cx);
+                    if replacing {
+                        record_updated(&id, cx);
+                    }
+                }
+                s.apply_change(cx);
+            });
+            done
+        })
+    }
+
+    /// "Switch to Pre-Release Version" and "Switch to Release Version".
+    pub(crate) fn switch_channel(&mut self, id: &str, pre_release: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let (fetch, id) = (self.fetch.clone(), id.to_ascii_lowercase());
+        cx.spawn(async move |this, cx| {
+            let meta = cx.background_spawn(async move { latest(&id, pre_release, &*fetch) }).await?;
+            this.update(cx, |s, cx| s.install_version(meta, pre_release, false, cx))
+                .map_err(|e| e.to_string())?
+                .await
         })
     }
 
@@ -299,7 +517,7 @@ impl InstalledExtensions {
         };
         let result = ids.iter().try_for_each(|id| install::uninstall(&dir, id).map(drop));
         // A later install starts enabled, unpinned and on releases.
-        for key in [DISABLED_KEY, PINNED_KEY, VSIX_KEY, PRE_RELEASE_KEY] {
+        for key in [DISABLED_KEY, PINNED_KEY, VSIX_KEY, PRE_RELEASE_KEY, DONOT_AUTO_UPDATE_KEY, AUTO_UPDATE_KEY] {
             let mut list = stored_ids(key, cx);
             list.retain(|id| !ids.contains(id) || installed(&dir, id));
             store_ids(key, &list, cx);
@@ -354,8 +572,11 @@ impl InstalledExtensions {
                 .await;
             if !done.is_empty() {
                 let _ = this.update(cx, |s, cx| {
-                    for meta in done.iter().filter(|m| m.pre_release) {
-                        set_listed(PRE_RELEASE_KEY, &meta.id, true, cx);
+                    for meta in &done {
+                        record_updated(&meta.id, cx);
+                        if meta.pre_release {
+                            set_listed(PRE_RELEASE_KEY, &meta.id, true, cx);
+                        }
                     }
                     s.apply_change(cx);
                 });
@@ -365,29 +586,13 @@ impl InstalledExtensions {
 
     /// The outdated extensions auto update installs now.
     fn due(&self, cx: &App) -> Vec<Meta> {
-        if !auto_update_on(setting(cx, "extensions.autoUpdate")) {
-            return Vec::new();
-        }
-        let hours = setting(cx, "extensions.autoUpdateDelay")
-            .and_then(Value::as_f64)
-            .unwrap_or(12.0);
-        let now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        let hours = update_delay(cx);
         // As Code-OSS, only the ones disabled themselves are left out.
-        let off = stored_ids(DISABLED_KEY, cx);
-        let pinned = stored_ids(PINNED_KEY, cx);
+        let off = disabled_ids(cx);
         self.outdated
             .iter()
-            .filter(|m| !off.contains(&m.id) && !pinned.contains(&m.id))
-            .filter(|m| {
-                // No date, or one in the future (clock skew), isn't delayed.
-                m.published
-                    .as_deref()
-                    .and_then(epoch_seconds)
-                    .map(|then| now - then)
-                    .is_none_or(|age| age < 0 || age as f64 >= hours * 3600.0)
-            })
+            .filter(|m| !off.contains(&m.id) && self.auto_update(&m.id, cx))
+            .filter(|m| !is_delayed(m, hours))
             .cloned()
             .collect()
     }
@@ -404,8 +609,7 @@ impl InstalledExtensions {
             return Task::ready(Err(format!("Extension '{id}' has no update.")));
         };
         let pinned = stored_ids(PINNED_KEY, cx).contains(&id);
-        let auto = auto_update_on(setting(cx, "extensions.autoUpdate"))
-            && !stored_ids(DISABLED_KEY, cx).contains(&id);
+        let auto = self.follows_auto_update(&id, cx) && !disabled_ids(cx).contains(&id);
         let unpin = pinned && stored_ids(VSIX_KEY, cx).contains(&id);
         let pin = !unpin && (pinned || !auto);
         let (fetch, before) = (self.fetch.clone(), self.all.clone());
@@ -418,6 +622,7 @@ impl InstalledExtensions {
                 if done.is_ok() {
                     set_listed(PINNED_KEY, &meta.id, pin, cx);
                     set_listed(VSIX_KEY, &meta.id, false, cx);
+                    record_updated(&meta.id, cx);
                     if meta.pre_release {
                         set_listed(PRE_RELEASE_KEY, &meta.id, true, cx);
                     }
@@ -554,13 +759,80 @@ fn auto_check(cx: &App) -> bool {
     setting(cx, "extensions.autoCheckUpdates") != Some(&Value::Bool(false))
 }
 
+/// Whether auto update is on for all extensions.
+pub(crate) fn auto_update_all(cx: &App) -> bool {
+    auto_update_on(setting(cx, "extensions.autoUpdate"))
+}
+
+/// The publisher of a lowercased `publisher.name` id.
+pub(crate) fn publisher_of(id: &str) -> &str {
+    id.split('.').next().unwrap_or(id)
+}
+
 /// Code-OSS `getAutoUpdateValue`, with the values of older versions.
 fn auto_update_on(value: Option<&Value>) -> bool {
     value.is_none_or(|v| *v != Value::Bool(false) && v != "off" && v != "onlySelectedExtensions")
 }
 
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn update_delay(cx: &App) -> f64 {
+    setting(cx, "extensions.autoUpdateDelay")
+        .and_then(Value::as_f64)
+        .unwrap_or(12.0)
+}
+
+/// Younger than the auto update delay. No date, or one in the future (clock skew), isn't delayed.
+fn is_delayed(meta: &Meta, hours: f64) -> bool {
+    meta.published
+        .as_deref()
+        .and_then(epoch_seconds)
+        .map(|then| now() as i64 - then)
+        .is_some_and(|age| age >= 0 && (age as f64) < hours * 3600.0)
+}
+
+fn record_updated(id: &str, cx: &mut App) {
+    let mut list: Vec<Value> = stored(UPDATED_KEY, cx).as_array().cloned().unwrap_or_default();
+    list.retain(|e| e["id"] != id);
+    list.push(json!({ "id": id, "at": now() }));
+    store(UPDATED_KEY, Value::Array(list), cx);
+}
+
+/// `(id, rest)` of a Settings query with an `@ext:<id>` token.
+pub(crate) fn split_ext_filter(query: &str) -> Option<(String, String)> {
+    let mut id = None;
+    let rest: Vec<&str> = query
+        .split_whitespace()
+        .filter(|word| match word.to_ascii_lowercase().strip_prefix("@ext:") {
+            Some(found) => {
+                id = Some(found.to_string());
+                false
+            }
+            None => true,
+        })
+        .collect();
+    Some((id?, rest.join(" ")))
+}
+
+/// The keys of the settings installed `id` contributes.
+pub(crate) fn contributed_settings(id: &str, cx: &App) -> Vec<String> {
+    let Some(installed) = cx.try_global::<InstalledGlobal>() else { return Vec::new() };
+    let found = installed.0.read(cx).all().iter().find(|e| e.id == id);
+    // One block or a list of them.
+    let blocks = match found.map(|e| &e.manifest["contributes"]["configuration"]) {
+        Some(Value::Array(list)) => list.iter().collect(),
+        Some(one) => vec![one],
+        None => Vec::new(),
+    };
+    blocks.into_iter().filter_map(|b| b["properties"].as_object()).flat_map(|p| p.keys().cloned()).collect()
+}
+
 /// Seconds since 1970 of an ISO 8601 UTC time (`2026-12-02T03:39:34.679178Z`).
-fn epoch_seconds(timestamp: &str) -> Option<i64> {
+pub(crate) fn epoch_seconds(timestamp: &str) -> Option<i64> {
     let number = |from: usize, to: usize| timestamp.get(from..to)?.parse::<i64>().ok();
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     // Days from 1970-01-01, counting years from March.
@@ -571,25 +843,53 @@ fn epoch_seconds(timestamp: &str) -> Option<i64> {
     Some(days * 86_400 + number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?)
 }
 
-fn stored(key: &str, cx: &App) -> Value {
+fn has_workspace(cx: &App) -> bool {
+    cx.try_global::<ExtHostGlobal>().is_some_and(|g| g.0.read(cx).folder().is_some())
+}
+
+/// Ids turned off themselves: globally, or for this workspace, which has the last word.
+fn disabled_ids(cx: &App) -> HashSet<String> {
+    let mut off = stored_ids(DISABLED_KEY, cx);
+    if has_workspace(cx) {
+        let on = stored_ids_in(false, ENABLED_KEY, cx);
+        off.retain(|id| !on.contains(id));
+        off.extend(stored_ids_in(false, DISABLED_KEY, cx));
+    }
+    off
+}
+
+/// `shared` is global storage, else the workspace's.
+fn stored_in(shared: bool, key: &str, cx: &App) -> Value {
     cx.try_global::<ExtHostGlobal>()
-        .and_then(|g| g.0.read(cx).storage().initialize(true, key))
+        .and_then(|g| g.0.read(cx).storage().initialize(shared, key))
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null)
 }
 
+fn stored(key: &str, cx: &App) -> Value {
+    stored_in(true, key, cx)
+}
+
 fn store(key: &str, value: Value, cx: &mut App) {
+    store_in(true, key, value, cx);
+}
+
+fn store_in(shared: bool, key: &str, value: Value, cx: &mut App) {
     if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
         eh.update(cx, |svc, _| {
-            svc.storage_mut().set_value(true, key.to_string(), value);
+            svc.storage_mut().set_value(shared, key.to_string(), value);
             svc.flush_storage();
         });
     }
 }
 
 /// The ids of a `[{"id": ...}]` list in global storage.
-fn stored_ids(key: &str, cx: &App) -> HashSet<String> {
-    stored(key, cx)
+pub(crate) fn stored_ids(key: &str, cx: &App) -> HashSet<String> {
+    stored_ids_in(true, key, cx)
+}
+
+fn stored_ids_in(shared: bool, key: &str, cx: &App) -> HashSet<String> {
+    stored_in(shared, key, cx)
         .as_array()
         .into_iter()
         .flatten()
@@ -598,7 +898,7 @@ fn stored_ids(key: &str, cx: &App) -> HashSet<String> {
         .collect()
 }
 
-fn set_listed(key: &str, id: &str, listed: bool, cx: &mut App) {
+pub(crate) fn set_listed(key: &str, id: &str, listed: bool, cx: &mut App) {
     let mut ids = stored_ids(key, cx);
     if listed {
         ids.insert(id.to_string());
@@ -609,10 +909,14 @@ fn set_listed(key: &str, id: &str, listed: bool, cx: &mut App) {
 }
 
 fn store_ids(key: &str, ids: &HashSet<String>, cx: &mut App) {
+    store_ids_in(true, key, ids, cx);
+}
+
+fn store_ids_in(shared: bool, key: &str, ids: &HashSet<String>, cx: &mut App) {
     let mut ids: Vec<&String> = ids.iter().collect();
     ids.sort();
     let list = ids.into_iter().map(|id| json!({ "id": id })).collect();
-    store(key, Value::Array(list), cx);
+    store_in(shared, key, Value::Array(list), cx);
 }
 
 // Extension Bisect, as Code-OSS `extensionBisect.ts`, with a restart of the extension host and a
@@ -681,14 +985,20 @@ impl Workbench {
     /// The view's Enable and Disable. Disabling what others depend on asks first; a Cancel changes
     /// nothing.
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_enablement(id, enabled, false, window, cx);
+    }
+
+    /// `set_extension_enabled`, for this workspace only when `workspace`.
+    pub(crate) fn change_enablement(&mut self, id: &str, enabled: bool, workspace: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(installed) = cx.try_global::<InstalledGlobal>().map(|g| g.0.clone()) else {
             return;
         };
         if enabled {
-            installed.update(cx, |s, cx| s.set_enabled(id, true, cx));
+            installed.update(cx, |s, cx| if workspace { s.set_workspace_enabled(id, true, cx) } else { s.set_enabled(id, true, cx) });
             return;
         }
-        let (ids, questions) = installed.read(cx).disable_prompts(id, cx);
+        let id = id.to_string();
+        let (ids, questions) = installed.read(cx).disable_prompts(&id, cx);
         cx.spawn_in(window, async move |this, cx| {
             for question in questions {
                 let Ok(answer) = this.update_in(cx, |wb, window, cx| {
@@ -701,7 +1011,17 @@ impl Workbench {
                     return;
                 }
             }
-            let _ = this.update(cx, |_, cx| installed.update(cx, |s, cx| s.store_enablement(ids, false, cx)));
+            let _ = this.update(cx, |_, cx| {
+                installed.update(cx, |s, cx| {
+                    if !workspace {
+                        return s.store_enablement(ids, false, cx);
+                    }
+                    // The dependents the questions named go too.
+                    for id in ids {
+                        s.set_workspace_enabled(&id, false, cx);
+                    }
+                })
+            });
         })
         .detach();
     }
@@ -851,7 +1171,7 @@ impl Workbench {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::colors::{ThemeGlobal, color};
     use crate::exthost::{OutputChannels, OutputChannelsGlobal, code_extensions};
@@ -866,33 +1186,33 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Mutex;
 
-    type Pages = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+    pub(crate) type Pages = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
     #[derive(Default)]
-    struct Host {
+    pub(crate) struct Host {
         fakes: Vec<FakeHost>,
         init: Vec<Value>,
     }
 
-    struct Fixture<'a> {
-        dir: tempfile::TempDir,
-        eh: Entity<ExtHostService>,
-        installed: Entity<InstalledExtensions>,
-        wb: Entity<Workbench>,
-        host: Rc<RefCell<Host>>,
-        pages: Pages,
-        asked: Arc<Mutex<Vec<String>>>,
-        cx: &'a mut VisualTestContext,
+    pub(crate) struct Fixture<'a> {
+        pub(crate) dir: tempfile::TempDir,
+        pub(crate) eh: Entity<ExtHostService>,
+        pub(crate) installed: Entity<InstalledExtensions>,
+        pub(crate) wb: Entity<Workbench>,
+        pub(crate) host: Rc<RefCell<Host>>,
+        pub(crate) pages: Pages,
+        pub(crate) asked: Arc<Mutex<Vec<String>>>,
+        pub(crate) cx: &'a mut VisualTestContext,
     }
 
-    fn put(user_dir: &Path, name: &str, version: &str, extra: Value) {
+    pub(crate) fn put(user_dir: &Path, name: &str, version: &str, extra: Value) {
         let dir = user_dir.join(format!("acme.{name}-{version}"));
         std::fs::create_dir_all(dir.join("out")).unwrap();
         std::fs::write(dir.join("out/ext.js"), "").unwrap();
         std::fs::write(dir.join("package.json"), manifest(name, version, extra)).unwrap();
     }
 
-    fn manifest(name: &str, version: &str, extra: Value) -> String {
+    pub(crate) fn manifest(name: &str, version: &str, extra: Value) -> String {
         let mut json = json!({"publisher": "acme", "name": name, "version": version, "engines": {"vscode": "^1.90.0"}});
         for (key, value) in extra.as_object().into_iter().flatten() {
             json[key] = value.clone();
@@ -900,11 +1220,11 @@ mod tests {
         json.to_string()
     }
 
-    fn code() -> Value {
+    pub(crate) fn code() -> Value {
         json!({"main": "./out/ext.js", "activationEvents": ["*"]})
     }
 
-    fn vsix(files: &[(&str, &str)]) -> Vec<u8> {
+    pub(crate) fn vsix(files: &[(&str, &str)]) -> Vec<u8> {
         let mut buf = std::io::Cursor::new(Vec::new());
         let mut zip = zip::ZipWriter::new(&mut buf);
         for (name, text) in files {
@@ -932,7 +1252,7 @@ mod tests {
     }
 
     /// `prepare` fills the extensions and data folders before anything is scanned.
-    fn setup<'a>(cx: &'a mut TestAppContext, prepare: impl FnOnce(&Path, &Path)) -> Fixture<'a> {
+    pub(crate) fn setup<'a>(cx: &'a mut TestAppContext, prepare: impl FnOnce(&Path, &Path)) -> Fixture<'a> {
         let dir = tempfile::tempdir().unwrap();
         let (user_dir, data_dir) = (dir.path().join("extensions"), dir.path().join("data"));
         std::fs::create_dir_all(&user_dir).unwrap();
@@ -977,11 +1297,11 @@ mod tests {
     }
 
     impl Fixture<'_> {
-        fn user_dir(&self) -> PathBuf {
+        pub(crate) fn user_dir(&self) -> PathBuf {
             self.dir.path().join("extensions")
         }
 
-        fn set_enabled(&mut self, id: &str, enabled: bool) {
+        pub(crate) fn set_enabled(&mut self, id: &str, enabled: bool) {
             self.installed.update(self.cx, |s, cx| s.set_enabled(id, enabled, cx));
             self.cx.run_until_parked();
         }
@@ -1008,13 +1328,13 @@ mod tests {
             self.cx.update(|_, cx| color(cx, "editor.background"))
         }
 
-        fn ready(&mut self) {
+        pub(crate) fn ready(&mut self) {
             self.host.borrow().fakes.last().expect("host started").send_event(HostEvent::Ready);
             self.cx.run_until_parked();
         }
 
         /// The calls made since the last time, answered.
-        fn calls(&mut self) -> Vec<(String, Vec<Value>)> {
+        pub(crate) fn calls(&mut self) -> Vec<(String, Vec<Value>)> {
             self.cx.run_until_parked();
             let mut out = Vec::new();
             if let Some(host) = self.host.borrow_mut().fakes.last_mut() {
@@ -1039,13 +1359,13 @@ mod tests {
             result
         }
 
-        fn check_for_updates(&mut self) {
+        pub(crate) fn check_for_updates(&mut self) {
             self.installed.update(self.cx, |s, cx| s.check_for_updates(cx)).detach();
             self.cx.run_until_parked();
         }
 
         /// An Open VSX release of `acme.<name>`, published at `timestamp`.
-        fn serve(&self, name: &str, version: &str, timestamp: &str, extra: Value) {
+        pub(crate) fn serve(&self, name: &str, version: &str, timestamp: &str, extra: Value) {
             let api = "https://open-vsx.org/api/acme";
             let meta = json!({"version": version, "preRelease": false, "timestamp": timestamp, "files": {
                 "download": format!("{api}/{name}/{version}.vsix"),
@@ -1302,6 +1622,57 @@ mod tests {
     const OLD: &str = "2026-01-01T00:00:00Z";
 
     #[gpui::test]
+    fn the_auto_update_toggle_decides_what_updates_by_itself(cx: &mut TestAppContext) {
+        let mut f = setup(cx, |user_dir, _| {
+            put(user_dir, "a", "1.0.0", json!({}));
+            put(user_dir, "b", "1.0.0", json!({}));
+        });
+        let toggle = |f: &mut Fixture, id: &str, on: bool| f.installed.update(f.cx, |s, cx| s.set_auto_update(id, on, cx));
+        toggle(&mut f, "acme.a", false);
+        f.serve("a", "2.0.0", OLD, json!({}));
+        f.serve("b", "2.0.0", OLD, json!({}));
+        f.check_for_updates();
+        assert!(!f.has("acme.a-2.0.0") && f.has("acme.b-2.0.0"), "on: all but the unchecked");
+
+        f.settings(json!({"extensions.autoUpdate": "off"}));
+        toggle(&mut f, "acme.a", true);
+        f.serve("a", "3.0.0", OLD, json!({}));
+        f.serve("b", "3.0.0", OLD, json!({}));
+        f.check_for_updates();
+        assert!(f.has("acme.a-3.0.0") && !f.has("acme.b-3.0.0"), "off: only the checked");
+
+        f.installed.update(f.cx, |s, cx| {
+            s.reset_auto_update(false, cx);
+            s.set_publisher_auto_update("acme", true, cx);
+        });
+        toggle(&mut f, "acme.b", false);
+        f.serve("a", "4.0.0", OLD, json!({}));
+        f.serve("b", "4.0.0", OLD, json!({}));
+        f.check_for_updates();
+        assert!(f.has("acme.a-4.0.0"), "off: the publisher's, though all were pinned by turning it off");
+        assert!(!f.has("acme.b-4.0.0"), "but the one left out");
+    }
+
+    #[gpui::test]
+    fn workspace_enablement_holds_from_the_launch(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (user_dir, data_dir, folder) = (dir.path().join("extensions"), dir.path().join("data"), dir.path().join("project"));
+        let storage = data_dir.join("workspaceStorage").join(crate::exthost::workspace_id(&folder));
+        std::fs::create_dir_all(&storage).unwrap();
+        std::fs::create_dir_all(&user_dir).unwrap();
+        put(&user_dir, "a", "1.0.0", json!({}));
+        std::fs::write(storage.join("state.json"), r#"{"extensionsIdentifiers/disabled":[{"id":"acme.a"}]}"#).unwrap();
+        cx.update(|cx| {
+            let eh = cx.new(|_| ExtHostService::new().with_data_dir(data_dir));
+            cx.set_global(ExtHostGlobal(eh));
+            cx.set_global(UserSettingsJson(Default::default()));
+            let fetch: Fetch = Arc::new(|_: &str| Err("offline".to_string()));
+            init(dir.path().join("builtin"), Some(user_dir), fetch, Some(folder), cx);
+            assert!(cx.global::<ExtensionsGlobal>().0.is_empty(), "disabled in this workspace");
+        });
+    }
+
+    #[gpui::test]
     fn updating_by_hand_with_auto_update_off_pins(cx: &mut TestAppContext) {
         let mut f = setup(cx, |user_dir, _| put(user_dir, "a", "1.0.0", json!({})));
         assert_eq!(f.update("acme.a"), Err("Extension 'acme.a' has no update.".into()));
@@ -1387,7 +1758,7 @@ mod tests {
         let mut f = setup(cx, |_, _| {});
         f.serve("root", "1.0.0", "2026-01-01T00:00:00Z", json!({"extensionDependencies": ["acme.dep"]}));
         f.serve("dep", "1.0.0", "2026-01-01T00:00:00Z", json!({}));
-        let task = f.installed.update(f.cx, |s, cx| s.install_id("acme.root", cx));
+        let task = f.installed.update(f.cx, |s, cx| s.install_id("acme.root", false, cx));
         f.cx.run_until_parked();
         let plan = task.now_or_never().expect("done").unwrap();
         assert_eq!(plan.install, ["acme.dep", "acme.root"]);
