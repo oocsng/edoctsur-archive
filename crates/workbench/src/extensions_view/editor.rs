@@ -683,9 +683,13 @@ impl Workbench {
             Some(path) => img(path).size(px(128. * s)).into_any_element(),
             None => icon("extensions-large", 128. * s, color(cx, "icon.foreground")).into_any_element(),
         };
-        let separated = |d: Div| d.ml(px(14. * s)).pl(px(14. * s)).border_l_1().border_color(rgba(0x808080b3));
+        // `.subtitle-entry:not(.last-non-empty)`: a right border, so a wrapped line keeps it at its end.
+        let last = if header.sponsor.is_some() { 3 } else if header.rating.is_some() { 2 } else if header.installs.is_some() { 1 } else { 0 };
+        fn subtitle<E: Styled>(e: E, i: usize, last: usize, s: f32) -> E {
+            if i == last { e } else { e.mr(px(14. * s)).pr(px(14. * s)).border_r_1().border_color(rgba(0x808080b3)) }
+        }
         let (name, namespace) = (entry.publisher_name.clone(), entry.publisher.clone());
-        let publisher = part("ext-editor-publisher")
+        let publisher = subtitle(part("ext-editor-publisher"), 0, last, s)
             .id("ext-editor-publisher")
             .flex()
             .items_center()
@@ -701,7 +705,7 @@ impl Workbench {
             })
             .on_click(cx.listener(move |wb, _, window, cx| wb.search_publisher(&name, &namespace, window, cx)));
         let installs = header.installs.clone().map(|count| {
-            separated(part("ext-editor-installs"))
+            subtitle(part("ext-editor-installs"), 1, last, s)
                 .flex()
                 .items_center()
                 .gap(px(3. * s))
@@ -710,7 +714,7 @@ impl Workbench {
         });
         let rating = header.rating.map(|(stars, reviews)| {
             let gold = color(cx, "extensionIcon.starForeground");
-            separated(part("ext-editor-rating"))
+            subtitle(part("ext-editor-rating"), 2, last, s)
                 .flex()
                 .items_center()
                 .children((1..=5).map(|i| {
@@ -724,14 +728,14 @@ impl Workbench {
                 .child(div().ml(px(3. * s)).child(format!("({reviews})")))
         });
         let sponsor = header.sponsor.clone().map(|url| {
-            separated(part("ext-editor-sponsor"))
+            subtitle(part("ext-editor-sponsor"), 3, last, s)
                 .id("ext-editor-sponsor")
                 .flex()
                 .items_center()
                 .gap(px(3. * s))
                 .cursor_pointer()
                 .tooltip(tooltip_text(url.clone()))
-                .child(icon("heart-filled", 14. * s, link))
+                .child(icon("heart-filled", 14. * s, color(cx, "extensionIcon.sponsorForeground")))
                 .child("Sponsor")
                 .on_click(move |_, _, cx| cx.open_url(&url))
         });
@@ -778,6 +782,7 @@ impl Workbench {
                             .pt(px(6. * s))
                             .line_height(px(20. * s))
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .child(publisher)
                             .children(installs)
@@ -1032,7 +1037,8 @@ impl Workbench {
                         }
                         None => div().child(value.clone()).into_any_element(),
                     };
-                    let cell = div().w(gpui::relative(0.6)).min_w_0().truncate().when(code, |d| d.font_family("Consolas")).child(value_of);
+                    // Code-OSS ellipsizes only the name column; values wrap and overflow is clipped.
+                    let cell = div().w(gpui::relative(0.6)).min_w_0().overflow_hidden().when(code, |d| d.font_family("Consolas")).child(value_of);
                     div()
                         .flex()
                         .px(px(5. * s))
