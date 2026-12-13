@@ -41,6 +41,8 @@ const PUBLISHER_NAMES_KEY: &str = "extensions/publisherDisplayNames";
 const UPDATED_KEY: &str = "extensions/recentlyUpdated";
 /// Code-OSS `ExtensionsListView.RECENT_UPDATE_DURATION`.
 const RECENT_UPDATE_SECS: u64 = 7 * 24 * 60 * 60;
+/// Code-OSS `EXTENSIONS_DISMISSED_NOTIFICATIONS_KEY`.
+const DISMISSED_NOTIFICATIONS_KEY: &str = "extensions.dismissedNotifications";
 /// Code-OSS `UpdatesCheckInterval`.
 const UPDATE_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 const NO_FOLDER: &str = "There is no folder to install extensions into.";
@@ -143,12 +145,15 @@ impl InstalledExtensions {
     /// The activity bar number: updates to act on plus extensions waiting for a restart.
     /// Matches Code-OSS `StatusUpdater.onServiceChange`.
     pub(crate) fn badge_count(&self, cx: &App) -> usize {
-        let restart: HashSet<&str> = self
-            .all
-            .iter()
-            .filter(|e| !e.builtin && self.needs_restart(&e.id, cx))
-            .map(|e| e.id.as_str())
-            .collect();
+        let restart: HashSet<&str> = if auto_restart(cx) {
+            HashSet::new()
+        } else {
+            self.all
+                .iter()
+                .filter(|e| !e.builtin && self.needs_restart(&e.id, cx))
+                .map(|e| e.id.as_str())
+                .collect()
+        };
         let on = self.enabled_ids(cx);
         let delayed = auto_update_on(setting(cx, "extensions.autoUpdate"));
         let hours = update_delay(cx);
@@ -771,6 +776,28 @@ fn auto_check(cx: &App) -> bool {
 /// Whether auto update is on for all extensions.
 pub(crate) fn auto_update_all(cx: &App) -> bool {
     auto_update_on(setting(cx, "extensions.autoUpdate"))
+}
+
+/// Code-OSS `AutoRestartConfigurationKey` (`extensions.autoRestart`, default false).
+pub(crate) fn auto_restart(cx: &App) -> bool {
+    setting(cx, "extensions.autoRestart") == Some(&Value::Bool(true))
+}
+
+/// Code-OSS `getDismissedNotifications` (`extensions.dismissedNotifications`).
+pub(crate) fn dismissed_notifications(cx: &App) -> Vec<String> {
+    stored(DISMISSED_NOTIFICATIONS_KEY, cx)
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Code-OSS `setDismissedNotifications`; writes only when the list changes.
+pub(crate) fn set_dismissed_notifications(keys: &[String], cx: &mut App) {
+    if dismissed_notifications(cx) != keys {
+        store(DISMISSED_NOTIFICATIONS_KEY, json!(keys), cx);
+    }
 }
 
 /// Installed from a local file, so Open VSX isn't where it came from.

@@ -35,12 +35,15 @@ fn status(id: &str, cx: &Context<Workbench>) -> Status {
     let Some(installed) = installed_global(cx) else { return Status::default() };
     let state = installed.read(cx);
     let here = state.all().iter().any(|e| e.id == id);
+    let restart = here && state.needs_restart(id, cx);
     Status {
         installed: here,
         installing: state.is_installing(id),
         outdated: state.outdated().iter().any(|m| m.id == id),
-        disabled: here && !state.is_enabled(id, cx),
-        restart: here && state.needs_restart(id, cx),
+        // Code-OSS `extensionsList.ts` `updateEnablement`: only updates on `onDidChangeExtensions`,
+        // so a just-disabled extension still running in the host stays undimmed until restart.
+        disabled: here && !state.is_enabled(id, cx) && !restart,
+        restart,
         activation: cx.try_global::<ExtHostGlobal>().and_then(|g| g.0.read(cx).activation(id).map(|a| a.total())),
     }
 }
@@ -59,41 +62,21 @@ impl Workbench {
             let me = cx.entity();
             cx.defer(move |cx| me.update(cx, |wb, cx| wb.load_extensions_view(cx)));
         }
-        let s = ui_scale(cx);
         let single = panes.len() == 1;
-        let restart = installed_global(cx).is_some_and(|installed| {
-            let state = installed.read(cx);
-            state.all().iter().any(|e| state.needs_restart(&e.id, cx))
-        });
-        let mut body = div().size_full().flex().flex_col().child(self.render_extension_search(cx));
-        if restart {
-            body = body.child(
-                div()
-                    .id("ext-restart-required")
-                    .debug_selector(|| "ext-restart-required".into())
-                    .flex_none()
-                    .px(px(8. * s))
-                    .pb(px(4. * s))
-                    .flex()
-                    .items_center()
-                    .gap(px(5. * s))
-                    .cursor_pointer()
-                    .text_size(px(12. * s))
-                    .text_color(color(cx, "textLink.foreground"))
-                    .child(icon("refresh", 16. * s, color(cx, "textLink.foreground")))
-                    .child("Restart Required")
-                    .on_click(cx.listener(|wb, _, window, cx| {
-                        wb.run_command("workbench.action.restartExtensionHost", window, cx);
-                    })),
-            );
-        }
+        let notification = self.render_extensions_notification(cx);
+        let mut body = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.render_extensions_header(notification, cx));
         for data in panes {
             body = body.child(self.render_extension_pane(data, width, single, cx));
         }
         body
     }
 
-    fn render_extension_search(&mut self, cx: &mut Context<Self>) -> Div {
+    /// Code-OSS `.extensions-viewlet > .header`: search box plus optional `.notification-container`.
+    fn render_extensions_header(&mut self, notification: Option<Div>, cx: &mut Context<Self>) -> Div {
         let s = ui_scale(cx);
         let empty = self.extensions.input.read(cx).text().is_empty();
         let hover = color(cx, "toolbar.hoverBackground");
@@ -115,27 +98,140 @@ impl Workbench {
         let filter = button("ext-filter", "filter", true, cx)
             .on_click(cx.listener(|wb, ev: &gpui::ClickEvent, _, cx| wb.open_extension_filters(ev.position(), cx)));
         let popup = self.render_extension_suggestions(cx);
-        div().flex_none().px(px(8. * s)).py(px(4. * s)).child(
+        div()
+            .flex_none()
+            .pt(px(5. * s))
+            .pr(px(12. * s))
+            .pb(px(6. * s))
+            .pl(px(20. * s))
+            .child(
+                div()
+                    .debug_selector(|| "ext-search".into())
+                    .relative()
+                    .capture_key_down(cx.listener(|wb, ev: &gpui::KeyDownEvent, _, cx| {
+                        if wb.suggestion_key(&ev.keystroke.key, cx) {
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(self.extensions.input.clone())
+                    .children(popup)
+                    .child(
+                        div()
+                            .absolute()
+                            .right(px(3. * s))
+                            .top(px(4. * s))
+                            .flex()
+                            .gap(px(2. * s))
+                            .child(clear)
+                            .child(filter),
+                    ),
+            )
+            .children(notification)
+    }
+
+    /// Code-OSS `ExtensionsViewPaneContainer.renderNotificaiton` & `.notification-container`.
+    fn render_extensions_notification(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let status = self.extensions_notification(cx);
+        let input_value = self.extensions.input.read(cx).text();
+        let query = status.as_ref().map(super::ExtensionNotification::query_string);
+        let visible = status.as_ref().is_some()
+            && (query.as_deref() == Some(input_value.as_str())
+                || !super::list::is_marketplace_search(&self.extensions.query));
+        if !visible {
+            if super::list::is_restart_required_query(&input_value) {
+                let me = cx.entity();
+                cx.defer(move |cx| me.update(cx, |wb, cx| wb.set_extensions_query("", cx)));
+            }
+            return None;
+        }
+        let status = status?;
+        let s = ui_scale(cx);
+        let (glyph, tint) = match status.severity {
+            Severity::Error => ("error", "editorError.foreground"),
+            Severity::Warning => ("warning", "editorWarning.foreground"),
+            Severity::Info => ("info", "editorInfo.foreground"),
+        };
+        let link_fg = color(cx, "textLink.foreground");
+        let link_active = color(cx, "textLink.activeForeground");
+        let show = (!status.extensions.is_empty()).then(|| {
+            let target = query.unwrap_or_default();
             div()
-                .debug_selector(|| "ext-search".into())
-                .relative()
-                .capture_key_down(cx.listener(|wb, ev: &gpui::KeyDownEvent, _, cx| {
-                    if wb.suggestion_key(&ev.keystroke.key, cx) {
-                        cx.stop_propagation();
-                    }
+                .id("ext-notification-show")
+                .debug_selector(|| "ext-notification-show".into())
+                .cursor_pointer()
+                .ml(px(5. * s))
+                .text_color(link_fg)
+                .underline()
+                .hover(move |d| d.text_color(link_active))
+                .child("Show")
+                .on_click(cx.listener(move |wb, _, _, cx| wb.set_extensions_query(&target, cx)))
+        });
+        let message_container = div()
+            .flex()
+            .pl(px(4. * s))
+            .flex_1()
+            .min_w(px(200. * s))
+            .child(div().flex_none().pr(px(5. * s)).pt(px(2. * s)).child(icon(glyph, 16. * s, color(cx, tint))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_baseline()
+                    .text_size(px(13. * s))
+                    .text_color(color(cx, "sideBar.foreground"))
+                    .child(status.message)
+                    .children(show),
+            );
+        let btn_hover = color(cx, "button.hoverBackground");
+        let action = status.action.map(|label| {
+            div()
+                .id("ext-notification-action")
+                .debug_selector(|| "ext-notification-action".into())
+                .cursor_pointer()
+                .px(px(6. * s))
+                .py(px(1. * s))
+                .rounded(px(2. * s))
+                .text_size(px(11. * s))
+                .text_color(color(cx, "button.foreground"))
+                .bg(color(cx, "button.background"))
+                .whitespace_nowrap()
+                .hover(move |d| d.bg(btn_hover))
+                .child(label)
+                .on_click(cx.listener(|wb, _, window, cx| {
+                    wb.run_command("workbench.action.restartExtensionHost", window, cx);
                 }))
-                .child(self.extensions.input.clone())
-                .children(popup)
-                .child(
-                    div()
-                        .absolute()
-                        .right(px(3. * s))
-                        .top(px(4. * s))
-                        .flex()
-                        .gap(px(2. * s))
-                        .child(clear)
-                        .child(filter),
-                ),
+        });
+        let dismiss_hover = color(cx, "toolbar.hoverBackground");
+        let key = status.key;
+        let dismiss = div()
+            .id("ext-notification-dismiss")
+            .debug_selector(|| "ext-notification-dismiss".into())
+            .cursor_pointer()
+            .p(px(2. * s))
+            .rounded(px(2. * s))
+            .hover(move |d| d.bg(dismiss_hover))
+            .tooltip(crate::find_widget::tooltip("Dismiss"))
+            .child(icon("close", 16. * s, color(cx, "icon.foreground")))
+            .on_click(cx.listener(move |wb, _, _, cx| wb.dismiss_extensions_notification(key.clone(), cx)));
+        let actions = div()
+            .flex()
+            .items_center()
+            .gap(px(4. * s))
+            .ml(px(24. * s))
+            .children(action)
+            .child(dismiss);
+        Some(
+            div()
+                .debug_selector(|| "ext-notification".into())
+                .mt(px(10. * s))
+                .flex()
+                .flex_wrap()
+                .items_start()
+                .gap_y(px(4. * s))
+                .child(message_container)
+                .child(actions),
         )
     }
 
@@ -342,6 +438,7 @@ impl Workbench {
         let s = ui_scale(cx);
         let id = entry.id.as_str();
         let state = status(id, cx);
+        let deprecated = entry.deprecated || self.extensions.details.get(id).is_some_and(|d| d.deprecated);
         let (narrow, mini) = (width <= NARROW, width <= MINI);
         let selected = self.extensions.selected.as_ref().is_some_and(|(p, i)| *p == pane && i == id);
         let hover = color(cx, "list.hoverBackground");
@@ -369,7 +466,7 @@ impl Workbench {
                 .flex()
                 .map(|d| if narrow { d.items_start().pt(px(10. * s)) } else { d.items_center() })
                 .mr(px(gap * s))
-                .child(part("icon", id).size(px(size * s)).when(state.disabled, |d| d.opacity(0.5)).child(image))
+                .child(part("icon", id).size(px(size * s)).when(state.disabled && !selected, |d| d.opacity(0.5)).child(image))
         });
 
         let gallery_numbers = !state.installed && !entry.unavailable;
@@ -418,7 +515,7 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(entry.deprecated, |d| d.line_through())
+                    .when(deprecated, |d| d.line_through())
                     .child(entry.display_name.clone()),
             )
             .when(state.restart, |d| {
@@ -445,7 +542,13 @@ impl Workbench {
             .items_center()
             .when(verified, |d| {
                 let tint = color(cx, "extensionIcon.verifiedForeground");
-                d.child(part("verified", id).flex_none().mr(px(2. * s)).child(icon("verified-filled", 14. * s, tint)))
+                d.child(
+                    part("verified", id)
+                        .flex_none()
+                        .mr(px(2. * s))
+                        .when(state.disabled && !selected, |d| d.opacity(0.5))
+                        .child(icon("verified-filled", 14. * s, tint)),
+                )
             })
             .child(
                 part("publisher", id)
@@ -544,6 +647,8 @@ impl Workbench {
                     d.hover(move |d| d.bg(hover))
                 }
             })
+            .children(state.disabled.then(|| part("disabled", id)))
+            .children(deprecated.then(|| part("deprecated", id)))
             .children(picture)
             .child(div().flex_1().min_w_0().h_full().flex().flex_col().justify_center().child(header).child(description).child(footer))
             .on_click(cx.listener(move |wb, ev: &gpui::ClickEvent, window, cx| {

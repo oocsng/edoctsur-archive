@@ -15,7 +15,10 @@ use crate::app::Workbench;
 use crate::context_menu::{ContextMenu, MenuAction, MenuEntry};
 use crate::dialog::show_dialog;
 use crate::editor_area::TabContent;
-use crate::extensions::{InstalledExtensions, InstalledGlobal, auto_update_all, epoch_seconds, publisher_names, publisher_of};
+use crate::extensions::{
+    InstalledExtensions, InstalledGlobal, auto_restart, auto_update_all, dismissed_notifications,
+    epoch_seconds, publisher_names, publisher_of, set_dismissed_notifications,
+};
 use crate::notifications::Severity;
 use crate::quick_input::{QuickAction, QuickItem};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -44,6 +47,29 @@ pub(crate) struct PaneData {
     pub(crate) pane: Pane,
     pub(crate) entries: Rc<Vec<Entry>>,
     pub(crate) message: Option<(Severity, String)>,
+}
+
+/// Code-OSS `IExtensionsNotification`: the single highest-priority banner shown under the search box.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExtensionNotification {
+    pub(crate) key: String,
+    pub(crate) message: &'static str,
+    pub(crate) severity: Severity,
+    pub(crate) extensions: Vec<String>,
+    pub(crate) query: Option<&'static str>,
+    pub(crate) action: Option<&'static str>,
+}
+
+impl ExtensionNotification {
+    pub(crate) fn query_string(&self) -> String {
+        self.query.map(str::to_string).unwrap_or_else(|| {
+            self.extensions
+                .iter()
+                .map(|id| format!("@id:{id}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    }
 }
 
 /// The Open VSX results behind the Marketplace and Popular panes.
@@ -261,6 +287,7 @@ impl Workbench {
         let recommended = list::text_of(&query).is_empty() || query.contains("@recommended");
         if panes.iter().any(|p| p.lists_gallery())
             && !query.contains("@recommended")
+            && list::id_filters(&query).is_empty()
             && self.extensions.results.asked.as_ref() != Some(&list::gallery_query(&query))
         {
             self.extensions.results = Results { asked: Some(list::gallery_query(&query)), ..Results::default() };
@@ -475,6 +502,88 @@ impl Workbench {
         }
     }
 
+    /// Code-OSS `computeExtensionsNotifications`, in its exact priority order for the kinds
+    /// our data can produce: restart required (when `extensions.autoRestart` is off), deprecated.
+    pub(crate) fn compute_extensions_notifications(&self, cx: &App) -> Vec<ExtensionNotification> {
+        let Some(installed) = installed_global(cx) else { return Vec::new() };
+        let state = installed.read(cx);
+        let mut notifications = Vec::new();
+
+        if !auto_restart(cx) {
+            let mut restart: Vec<String> = state
+                .all()
+                .iter()
+                .filter(|e| state.needs_restart(&e.id, cx))
+                .map(|e| e.id.to_ascii_lowercase())
+                .collect();
+            restart.sort();
+            if !restart.is_empty() {
+                notifications.push(ExtensionNotification {
+                    key: format!("restartRequired:{}", restart.join("-")),
+                    message: "All extensions require a restart to apply updates.",
+                    severity: Severity::Info,
+                    extensions: restart,
+                    query: Some("@restartrequired"),
+                    action: Some("Restart Extensions"),
+                });
+            }
+        }
+
+        let mut deprecated: Vec<String> = state
+            .all()
+            .iter()
+            .filter(|e| self.extensions.details.get(&e.id).is_some_and(|d| d.deprecated) && state.is_enabled(&e.id, cx))
+            .map(|e| e.id.to_ascii_lowercase())
+            .collect();
+        deprecated.sort();
+        if !deprecated.is_empty() {
+            notifications.push(ExtensionNotification {
+                key: format!("deprecatedExtensions:{}", deprecated.join("-")),
+                message: "Deprecated extensions detected. Review them and migrate to alternatives.",
+                severity: Severity::Warning,
+                extensions: deprecated,
+                query: None,
+                action: None,
+            });
+        }
+
+        notifications
+    }
+
+    /// Code-OSS `updateExtensionsNotificaiton` / `getExtensionsNotification`: prunes stale
+    /// dismissed keys and returns the first computed notification if it has not been dismissed.
+    pub(crate) fn extensions_notification(&self, cx: &mut App) -> Option<ExtensionNotification> {
+        let computed = self.compute_extensions_notifications(cx);
+        let mut kept = Vec::new();
+        let mut shown = None;
+        if let Some(first) = computed.first() {
+            for key in dismissed_notifications(cx) {
+                if computed.iter().any(|n| n.key == key) {
+                    kept.push(key);
+                }
+            }
+            if !kept.contains(&first.key) {
+                shown = Some(first.clone());
+            }
+        }
+        set_dismissed_notifications(&kept, cx);
+        shown
+    }
+
+    pub(crate) fn dismiss_extensions_notification(&mut self, key: String, cx: &mut Context<Self>) {
+        let mut keys = dismissed_notifications(cx);
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+        set_dismissed_notifications(&keys, cx);
+        if self.extensions_notification(cx).is_none()
+            && list::is_restart_required_query(&self.extensions.input.read(cx).text())
+        {
+            self.set_extensions_query("", cx);
+        }
+        cx.notify();
+    }
+
     /// The panes of the current query and what each lists.
     pub(crate) fn extension_panes(&mut self, cx: &mut Context<Self>) -> Vec<PaneData> {
         let Some(installed) = installed_global(cx) else { return Vec::new() };
@@ -566,6 +675,26 @@ impl Workbench {
                     Pane::WorkspaceRecommendations => recommended().collect(),
                     Pane::OtherRecommendations => Vec::new(),
                     Pane::Deprecated => rows(&|e| self.extensions.details.get(&e.id).is_some_and(|d| d.deprecated)),
+                    Pane::RestartRequired => {
+                        let mut found: Vec<Entry> = state
+                            .all()
+                            .iter()
+                            .filter(|e| state.needs_restart(&e.id, cx) && in_category(e))
+                            .map(Entry::installed)
+                            .filter(|e| e.matches(&text))
+                            .collect();
+                        found.sort_by_cached_key(|e| e.display_name.to_lowercase());
+                        found
+                    }
+                    Pane::Marketplace if !list::id_filters(query).is_empty() => {
+                        let wanted = list::id_filters(query);
+                        state
+                            .all()
+                            .iter()
+                            .filter(|e| wanted.contains(&e.id))
+                            .map(Entry::installed)
+                            .collect()
+                    }
                     Pane::Marketplace if query.contains("@recommended") => {
                         recommended().filter(|r| r.matches(&text)).collect()
                     }

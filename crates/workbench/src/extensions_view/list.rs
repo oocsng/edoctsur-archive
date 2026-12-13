@@ -20,6 +20,7 @@ pub(crate) enum Pane {
     OtherRecommendations,
     Marketplace,
     Deprecated,
+    RestartRequired,
 }
 
 impl Pane {
@@ -40,6 +41,7 @@ impl Pane {
             Pane::OtherRecommendations => "Other Recommendations",
             Pane::Marketplace => "Marketplace",
             Pane::Deprecated => "Deprecated",
+            Pane::RestartRequired => "Restart Required",
         }
     }
 
@@ -222,6 +224,42 @@ fn has(value: &str, tag: &str) -> bool {
     value.split_whitespace().any(|w| w.eq_ignore_ascii_case(tag))
 }
 
+/// Code-OSS `ExtensionsListView.isRestartRequiredQuery`.
+pub(crate) fn is_restart_required_query(query: &str) -> bool {
+    query.to_ascii_lowercase().contains("@restartrequired")
+}
+
+/// Lowercased extension ids named by `@id:<publisher>.<name>` tokens in `query`.
+pub(crate) fn id_filters(query: &str) -> Vec<String> {
+    query
+        .split_whitespace()
+        .filter_map(|w| w.get(..4).filter(|p| p.eq_ignore_ascii_case("@id:")).map(|_| &w[4..]))
+        .filter(|id| id.contains('.'))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// Code-OSS `searchMarketplaceExtensionsContextKey`: true when searching the gallery rather than local views.
+pub(crate) fn is_marketplace_search(query: &str) -> bool {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("@recommended") {
+        return false;
+    }
+    let (value, _) = split_sort(trimmed);
+    let (value, category) = split_category(&value);
+    if value.is_empty() && category.is_none() {
+        return false;
+    }
+    !(has(&value, "@builtin")
+        || has(&value, "@deprecated")
+        || has(&value, "@installed")
+        || has(&value, "@enabled")
+        || has(&value, "@disabled")
+        || has(&value, "@updates")
+        || has(&value, "@outdated")
+        || is_restart_required_query(&value))
+}
+
 /// The query's free text, lowercase: every `@word` left out.
 pub(crate) fn text_of(query: &str) -> String {
     split_category(query)
@@ -251,6 +289,8 @@ pub(crate) fn panes(query: &str, has_user_extensions: bool) -> Vec<Pane> {
         }
     } else if has(&value, "@deprecated") {
         vec![Pane::Deprecated]
+    } else if is_restart_required_query(&value) {
+        vec![Pane::RestartRequired]
     } else if has(&value, "@installed") {
         vec![Pane::Installed]
     } else if has(&value, "@enabled") {

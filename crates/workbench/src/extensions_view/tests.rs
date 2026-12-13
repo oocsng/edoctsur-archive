@@ -1128,3 +1128,160 @@ fn keybindings_filter_by_extension_name_and_source(cx: &mut TestAppContext) {
     let all = rows(&mut f, "@source:extension");
     assert!(all.iter().all(|r| r.1 == "Extension") && all.iter().any(|r| r.0 == "keys.run"));
 }
+
+#[gpui::test]
+fn restart_required_notification_banner(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "alpha", "1.0.0", code());
+        put(user, "beta", "1.0.0", code());
+    });
+    f.eh.update(f.cx, |s, cx| s.fire("*", cx));
+    f.ready();
+    f.eh.update(f.cx, |s, _| {
+        s.mark_activated("acme.alpha");
+        s.mark_activated("acme.beta");
+    });
+    f.open_view();
+    assert!(!f.shown("ext-notification"));
+
+    // Disabling a running extension shows Code-OSS's notification container, not the old link row.
+    f.set_enabled("acme.alpha", false);
+    assert!(!f.shown("ext-restart-required"), "old link row must be gone");
+    assert!(f.shown("ext-notification"), "notification banner must show");
+    assert!(f.shown("ext-notification-show"));
+    assert!(f.shown("ext-notification-action"));
+    assert!(f.shown("ext-notification-dismiss"));
+
+    // "Show" searches @restartrequired and keeps the banner visible.
+    f.click("ext-notification-show");
+    f.cx.executor().advance_clock(Duration::from_millis(500));
+    f.cx.run_until_parked();
+    let input = f.wb.read_with(f.cx, |wb, cx| wb.extensions.input.read(cx).text());
+    assert_eq!(input, "@restartrequired");
+    assert_eq!(f.rows(), [("Restart Required", vec!["acme.alpha".to_string()])]);
+    assert!(f.shown("ext-notification"));
+
+    // Marketplace search hides the banner; clearing brings it back.
+    f.query("rust");
+    assert!(!f.shown("ext-notification"));
+    f.query("");
+    assert!(f.shown("ext-notification"));
+
+    // Dismissing stores the key and hides the banner until the set of extensions changes.
+    f.click("ext-notification-dismiss");
+    assert!(!f.shown("ext-notification"));
+    f.set_enabled("acme.beta", false);
+    assert!(f.shown("ext-notification"), "new key restartRequired:acme.alpha-acme.beta re-shows banner");
+
+    // Clicking "Show" then "Restart Extensions" restarts the host, hides banner, and clears @restartrequired.
+    f.click("ext-notification-show");
+    f.cx.executor().advance_clock(Duration::from_millis(500));
+    f.cx.run_until_parked();
+    assert_eq!(f.rows(), [("Restart Required", vec!["acme.alpha".to_string(), "acme.beta".to_string()])]);
+    f.click("ext-notification-action");
+    f.ready();
+    f.cx.run_until_parked();
+    assert!(!f.shown("ext-notification"));
+    let input_after = f.wb.read_with(f.cx, |wb, cx| wb.extensions.input.read(cx).text());
+    assert_eq!(input_after, "");
+}
+
+#[gpui::test]
+fn auto_restart_suppresses_restart_notification(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| put(user, "alpha", "1.0.0", code()));
+    f.cx.update(|_, cx| {
+        let on = json!({"extensions.autoRestart": true});
+        cx.set_global(crate::app::UserSettingsJson(on.as_object().cloned().unwrap()));
+    });
+    f.eh.update(f.cx, |s, cx| s.fire("*", cx));
+    f.ready();
+    f.eh.update(f.cx, |s, _| s.mark_activated("acme.alpha"));
+    f.open_view();
+    f.set_enabled("acme.alpha", false);
+    assert!(!f.shown("ext-notification"), "extensions.autoRestart suppresses restart notification");
+    assert!(!f.shown("activity-badge"), "extensions.autoRestart suppresses restart badge");
+}
+
+#[gpui::test]
+fn deprecated_notification_priority_and_show(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "alpha", "1.0.0", code());
+        put(user, "beta", "1.0.0", code());
+    });
+    f.details("alpha", false, false, json!({"deprecated": true}));
+    f.details("beta", false, false, json!({"deprecated": false}));
+    f.eh.update(f.cx, |s, cx| s.fire("*", cx));
+    f.ready();
+    f.eh.update(f.cx, |s, _| s.mark_activated("acme.beta"));
+    f.open_view();
+    // Populate details via @deprecated, then return to default view.
+    f.query("@deprecated");
+    f.query("");
+    assert!(f.shown("ext-notification"), "enabled deprecated extension shows warning notification");
+    assert!(f.shown("ext-notification-show"));
+    assert!(!f.shown("ext-notification-action"), "deprecated notification has no action button");
+
+    // "Show" searches @id:acme.alpha and lists acme.alpha while keeping banner visible.
+    f.click("ext-notification-show");
+    f.cx.executor().advance_clock(Duration::from_millis(500));
+    f.cx.run_until_parked();
+    let input = f.wb.read_with(f.cx, |wb, cx| wb.extensions.input.read(cx).text());
+    assert_eq!(input, "@id:acme.alpha");
+    assert_eq!(f.rows()[0].1, vec!["acme.alpha".to_string()]);
+    assert!(f.shown("ext-notification"));
+
+    // Restart required has higher priority than deprecated; dismissing it does not fall through.
+    f.query("");
+    f.set_enabled("acme.beta", false);
+    assert!(f.shown("ext-notification-action"), "restart required takes priority over deprecated");
+    f.click("ext-notification-dismiss");
+    assert!(!f.shown("ext-notification"), "dismissing top notification hides banner without falling through");
+}
+
+#[gpui::test]
+fn row_dimming_waits_for_restart_and_marks_deprecated(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "alpha", "1.0.0", code());
+        put(user, "beta", "1.0.0", code());
+    });
+    f.details("alpha", false, false, json!({"deprecated": false}));
+    f.details("beta", false, false, json!({"deprecated": true}));
+    f.eh.update(f.cx, |s, cx| s.fire("*", cx));
+    f.ready();
+    // Only alpha is activated; beta is not running.
+    f.eh.update(f.cx, |s, _| s.mark_activated("acme.alpha"));
+    f.open_view();
+    f.query("@deprecated");
+    f.query("");
+
+    f.set_enabled("acme.alpha", false);
+    f.set_enabled("acme.beta", false);
+    assert!(!f.shown("ext-disabled:acme.alpha"), "running disabled extension stays undimmed until restart");
+    assert!(f.shown("ext-disabled:acme.beta"), "non-running disabled extension dims immediately");
+    assert!(f.shown("ext-deprecated:acme.beta"), "deprecated installed extension carries deprecated marker");
+
+    // After restarting the extension host, alpha is no longer running and dims.
+    f.wb.update_in(f.cx, |wb, window, cx| {
+        wb.run_command("workbench.action.restartExtensionHost", window, cx);
+    });
+    f.ready();
+    f.cx.run_until_parked();
+    assert!(f.shown("ext-disabled:acme.alpha"), "disabled extension dims after restart");
+}
+
+#[gpui::test]
+fn restart_required_query_lists_only_extensions_needing_restart(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "alpha", "1.0.0", code());
+        put(user, "beta", "1.0.0", code());
+    });
+    f.eh.update(f.cx, |s, cx| s.fire("*", cx));
+    f.ready();
+    f.eh.update(f.cx, |s, _| s.mark_activated("acme.alpha"));
+    f.open_view();
+    f.set_enabled("acme.alpha", false);
+    f.query("@RestartRequired");
+    assert_eq!(f.rows(), [("Restart Required", vec!["acme.alpha".to_string()])]);
+    f.query("@restartrequired beta");
+    assert_eq!(f.rows(), [("Restart Required", vec![])]);
+}
