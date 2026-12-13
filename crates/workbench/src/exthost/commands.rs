@@ -207,6 +207,16 @@ pub fn execute(
         }
     }
 
+    // Takes arguments, which `run_builtin` has no room for.
+    if id == "workbench.extensions.installExtension" {
+        let Some(extension) = args.first().and_then(Value::as_str) else {
+            return Task::ready(Err(format!("command '{id}' needs an extension id")));
+        };
+        let pre_release = args.get(1).is_some_and(|options| options["installPreReleaseVersion"] == true);
+        let task = wb.install_by_id(extension, pre_release, cx);
+        return cx.spawn(async move |_, _| task.await.map(|()| Value::Null));
+    }
+
     if run_builtin(id, wb, window, cx) {
         return Task::ready(Ok(Value::Null));
     }

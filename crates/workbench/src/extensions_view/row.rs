@@ -3,6 +3,7 @@ use super::list::{Entry, Pane, install_count, rating_label};
 use super::{PaneData, installed_global};
 use crate::app::Workbench;
 use crate::colors::color;
+use crate::exthost::ExtHostGlobal;
 use crate::icons::icon;
 use crate::notifications::Severity;
 use crate::scale::ui_scale;
@@ -26,6 +27,8 @@ struct Status {
     outdated: bool,
     disabled: bool,
     restart: bool,
+    /// Milliseconds the running host took to activate it.
+    activation: Option<u64>,
 }
 
 fn status(id: &str, cx: &Context<Workbench>) -> Status {
@@ -38,6 +41,7 @@ fn status(id: &str, cx: &Context<Workbench>) -> Status {
         outdated: state.outdated().iter().any(|m| m.id == id),
         disabled: here && !state.is_enabled(id, cx),
         restart: here && state.needs_restart(id, cx),
+        activation: cx.try_global::<ExtHostGlobal>().and_then(|g| g.0.read(cx).activation(id).map(|a| a.total())),
     }
 }
 
@@ -235,7 +239,10 @@ impl Workbench {
         let PaneData { pane, entries, message } = data;
         let title = pane.title();
         let empty = entries.is_empty() && message.is_none();
-        let open = single || (!self.extensions.collapsed.contains(&pane) && !(empty && pane.hides_when_empty()));
+        // Code-OSS `DefaultRecommendedExtensionsView` only folds away while nothing is installed.
+        let folds = pane.hides_when_empty()
+            && !(pane == Pane::Recommended && installed_global(cx).is_some_and(|i| i.read(cx).all().iter().any(|e| !e.builtin)));
+        let open = single || (!self.extensions.collapsed.contains(&pane) && !(empty && folds));
         let count = if pane.lists_gallery() {
             (self.extensions.results.total as usize).max(entries.len())
         } else {
@@ -257,6 +264,7 @@ impl Workbench {
             .text_color(fg)
             .hover(move |d| d.bg(hover))
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16. * s, fg).mx(px(2. * s)))
+            .children(open.then(|| part("open", title)))
             .child(div().flex_1().min_w_0().truncate().child(title))
             .children(self.render_pane_actions(pane, cx))
             .child(
@@ -288,7 +296,8 @@ impl Workbench {
             .flex_col()
             .min_h_0()
             .when(!single, |d| d.child(header));
-        if !open {
+        // Open with nothing in it, the body is 0 high, as `maximumBodySize` 0.
+        if !open || empty {
             return section.flex_none();
         }
         section.style().flex_grow = Some(pane.weight());
@@ -364,6 +373,17 @@ impl Workbench {
         });
 
         let gallery_numbers = !state.installed && !entry.unavailable;
+        let activation = state.activation.filter(|_| state.installed).map(|ms| {
+            part("activation", id)
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(2. * s))
+                .text_size(px(11. * s))
+                .text_color(dim)
+                .child(icon("history", 11. * s, dim))
+                .child(format!("{ms}ms"))
+        });
         let installs = install_count(entry.downloads).filter(|_| gallery_numbers).map(|count| {
             part("installs", id)
                 .flex_none()
@@ -405,6 +425,7 @@ impl Workbench {
                 d.child(part("restart", id).flex_none().ml(px(8. * s)).text_size(px(11. * s)).text_color(dim).child("Restart Required"))
             })
             .child(div().flex_1())
+            .children(activation)
             .children(installs)
             .children(rating);
 
@@ -433,7 +454,7 @@ impl Workbench {
                     .text_size(px(11. * s))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(dim)
-                    .child(entry.publisher.clone()),
+                    .child(entry.publisher_name.clone()),
             );
 
         let mut footer = div().h(px(24. * s)).pt(px(2. * s)).pr(px(2. * s)).flex().items_center().overflow_hidden().child(publisher);
@@ -525,8 +546,10 @@ impl Workbench {
             })
             .children(picture)
             .child(div().flex_1().min_w_0().h_full().flex().flex_col().justify_center().child(header).child(description).child(footer))
-            .on_click(cx.listener(move |wb, _, _, cx| {
+            .on_click(cx.listener(move |wb, ev: &gpui::ClickEvent, window, cx| {
                 wb.extensions.selected = Some(select.clone());
+                // A double click pins the tab, as a list's `openOnSingleClick`.
+                wb.open_extension(&select.1, ev.click_count() < 2, window, cx);
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |wb, ev: &gpui::MouseDownEvent, window, cx| {

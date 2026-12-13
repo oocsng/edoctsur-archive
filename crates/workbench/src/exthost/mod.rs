@@ -148,6 +148,23 @@ fn default_starter(
     })
 }
 
+/// `$onDidActivateExtension`'s numbers, in milliseconds.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Activation {
+    pub(crate) load: u64,
+    pub(crate) call: u64,
+    pub(crate) startup: bool,
+    /// The activation event, and the extension it activated for.
+    pub(crate) event: String,
+    pub(crate) by: String,
+}
+
+impl Activation {
+    pub(crate) fn total(&self) -> u64 {
+        self.load + self.call
+    }
+}
+
 pub struct ExtHostService {
     starter: Starter,
     data_dir: PathBuf,
@@ -160,6 +177,8 @@ pub struct ExtHostService {
     /// What the running host was given, by lowercased id.
     host_extensions: HashMap<String, PathBuf>,
     activated: HashSet<String>,
+    activation: HashMap<String, Activation>,
+    runtime_errors: HashMap<String, Vec<String>>,
     delta_version: u64,
     crash_tracker: CrashTracker,
     missing_notified: bool,
@@ -190,6 +209,8 @@ impl ExtHostService {
             requested: Vec::new(),
             host_extensions: HashMap::new(),
             activated: HashSet::new(),
+            activation: HashMap::new(),
+            runtime_errors: HashMap::new(),
             delta_version: 1,
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
@@ -228,6 +249,8 @@ impl ExtHostService {
             requested: Vec::new(),
             host_extensions: HashMap::new(),
             activated: HashSet::new(),
+            activation: HashMap::new(),
+            runtime_errors: HashMap::new(),
             delta_version: 1,
             crash_tracker: CrashTracker::new(),
             missing_notified: false,
@@ -445,6 +468,40 @@ impl ExtHostService {
         }
     }
 
+    /// How long activating `id` took, while this host runs.
+    pub(crate) fn activation(&self, id: &str) -> Option<&Activation> {
+        self.activation.get(&id.to_lowercase())
+    }
+
+    pub(crate) fn set_activation(&mut self, id: &str, activation: Activation) {
+        self.activation.insert(id.to_lowercase(), activation);
+    }
+
+    pub(crate) fn runtime_errors(&self, id: &str) -> &[String] {
+        self.runtime_errors.get(&id.to_lowercase()).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn add_runtime_error(&mut self, id: &str, message: String) {
+        self.runtime_errors.entry(id.to_lowercase()).or_default().push(message);
+    }
+
+    /// True when the running host has started activating `id`.
+    pub(crate) fn has_started(&self, id: &str) -> bool {
+        let id = id.to_lowercase();
+        self.host_extensions.contains_key(&id) && (self.activated.contains(&id) || self.activation.contains_key(&id))
+    }
+
+    /// True when the running host was given `id`.
+    pub(crate) fn hosts(&self, id: &str) -> bool {
+        self.host_extensions.contains_key(&id.to_lowercase())
+    }
+
+    fn forget_activations(&mut self) {
+        self.activated.clear();
+        self.activation.clear();
+        self.runtime_errors.clear();
+    }
+
     /// The host has started activating `id`, so it can't be removed without a restart.
     pub fn mark_activated(&mut self, id: &str) {
         self.activated.insert(id.to_lowercase());
@@ -638,7 +695,7 @@ impl ExtHostService {
         self.generation += 1;
         self.state = HostState::Stopped;
         self.host_extensions.clear();
-        self.activated.clear();
+        self.forget_activations();
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();
@@ -723,7 +780,7 @@ impl ExtHostService {
             .iter()
             .map(|e| (e.id.to_lowercase(), e.dir.clone()))
             .collect();
-        self.activated.clear();
+        self.forget_activations();
         self.delta_version = 1;
 
         let data = init_data(&InitParams {
@@ -914,7 +971,7 @@ impl ExtHostService {
         self.state = HostState::Stopped;
         self.handle = None;
         self.host_extensions.clear();
-        self.activated.clear();
+        self.forget_activations();
         self.last_configuration_data = None;
         self._event_task = None;
         self.documents.reset_host_state();

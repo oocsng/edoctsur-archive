@@ -89,6 +89,8 @@ pub struct Meta {
     /// When this version was published (ISO 8601).
     pub published: Option<String>,
     pub pre_release: bool,
+    /// The publisher's display name, when the answer gives one other than the namespace.
+    pub publisher_name: Option<String>,
 }
 
 /// What Open VSX knows about one extension: every version this build can install, newest first.
@@ -217,6 +219,7 @@ pub(crate) fn newest(
     }
 
     // The newest one that fits is somewhere below; only the query lists `preRelease` per version.
+    let named = publisher_name(&id_lower, &top);
     // shortcut: platform builds are searched before universal ones, so a history that moved
     // from platform builds to universal ones gives the older release; compare both then.
     let query_id = format!("{namespace}.{name}").replace('+', "%2B");
@@ -233,7 +236,7 @@ pub(crate) fn newest(
                 let release = version["preRelease"] != true;
                 has_release |= release;
                 if (release || pre_release) && compatible(version) {
-                    return meta(id_lower, version);
+                    return meta(id_lower, version).map(|found| Meta { publisher_name: named, ..found });
                 }
             }
             offset += versions.len() as u64;
@@ -265,6 +268,15 @@ fn target_platform(meta: &Value) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
+/// `namespaceDisplayName`, unless it only repeats the namespace, as the version list does.
+pub(crate) fn publisher_name(id: &str, meta: &Value) -> Option<String> {
+    let namespace = id.split('.').next().unwrap_or(id);
+    meta["namespaceDisplayName"]
+        .as_str()
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case(namespace))
+        .map(str::to_string)
+}
+
 fn meta(id: String, meta: &Value) -> Result<Meta, String> {
     let version = meta["version"]
         .as_str()
@@ -286,6 +298,7 @@ fn meta(id: String, meta: &Value) -> Result<Meta, String> {
         target_platform: target_platform(meta),
         published: meta["timestamp"].as_str().map(str::to_string),
         pre_release: meta["preRelease"] == true,
+        publisher_name: publisher_name(&id, meta),
         id,
     })
 }
@@ -409,6 +422,24 @@ pub(crate) mod tests {
         let meta = newest("acme.demo", &|| panic!("channel asked"), &fetch).unwrap();
         assert_eq!(meta.version, "2.0.0");
         assert_eq!(asked.take(), [WIN, PLAIN]);
+    }
+
+    #[test]
+    fn the_publisher_name_comes_from_the_top_answer_not_the_version_list() {
+        let asked = RefCell::new(Vec::new());
+        let versions = list("universal", 0);
+        let named = |name: &str, version: String| version.replacen('{', &format!(r#"{{"namespaceDisplayName":"{name}","#), 1);
+        let empty = list("win32-x64", 0);
+        let pages = [
+            (&*empty, page(0, &[])),
+            (PLAIN, named("Acme Co", build("3.0.0", true, "universal"))),
+            (&*versions, page(2, &[build("3.0.0", true, "universal"), named("acme", build("1.5.0", false, "universal"))])),
+        ];
+        let fetch = recorded(&pages, &asked);
+        let meta = latest("acme.demo", false, &fetch).unwrap();
+        assert_eq!((meta.version.as_str(), meta.publisher_name.as_deref()), ("1.5.0", Some("Acme Co")));
+        // The list repeats the namespace, which says nothing.
+        assert_eq!(listing("acme.demo", &fetch).unwrap().versions[0].publisher_name, None);
     }
 
     #[test]

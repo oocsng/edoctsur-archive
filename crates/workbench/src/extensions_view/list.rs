@@ -70,6 +70,8 @@ pub(crate) struct Entry {
     pub(crate) display_name: String,
     pub(crate) description: String,
     pub(crate) publisher: String,
+    /// What is shown for `publisher`, the namespace.
+    pub(crate) publisher_name: String,
     pub(crate) version: String,
     pub(crate) icon_file: Option<PathBuf>,
     pub(crate) icon_url: Option<String>,
@@ -94,6 +96,7 @@ impl Entry {
             display_name,
             description: text("description"),
             publisher: text("publisher"),
+            publisher_name: text("publisher"),
             version: text("version"),
             icon_file: e.manifest["icon"].as_str().map(|icon| e.dir.join(icon)).filter(|p| p.is_file()),
             name,
@@ -108,6 +111,7 @@ impl Entry {
             id,
             display_name: g.display_name,
             description: g.description,
+            publisher_name: g.publisher_name,
             publisher: g.publisher,
             version: g.version,
             icon_url: g.icon,
@@ -127,6 +131,16 @@ impl Entry {
             .iter()
             .any(|field| field.to_lowercase().contains(text))
     }
+}
+
+/// `x` of the query's `publisher:"x"` (or `publisher:x`).
+pub(crate) fn publisher_filter(query: &str) -> Option<&str> {
+    let rest = &query[query.find("publisher:")? + "publisher:".len()..];
+    let name = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next(),
+        None => rest.split(' ').next(),
+    };
+    name.filter(|n| !n.is_empty())
 }
 
 /// The query without `@sort:x`, and `x`.

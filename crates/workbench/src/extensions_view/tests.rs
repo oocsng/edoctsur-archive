@@ -9,29 +9,29 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-const API: &str = "https://open-vsx.org/api";
+pub(super) const API: &str = "https://open-vsx.org/api";
 
-fn search_url(query: &str, sort: &str) -> String {
+pub(super) fn search_url(query: &str, sort: &str) -> String {
     format!("{API}/-/search?query={query}&size=50&offset=0&sortBy={sort}&sortOrder=desc")
 }
 
-fn item(name: &str) -> Value {
+pub(super) fn item(name: &str) -> Value {
     json!({"namespace": "acme", "name": name, "displayName": format!("Ext {name}"), "description": "Does things.",
         "version": "1.0.0", "downloadCount": 1234567, "averageRating": 4.3, "reviewCount": 9, "verified": true, "files": {}})
 }
 
 impl Fixture<'_> {
-    fn page(&self, url: String, body: Value) {
+    pub(super) fn page(&self, url: String, body: Value) {
         self.pages.lock().unwrap().insert(url, body.to_string().into_bytes());
     }
 
-    fn results(&self, query: &str, sort: &str, names: &[&str]) {
+    pub(super) fn results(&self, query: &str, sort: &str, names: &[&str]) {
         let items: Vec<Value> = names.iter().map(|n| item(n)).collect();
         self.page(search_url(query, sort), json!({"totalSize": items.len(), "offset": 0, "extensions": items}));
     }
 
     /// What the v2 query answers for `acme.<name>`: `(version, pre_release)`, newest first.
-    fn versions(&self, name: &str, versions: &[(&str, bool)]) {
+    pub(super) fn versions(&self, name: &str, versions: &[(&str, bool)]) {
         let list: Vec<Value> = versions
             .iter()
             .map(|(v, pre)| json!({"version": v, "preRelease": pre, "verified": true, "timestamp": "2026-01-01T00:00:00Z", "files": {
@@ -48,7 +48,7 @@ impl Fixture<'_> {
         self.page(query("universal"), json!({"totalSize": list.len(), "extensions": list}));
     }
 
-    fn open_view(&mut self) {
+    pub(super) fn open_view(&mut self) {
         self.wb.update_in(self.cx, |wb, window, cx| {
             wb.extensions.icon_cache = std::env::temp_dir().join("edoctsur-test-icons");
             wb.layout.sidebar_width = Some(300.0);
@@ -58,40 +58,40 @@ impl Fixture<'_> {
     }
 
     /// Types into the focused search box and waits out the debounce.
-    fn query(&mut self, text: &str) {
+    pub(super) fn query(&mut self, text: &str) {
         self.wb.update(self.cx, |wb, cx| wb.set_extensions_query(text, cx));
         self.cx.run_until_parked();
         self.cx.executor().advance_clock(Duration::from_millis(500));
         self.cx.run_until_parked();
     }
 
-    fn panes(&mut self) -> Vec<PaneData> {
+    pub(super) fn panes(&mut self) -> Vec<PaneData> {
         self.wb.update(self.cx, |wb, cx| wb.extension_panes(cx))
     }
 
     /// `(title, ids)` of each pane, built-ins left out.
-    fn rows(&mut self) -> Vec<(&'static str, Vec<String>)> {
+    pub(super) fn rows(&mut self) -> Vec<(&'static str, Vec<String>)> {
         self.panes()
             .iter()
             .map(|p| (p.pane.title(), p.entries.iter().filter(|e| !e.id.starts_with("vscode.")).map(|e| e.id.clone()).collect()))
             .collect()
     }
 
-    fn entry(&mut self, id: &str) -> Entry {
+    pub(super) fn entry(&mut self, id: &str) -> Entry {
         self.panes().iter().flat_map(|p| p.entries.iter()).find(|e| e.id == id).cloned().unwrap_or_else(|| panic!("no row {id}"))
     }
 
-    fn click(&mut self, selector: &'static str) {
+    pub(super) fn click(&mut self, selector: &'static str) {
         let bounds = self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} not rendered"));
         self.cx.simulate_click(bounds.center(), Modifiers::none());
         self.cx.run_until_parked();
     }
 
-    fn shown(&mut self, selector: &'static str) -> bool {
+    pub(super) fn shown(&mut self, selector: &'static str) -> bool {
         self.cx.debug_bounds(selector).is_some()
     }
 
-    fn menu(&mut self) -> Vec<(String, bool)> {
+    pub(super) fn menu(&mut self) -> Vec<(String, bool)> {
         self.wb.read_with(self.cx, |wb, _| {
             wb.context_menu.as_ref().expect("a menu is open").entries.iter()
                 .map(|e| match e {
@@ -104,7 +104,7 @@ impl Fixture<'_> {
         })
     }
 
-    fn choose(&mut self, label: &str) {
+    pub(super) fn choose(&mut self, label: &str) {
         self.wb.update_in(self.cx, |wb, window, cx| {
             let menu = wb.context_menu.take().expect("a menu is open");
             let run = menu.entries.iter().filter_map(item_of).find(|(l, _)| l == label);
@@ -114,15 +114,15 @@ impl Fixture<'_> {
         self.cx.run_until_parked();
     }
 
-    fn notifications(&mut self) -> Vec<String> {
+    pub(super) fn notifications(&mut self) -> Vec<String> {
         self.wb.read_with(self.cx, |wb, _| wb.notifications.items.iter().map(|n| n.message.clone()).collect())
     }
 
-    fn asked(&self, part: &str) -> usize {
+    pub(super) fn asked(&self, part: &str) -> usize {
         self.asked.lock().unwrap().iter().filter(|u| u.contains(part)).count()
     }
 
-    fn folder_recommending(&mut self, ids: &[&str]) {
+    pub(super) fn folder_recommending(&mut self, ids: &[&str]) {
         let folder = self.dir.path().join("project");
         std::fs::create_dir_all(folder.join(".vscode")).unwrap();
         let body = format!("// comment\n{}", json!({"recommendations": ids}));
@@ -645,7 +645,7 @@ impl Fixture<'_> {
     }
 
     /// The items of the open menu's `parent` submenu.
-    fn submenu(&mut self, parent: &str) -> Vec<String> {
+    pub(super) fn submenu(&mut self, parent: &str) -> Vec<String> {
         self.wb.read_with(self.cx, |wb, _| {
             let menu = wb.context_menu.as_ref().expect("a menu is open");
             let entries = menu.entries.iter().find_map(|e| match e {
@@ -673,7 +673,7 @@ impl Fixture<'_> {
         self.cx.run_until_parked();
     }
 
-    fn ids(&mut self) -> Vec<String> {
+    pub(super) fn ids(&mut self) -> Vec<String> {
         self.rows().into_iter().flat_map(|(_, ids)| ids).collect()
     }
 
@@ -693,7 +693,7 @@ impl Fixture<'_> {
         self.cx.run_until_parked();
     }
 
-    fn typed(&mut self) -> String {
+    pub(super) fn typed(&mut self) -> String {
         self.wb.read_with(self.cx, |wb, cx| wb.extensions.input.read(cx).text())
     }
 
@@ -799,7 +799,7 @@ fn title_more_menu_matches_code_oss(cx: &mut TestAppContext) {
     f.click("ext-more");
     assert_eq!(f.labels(), [
         "Views", "Check for Extension Updates", "Update All Extensions", "Disable Auto Update for Extensions",
-        "Enable All Extensions", "Disable All Installed Extensions", "Start Extension Bisect", "Install from VSIX...",
+        "Enable All Extensions", "Disable All Installed Extensions", "Show Running Extensions", "Start Extension Bisect", "Install from VSIX...",
     ]);
     assert_eq!(f.offered("Update All Extensions"), Some(false));
     let anchor = f.wb.read_with(f.cx, |wb, _| wb.context_menu.as_ref().and_then(|m| m.anchor).map(|a| (a.owner, a.align_right)));
@@ -825,7 +825,7 @@ fn install_from_vsix_installs_the_picked_file(cx: &mut TestAppContext) {
     f.open_view();
     let file = f.dir.path().join("gamma.vsix");
     std::fs::write(&file, vsix(&[("extension/package.json", &manifest("gamma", "1.0.0", json!({})))])).unwrap();
-    f.wb.update(f.cx, |wb, _| wb.extensions.vsix_picked = Some(file));
+    f.wb.update(f.cx, |wb, _| wb.extensions.vsix_picked = vec![file]);
     f.click("ext-more");
     f.choose("Install from VSIX...");
     assert!(f.ids().contains(&"acme.gamma".to_string()));
@@ -1072,7 +1072,8 @@ fn installing_a_deprecated_extension_asks_first(cx: &mut TestAppContext) {
     assert!(!installed(&mut f));
     f.click("ext-install:acme.old");
     answer(&mut f, 1);
-    assert_eq!((f.typed().as_str(), installed(&mut f)), ("acme.new", false), "Open New One");
+    let editor = f.wb.read_with(f.cx, |wb, _| wb.area.model.active().and_then(|id| wb.area.model.get(id)).map(|t| t.title.clone()));
+    assert_eq!((editor.as_deref(), installed(&mut f)), (Some("Extension: acme.new"), false), "Open New One");
     f.query("acme");
     f.click("ext-install:acme.old");
     answer(&mut f, 0);

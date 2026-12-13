@@ -1677,13 +1677,27 @@ impl Workbench {
                     }
                 } else if q.prompt_box.is_some() {
                     let val = q.input.read(cx).text();
+                    let mut asked_id = false;
                     if let Some(closed) = self.quick.take() {
                         closed.files_cancel.store(true, Ordering::Relaxed);
+                        asked_id = self.extensions.id_input.take() == Some(closed.input.entity_id());
                         if let Some(prev) = closed.prev_focus {
                             window.focus(&prev, cx);
                         }
                     }
-                    self.submit_task_input_value(val, window, cx);
+                    if asked_id {
+                        let task = self.install_by_id(val.trim(), false, cx);
+                        cx.spawn_in(window, async move |this, cx| {
+                            if let Err(error) = task.await {
+                                let _ = this.update_in(cx, |wb, window, cx| {
+                                    wb.notify(crate::notifications::Severity::Error, error, vec![], window, cx);
+                                });
+                            }
+                        })
+                        .detach();
+                    } else {
+                        self.submit_task_input_value(val, window, cx);
+                    }
                 } else {
                     let idx = q.focus;
                     self.quick_accept(idx, window, cx);

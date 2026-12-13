@@ -4,10 +4,13 @@ use crate::editor_view::{EditorFont, SyntaxGlobal};
 use crate::scale::ui_scale;
 use edoctsur_syntax::{FontStyle, TokenStyle};
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, IntoElement, ParentElement, StrikethroughStyle, Styled,
-    StyledText, TextRun, UnderlineStyle, div, font, px,
+    AnyElement, App, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, ParentElement,
+    StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, div, font, img, prelude::FluentBuilder, px,
 };
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 // source: .cache/code-oss/src/vs/base/browser/ui/hover/hoverWidget.css
 const BLOCK_MARGIN_Y: f32 = 8.0;
@@ -36,7 +39,8 @@ pub(crate) struct Inline {
     pub bold: bool,
     pub italic: bool,
     pub code: bool,
-    pub link: bool,
+    /// The destination of the link this text is in.
+    pub link: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +51,9 @@ pub(crate) enum Block {
     List { ordered: bool, start: u64, items: Vec<Vec<Block>> },
     Quote(Vec<Block>),
     Rule,
+    /// Only from `parse_document`, as is `Table`, whose first row is the header.
+    Image { src: String, alt: String },
+    Table(Vec<Vec<Vec<Inline>>>),
 }
 
 enum Container {
@@ -57,6 +64,48 @@ enum Container {
     List { ordered: bool, start: u64, items: Vec<Vec<Block>> },
     Item { blocks: Vec<Block>, loose_inlines: Vec<Inline> },
     BlockQuote(Vec<Block>),
+    Table(Vec<Vec<Vec<Inline>>>),
+}
+
+/// `(src, alt)` of each `<img>` in `html`.
+fn img_tags(html: &str) -> Vec<(String, String)> {
+    let attribute = |tag: &str, name: &str| {
+        let lower = tag.to_ascii_lowercase();
+        let at = lower.match_indices(name).find(|(i, _)| lower[..*i].ends_with(char::is_whitespace))?.0;
+        let value = tag[at + name.len()..].trim_start().strip_prefix('=')?.trim_start();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+        Some(match quote {
+            Some(quote) => value[1..].split(quote).next()?.to_string(),
+            None => value.split(|c: char| c.is_whitespace() || c == '>').next()?.to_string(),
+        })
+    };
+    // `to_ascii_lowercase` keeps every byte offset.
+    html.to_ascii_lowercase()
+        .match_indices("<img")
+        .filter_map(|(at, _)| {
+            let tag = html[at..].split('>').next()?;
+            Some((attribute(tag, "src").filter(|s| !s.is_empty())?, attribute(tag, "alt").unwrap_or_default()))
+        })
+        .collect()
+}
+
+/// An image of its own: the paragraph it was in is split around it.
+fn push_image(stack: &mut Vec<Container>, src: String, alt: String) {
+    let image = Block::Image { src, alt: alt.clone() };
+    match stack.last_mut() {
+        Some(Container::Paragraph(inlines)) => {
+            let before = std::mem::take(inlines);
+            stack.pop();
+            if before.iter().any(|i| !i.text.trim().is_empty()) {
+                push_block(stack, Block::Paragraph(before));
+            }
+            push_block(stack, image);
+            stack.push(Container::Paragraph(Vec::new()));
+        }
+        Some(Container::Root(_) | Container::BlockQuote(_) | Container::Item { .. }) => push_block(stack, image),
+        // In a heading or a table cell only the text stands in for it.
+        _ => push_inline(stack, Inline { text: alt, bold: false, italic: false, code: false, link: None }),
+    }
 }
 
 fn push_inline_to_vec(out: &mut Vec<Inline>, inline: Inline) {
@@ -97,17 +146,50 @@ fn push_block(stack: &mut [Container], block: Block) {
 }
 
 pub(crate) fn parse(text: &str) -> Vec<Block> {
+    parse_with(text, false)
+}
+
+/// As `parse`, plus what a readme has: images (`<img>` too) and tables.
+pub(crate) fn parse_document(text: &str) -> Vec<Block> {
+    parse_with(text, true)
+}
+
+fn parse_with(text: &str, document: bool) -> Vec<Block> {
     let mut stack = vec![Container::Root(Vec::new())];
     let mut bold = 0u32;
     let mut italic = 0u32;
-    let mut link = 0u32;
+    let mut links: Vec<String> = Vec::new();
     let mut in_html_block = 0u32;
+    let mut html = String::new();
+    // `(src, alt)` while inside a markdown image.
+    let mut image: Option<(String, String)> = None;
+    let options = if document { Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH } else { Options::empty() };
 
-    for event in Parser::new_ext(text, Options::empty()) {
+    for event in Parser::new_ext(text, options) {
         if in_html_block > 0 {
             match event {
                 Event::Start(Tag::HtmlBlock) => in_html_block += 1,
-                Event::End(TagEnd::HtmlBlock) => in_html_block -= 1,
+                Event::End(TagEnd::HtmlBlock) => {
+                    in_html_block -= 1;
+                    if document && in_html_block == 0 {
+                        for (src, alt) in img_tags(&std::mem::take(&mut html)) {
+                            push_image(&mut stack, src, alt);
+                        }
+                    }
+                }
+                Event::Html(s) | Event::Text(s) => html.push_str(&s),
+                _ => {}
+            }
+            continue;
+        }
+        if let Some((_, alt)) = &mut image {
+            match event {
+                Event::Text(s) | Event::Code(s) => alt.push_str(&s),
+                Event::End(TagEnd::Image) => {
+                    if let Some((src, alt)) = image.take() {
+                        push_image(&mut stack, src, alt);
+                    }
+                }
                 _ => {}
             }
             continue;
@@ -160,7 +242,18 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                 }
                 Tag::Strong => bold += 1,
                 Tag::Emphasis => italic += 1,
-                Tag::Link { .. } => link += 1,
+                Tag::Link { dest_url, .. } => links.push(dest_url.into_string()),
+                Tag::Image { dest_url, .. } if document => image = Some((dest_url.into_string(), String::new())),
+                Tag::Table(_) => {
+                    flush_item_inlines(&mut stack);
+                    stack.push(Container::Table(Vec::new()));
+                }
+                Tag::TableHead | Tag::TableRow => {
+                    if let Some(Container::Table(rows)) = stack.last_mut() {
+                        rows.push(Vec::new());
+                    }
+                }
+                Tag::TableCell => stack.push(Container::Paragraph(Vec::new())),
                 _ => {}
             },
             Event::End(tag) => match tag {
@@ -215,7 +308,22 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                 }
                 TagEnd::Strong => bold = bold.saturating_sub(1),
                 TagEnd::Emphasis => italic = italic.saturating_sub(1),
-                TagEnd::Link => link = link.saturating_sub(1),
+                TagEnd::Link => {
+                    links.pop();
+                }
+                TagEnd::TableCell => {
+                    if let Some(Container::Paragraph(cell)) = stack.pop()
+                        && let Some(Container::Table(rows)) = stack.last_mut()
+                        && let Some(row) = rows.last_mut()
+                    {
+                        row.push(cell);
+                    }
+                }
+                TagEnd::Table => {
+                    if let Some(Container::Table(rows)) = stack.pop() {
+                        push_block(&mut stack, Block::Table(rows));
+                    }
+                }
                 _ => {}
             },
             Event::Text(s) => {
@@ -227,7 +335,7 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                         bold: bold > 0,
                         italic: italic > 0,
                         code: false,
-                        link: link > 0,
+                        link: links.last().cloned(),
                     };
                     push_inline(&mut stack, span);
                 }
@@ -238,7 +346,7 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                     bold: bold > 0,
                     italic: italic > 0,
                     code: true,
-                    link: link > 0,
+                    link: links.last().cloned(),
                 };
                 push_inline(&mut stack, span);
             }
@@ -251,7 +359,7 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                             bold: bold > 0,
                             italic: italic > 0,
                             code: false,
-                            link: link > 0,
+                            link: links.last().cloned(),
                         },
                     );
                 }
@@ -265,7 +373,7 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                             bold: bold > 0,
                             italic: italic > 0,
                             code: false,
-                            link: link > 0,
+                            link: links.last().cloned(),
                         },
                     );
                 }
@@ -274,7 +382,11 @@ pub(crate) fn parse(text: &str) -> Vec<Block> {
                 flush_item_inlines(&mut stack);
                 push_block(&mut stack, Block::Rule);
             }
-            Event::Html(_) | Event::InlineHtml(_) => {}
+            Event::Html(s) | Event::InlineHtml(s) if document => {
+                for (src, alt) in img_tags(&s) {
+                    push_image(&mut stack, src, alt);
+                }
+            }
             _ => {}
         }
     }
@@ -299,6 +411,10 @@ struct RenderPalette {
     link: Hsla,
     code_bg: Hsla,
     scale: f32,
+    /// Set for a readme: bigger type, clickable links, and these images by their `src`.
+    document: Option<HashMap<String, PathBuf>>,
+    /// Numbers the clickable texts.
+    links: Cell<usize>,
 }
 
 impl RenderPalette {
@@ -309,6 +425,8 @@ impl RenderPalette {
             link: color(cx, "textLink.foreground"),
             code_bg: color(cx, "textCodeBlock.background"),
             scale: ui_scale(cx),
+            document: None,
+            links: Cell::new(0),
         }
     }
 }
@@ -329,7 +447,7 @@ fn render_inlines(inlines: &[Inline], base_bold: bool, code_font: &EditorFont, p
         if span.italic {
             f.style = gpui::FontStyle::Italic;
         }
-        let color = if span.link { p.link } else { p.fg };
+        let color = if span.link.is_some() { p.link } else { p.fg };
         let background_color = span.code.then_some(p.code_bg);
         text.push_str(&span.text);
         runs.push(TextRun {
@@ -342,7 +460,25 @@ fn render_inlines(inlines: &[Inline], base_bold: bool, code_font: &EditorFont, p
         });
     }
 
-    StyledText::new(text).with_runs(runs).into_any_element()
+    let styled = StyledText::new(text).with_runs(runs);
+    let mut ranges = Vec::new();
+    let mut targets = Vec::new();
+    let mut at = 0;
+    for span in inlines {
+        let end = at + span.text.len();
+        if let Some(url) = span.link.as_ref().filter(|u| ["http://", "https://", "mailto:"].iter().any(|s| u.starts_with(s))) {
+            ranges.push(at..end);
+            targets.push(url.clone());
+        }
+        at = end;
+    }
+    if p.document.is_none() || ranges.is_empty() {
+        return styled.into_any_element();
+    }
+    let n = p.links.replace(p.links.get() + 1);
+    InteractiveText::new(("md-link", n), styled)
+        .on_click(ranges, move |i, _, cx| cx.open_url(&targets[i]))
+        .into_any_element()
 }
 
 fn token_text_run(code_font: &EditorFont, len: usize, style: TokenStyle) -> TextRun {
@@ -421,8 +557,10 @@ fn render_code_block(lang: Option<&str>, code: &str, code_font: &EditorFont, p: 
 
 fn render_blocks(blocks: &[Block], code_font: &EditorFont, p: &RenderPalette, cx: &App) -> AnyElement {
     let s = p.scale;
-    let body_size = BODY_FONT_SIZE * s;
-    let body_lh = body_size * LINE_HEIGHT_EM;
+    // `DEFAULT_MARKDOWN_STYLES`: 14px on 22px lines, headings 2, 1.5 and 1.25 em.
+    let document = p.document.is_some();
+    let body_size = if document { 14.0 } else { BODY_FONT_SIZE } * s;
+    let body_lh = if document { 22.0 * s } else { body_size * LINE_HEIGHT_EM };
 
     let children: Vec<AnyElement> = blocks
         .iter()
@@ -434,20 +572,48 @@ fn render_blocks(blocks: &[Block], code_font: &EditorFont, p: &RenderPalette, cx
                 .child(render_inlines(inlines, false, code_font, p))
                 .into_any_element(),
             Block::Heading(level, inlines) => {
-                let mult = match level {
-                    1 => 1.35,
-                    2 => 1.2,
-                    3 => 1.1,
+                let mult = match (document, level) {
+                    (true, 1) => 2.0,
+                    (true, 2) => 1.5,
+                    (true, 3) => 1.25,
+                    (false, 1) => 1.35,
+                    (false, 2) => 1.2,
+                    (false, 3) => 1.1,
                     _ => 1.0,
                 };
                 let size = body_size * mult;
+                let ruled = document && *level == 1;
                 div()
                     .w_full()
                     .text_size(px(size))
-                    .line_height(px(size * HEADING_LINE_HEIGHT_EM))
-                    .child(render_inlines(inlines, true, code_font, p))
+                    .line_height(px(size * if document { 1.2 } else { HEADING_LINE_HEIGHT_EM }))
+                    .when(ruled, |d| d.pb(px(size * 0.3)).border_b_1().border_color(p.fg.opacity(0.18)))
+                    .child(render_inlines(inlines, !document || *level > 3, code_font, p))
                     .into_any_element()
             }
+            Block::Image { src, alt } => match p.document.as_ref().and_then(|images| images.get(src)) {
+                Some(path) => {
+                    let selector = format!("ext-image:{src}");
+                    div().debug_selector(move || selector.clone()).child(img(path.clone()).max_w_full()).into_any_element()
+                }
+                None => div().text_size(px(body_size)).text_color(p.link).child(alt.clone()).into_any_element(),
+            },
+            Block::Table(rows) => div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .text_size(px(body_size))
+                .line_height(px(body_lh))
+                .children(rows.iter().enumerate().map(|(row, cells)| {
+                    div()
+                        .flex()
+                        .when(row == 0, |d| d.border_b_1().border_color(p.fg.opacity(0.69)))
+                        .when(row > 1, |d| d.border_t_1().border_color(p.fg.opacity(0.18)))
+                        .children(cells.iter().map(|cell| {
+                            div().flex_1().min_w_0().px(px(10. * s)).py(px(5. * s)).child(render_inlines(cell, row == 0, code_font, p))
+                        }))
+                }))
+                .into_any_element(),
             Block::Code { lang, code } => render_code_block(lang.as_deref(), code, code_font, p, cx),
             Block::List { ordered, start, items } => {
                 let rows: Vec<AnyElement> = items
@@ -557,6 +723,8 @@ fn estimate_blocks_height(blocks: &[Block], inner_w: f32, scale: f32, code_font:
                 estimate_blocks_height(inner, sub_w, scale, code_font)
             }
             Block::Rule => HR_HEIGHT + HR_MARGIN_TOP * scale,
+            Block::Image { .. } => body_lh,
+            Block::Table(rows) => rows.len() as f32 * body_lh,
         };
     }
     h
@@ -572,6 +740,17 @@ pub fn render(text: &str, code_font: &EditorFont, cx: &App) -> AnyElement {
     let blocks = parse(text);
     let palette = RenderPalette::from_app(cx);
     render_blocks(&blocks, code_font, &palette, cx)
+}
+
+/// A readme or changelog, with `images` by their `src` as `parse_document` gives it.
+pub(crate) fn render_document(blocks: &[Block], images: HashMap<String, PathBuf>, code_font: &EditorFont, cx: &App) -> AnyElement {
+    let palette = RenderPalette {
+        fg: color(cx, "editor.foreground"),
+        border: color(cx, "textBlockQuote.border"),
+        document: Some(images),
+        ..RenderPalette::from_app(cx)
+    };
+    render_blocks(blocks, code_font, &palette, cx)
 }
 
 #[cfg(test)]
@@ -602,7 +781,7 @@ fn main() { let x = 1; }
         assert!(inlines.iter().any(|i| i.text == "bold" && i.bold && !i.italic && !i.code));
         assert!(inlines.iter().any(|i| i.text == "italic" && i.italic && !i.bold && !i.code));
         assert!(inlines.iter().any(|i| i.text == "code" && i.code));
-        assert!(inlines.iter().any(|i| i.text == "a link" && i.link));
+        assert!(inlines.iter().any(|i| i.text == "a link" && i.link.is_some()));
 
         let Block::Code { lang, code } = &blocks[1] else {
             panic!("expected code block, got {:?}", blocks[1]);
@@ -634,6 +813,18 @@ fn main() { let x = 1; }
         assert_eq!(items.len(), 2);
 
         assert_eq!(blocks[3], Block::Rule);
+    }
+
+    #[test]
+    fn a_document_keeps_images_and_tables() {
+        let md = "a ![one](one.png) b\n\n<p><img alt='two' src=\"./two.png\"></p>\n\n| h |\n|---|\n| [c](https://example.com) |\n";
+        let blocks = parse_document(md);
+        let image = |src: &str, alt: &str| Block::Image { src: src.into(), alt: alt.into() };
+        assert_eq!(blocks[1], image("one.png", "one"));
+        assert_eq!(blocks[3], image("./two.png", "two"));
+        let Block::Table(rows) = &blocks[4] else { panic!("{blocks:?}") };
+        assert_eq!(rows[1][0][0].link.as_deref(), Some("https://example.com"));
+        assert_eq!(parse(md).iter().filter(|b| matches!(b, Block::Image { .. } | Block::Table(_))).count(), 0);
     }
 
     #[test]

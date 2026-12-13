@@ -1,12 +1,13 @@
 use super::tree::FileTree;
 use crate::app::Workbench;
 use crate::colors::color;
+use crate::context_menu::{ContextMenu, MenuEntry};
 use crate::file_icons;
 use crate::icons::icon;
 use crate::layout::*;
 use crate::scale::ui_scale;
 use gpui::{
-    AnyElement, ClickEvent, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled,
+    AnyElement, ClickEvent, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, ScrollStrategy, StatefulInteractiveElement, Styled,
     UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
 use std::ops::Range;
@@ -139,6 +140,8 @@ impl Workbench {
         };
         let path = row.path.clone();
         let is_dir = row.is_dir;
+        let vsix = (!is_dir && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vsix"))).then(|| path.clone());
+        let selector = format!("explorer-row:{}", row.name);
         let row_fg = if selected { sel_fg } else { color(cx, "foreground") };
         let file_icon = if is_dir { file_icons::folder_icon(cx, &row.name, row.expanded, row_fg) } else { file_icons::file_icon(cx, &row.name, row_fg) };
         // VS Code drops the twistie's space when the theme hides arrows, and for files when their icons take its place.
@@ -154,6 +157,7 @@ impl Workbench {
             .child(
                 div()
                     .id(("explorer-row", i))
+                    .debug_selector(move || selector.clone())
                     .relative()
                     .size_full()
                     .rounded(px(4. * s))
@@ -173,7 +177,19 @@ impl Workbench {
                     .child(div().when(has_icon, |d| d.pl(px(6. * s))).whitespace_nowrap().text_ellipsis().child(row.name.clone()))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                         this.explorer_activate(i, path.clone(), is_dir, ev.click_count() >= 2, window, cx);
-                    })),
+                    }))
+                    .when_some(vsix, |d, file| {
+                        d.on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                            let file = file.clone();
+                            let install = MenuEntry::Action {
+                                label: "Install Extension VSIX".into(),
+                                keys: None,
+                                enabled: true,
+                                run: std::rc::Rc::new(move |wb, window, cx| wb.install_vsix_files(vec![file.clone()], window, cx)),
+                            };
+                            this.show_context_menu(ContextMenu { at: ev.position, entries: vec![install], above: false, open_submenu: None, anchor: None }, cx);
+                        }))
+                    }),
             )
             .into_any_element()
     }

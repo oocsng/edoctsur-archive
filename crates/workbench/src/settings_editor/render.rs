@@ -168,7 +168,7 @@ fn render_inline_nodes(
         if span.italic {
             f.style = gpui::FontStyle::Italic;
         }
-        let color = if span.link { link_fg } else { fg };
+        let color = if span.link.is_some() { link_fg } else { fg };
         text.push_str(&span.text);
         runs.push(TextRun {
             len: span.text.len(),
@@ -250,6 +250,8 @@ fn render_markdown_blocks(blocks: &[Block], row_idx: usize, cx: &mut Context<Set
                 .child(code.clone())
                 .into_any_element(),
             Block::Rule => div().w_full().h(px(1.0)).bg(color(cx, "settings.headerBorder")).into_any_element(),
+            // Only a readme has these.
+            Block::Image { .. } | Block::Table(_) => div().into_any_element(),
         })
         .collect();
 

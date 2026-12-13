@@ -36,6 +36,8 @@ const VSIX_KEY: &str = "extensionsIdentifiers/vsix";
 const PRE_RELEASE_KEY: &str = "extensionsIdentifiers/preRelease";
 const BISECT_KEY: &str = "extensionBisectState";
 /// `[{"id", "at"}]`: when each extension was last updated, for "Recently Updated".
+/// `{namespace: display name}`, as Code-OSS keeps `publisherDisplayName` of what it installs.
+const PUBLISHER_NAMES_KEY: &str = "extensions/publisherDisplayNames";
 const UPDATED_KEY: &str = "extensions/recentlyUpdated";
 /// Code-OSS `ExtensionsListView.RECENT_UPDATE_DURATION`.
 const RECENT_UPDATE_SECS: u64 = 7 * 24 * 60 * 60;
@@ -431,17 +433,20 @@ impl InstalledExtensions {
                 .background_spawn(async move {
                     let (plan, metas) = plan_gallery(&wanted, pre_release, &dir, &*fetch)?;
                     install_all(&metas, &dir, &*fetch)?;
-                    Ok(plan)
+                    Ok((plan, metas))
                 })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.installing.remove(&id);
-                if done.is_ok() && pre_release {
-                    set_listed(PRE_RELEASE_KEY, &id, true, cx);
+                if let Ok((_, metas)) = &done {
+                    metas.iter().for_each(|meta| remember_publisher(meta, cx));
+                    if pre_release {
+                        set_listed(PRE_RELEASE_KEY, &id, true, cx);
+                    }
                 }
                 s.apply_change(cx);
             });
-            done
+            done.map(|(plan, _)| plan)
         })
     }
 
@@ -456,12 +461,14 @@ impl InstalledExtensions {
         self.installing.insert(id.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let installing = meta.clone();
             let done = cx
-                .background_spawn(async move { install_update(&meta, &before, &dir, &*fetch) })
+                .background_spawn(async move { install_update(&installing, &before, &dir, &*fetch) })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.installing.remove(&id);
                 if done.is_ok() {
+                    remember_publisher(&meta, cx);
                     set_listed(PINNED_KEY, &id, pin, cx);
                     set_listed(VSIX_KEY, &id, false, cx);
                     set_listed(PRE_RELEASE_KEY, &id, pre_release, cx);
@@ -573,6 +580,7 @@ impl InstalledExtensions {
             if !done.is_empty() {
                 let _ = this.update(cx, |s, cx| {
                     for meta in &done {
+                        remember_publisher(meta, cx);
                         record_updated(&meta.id, cx);
                         if meta.pre_release {
                             set_listed(PRE_RELEASE_KEY, &meta.id, true, cx);
@@ -623,6 +631,7 @@ impl InstalledExtensions {
                     set_listed(PINNED_KEY, &meta.id, pin, cx);
                     set_listed(VSIX_KEY, &meta.id, false, cx);
                     record_updated(&meta.id, cx);
+                    remember_publisher(&meta, cx);
                     if meta.pre_release {
                         set_listed(PRE_RELEASE_KEY, &meta.id, true, cx);
                     }
@@ -762,6 +771,24 @@ fn auto_check(cx: &App) -> bool {
 /// Whether auto update is on for all extensions.
 pub(crate) fn auto_update_all(cx: &App) -> bool {
     auto_update_on(setting(cx, "extensions.autoUpdate"))
+}
+
+/// Installed from a local file, so Open VSX isn't where it came from.
+pub(crate) fn is_vsix(id: &str, cx: &App) -> bool {
+    stored_ids(VSIX_KEY, cx).contains(id)
+}
+
+/// The display names of the publishers installed from Open VSX, by lowercased namespace.
+pub(crate) fn publisher_names(cx: &App) -> HashMap<String, String> {
+    serde_json::from_value(stored(PUBLISHER_NAMES_KEY, cx)).unwrap_or_default()
+}
+
+fn remember_publisher(meta: &Meta, cx: &mut App) {
+    if let Some(name) = &meta.publisher_name {
+        let mut names = publisher_names(cx);
+        names.insert(publisher_of(&meta.id).to_string(), name.clone());
+        store(PUBLISHER_NAMES_KEY, serde_json::json!(names), cx);
+    }
 }
 
 /// The publisher of a lowercased `publisher.name` id.
@@ -1334,6 +1361,26 @@ pub(crate) mod tests {
 
         pub(crate) fn ready(&mut self) {
             self.host.borrow().fakes.last().expect("host started").send_event(HostEvent::Ready);
+            self.cx.run_until_parked();
+        }
+
+        /// The host reports that it activated `id`.
+        pub(crate) fn activated(&mut self, id: &str, load: u64, call: u64) {
+            let reason = json!({"startup": true, "activationEvent": "*", "extensionId": {"value": id}});
+            let args = vec![json!({"value": id}), json!(load), json!(call), json!(0), reason];
+            self.host.borrow().fakes.last().expect("host started").send_event(HostEvent::Request(edoctsur_exthost::host::Request {
+                req: 1,
+                actor: "MainThreadExtensionService",
+                method: "$onDidActivateExtension".into(),
+                args,
+                buffers: vec![],
+            }));
+            self.cx.run_until_parked();
+        }
+
+        pub(crate) fn exit(&mut self) {
+            let exited = HostEvent::Exited { code: Some(0), stderr_tail: String::new() };
+            self.host.borrow().fakes.last().expect("host started").send_event(exited);
             self.cx.run_until_parked();
         }
 

@@ -1009,6 +1009,7 @@ mod tests {
             target_platform: None,
             published: None,
             pre_release: false,
+            publisher_name: None,
         };
         let never = |url: &str| -> Result<Vec<u8>, String> { panic!("fetched {url}") };
         assert!(install_meta(&meta, dir.path(), &never).unwrap_err().starts_with("Not an Open VSX URL"));

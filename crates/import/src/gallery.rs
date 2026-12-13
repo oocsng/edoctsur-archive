@@ -1,12 +1,13 @@
 //! Open VSX gallery: search, details, text assets, icons and the update check.
 //! Every call blocks: run it off the UI thread and pass the HTTP client as `fetch`.
 
-use crate::openvsx::{Meta, newest};
+use crate::openvsx::{Meta, newest, publisher_name};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const API: &str = "https://open-vsx.org/api";
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ICON_BYTES: usize = 1024 * 1024;
 
 pub type Fetch<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
@@ -27,6 +28,8 @@ pub struct GalleryExt {
     pub description: String,
     pub version: String,
     pub publisher: String,
+    /// What is shown for `publisher`: its display name, else the namespace.
+    pub publisher_name: String,
     pub verified: bool,
     pub downloads: u64,
     pub rating: Option<f32>,
@@ -137,6 +140,33 @@ pub fn channels(id: &str, fetch: &Fetch<'_>) -> Result<(bool, bool), String> {
 /// A readme, changelog, license or manifest.
 pub fn text_asset(url: &str, fetch: &Fetch<'_>) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&asset(url, fetch)?).into_owned())
+}
+
+/// A readme or changelog image, cached in `dir` on first use.
+pub fn image_path(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
+    let extension = url
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .filter(|e| ["png", "jpg", "jpeg", "gif", "svg", "webp"].contains(&e.as_str()))
+        .unwrap_or_else(|| "png".into());
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(url, &mut hasher);
+    let name = format!("{:x}.{extension}", std::hash::Hasher::finish(&hasher));
+    let path = dir.join(&name);
+    if path.is_file() {
+        return Ok(path);
+    }
+    let bytes = asset(url, fetch)?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("The image is larger than 8 MiB.".into());
+    }
+    // Renamed into place so a half-written file is never served from the cache.
+    let partial = dir.join(format!("{name}.partial"));
+    fs::create_dir_all(dir)
+        .and_then(|()| fs::write(&partial, bytes))
+        .and_then(|()| fs::rename(&partial, &path))
+        .map_err(|e| format!("Failed to cache the image: {e}"))?;
+    Ok(path)
 }
 
 /// The cached icon file, downloaded on first use.
@@ -296,6 +326,7 @@ fn parse_ext(item: &Value) -> Option<GalleryExt> {
         display_name: string(&item["displayName"]).unwrap_or(name),
         description: string(&item["description"]).unwrap_or_default(),
         version: string(&item["version"])?,
+        publisher_name: publisher_name(&namespace, item).unwrap_or_else(|| namespace.clone()),
         publisher: namespace,
         verified: item["verified"] == true,
         downloads: item["downloadCount"].as_u64().unwrap_or(0),
@@ -414,6 +445,7 @@ mod tests {
                 description: "Makes indentation easier to read".into(),
                 version: "8.4.0".into(),
                 publisher: "fixture-pub".into(),
+                publisher_name: "fixture-pub".into(),
                 verified: true,
                 downloads: 664821,
                 rating: Some(4.5),

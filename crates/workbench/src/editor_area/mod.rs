@@ -20,6 +20,10 @@ pub enum TabContent {
     Keybindings(Entity<KeybindingsEditor>),
     /// Terminal hosted in the editor area (Code-OSS `terminalEditorInput.ts`).
     Terminal(Entity<crate::terminal::TerminalView>),
+    /// The extension editor of one extension id.
+    Extension(String),
+    /// "Running Extensions" (`runtimeExtensionsInput.ts`).
+    RunningExtensions,
     /// A file we do not show: binary, another encoding, or too large.
     Notice { path: PathBuf, message: String },
 }
@@ -239,11 +243,12 @@ impl Workbench {
                     TabContent::Text(v) => removed_views.push(v.clone()),
                     TabContent::Settings(ed) => removed_settings.push(ed.clone()),
                     TabContent::Terminal(v) => removed_terminals.push(v.clone()),
-                    TabContent::Keybindings(_) | TabContent::Notice { .. } => {}
+                    TabContent::Keybindings(_) | TabContent::Extension(_) | TabContent::RunningExtensions | TabContent::Notice { .. } => {}
                 }
             }
         }
         self.area.content.retain(|id, _| model.get(*id).is_some());
+        self.drop_closed_extension_pages();
         for v in removed_views {
             v.update(cx, |v, cx| v.close_lsp(cx));
         }

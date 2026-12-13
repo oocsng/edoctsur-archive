@@ -4,7 +4,7 @@ use edoctsur_exthost::host::{Reply, Request};
 use gpui::{App, Window};
 use serde_json::{Value, json};
 
-use crate::exthost::ExtHostGlobal;
+use crate::exthost::{Activation, ExtHostGlobal};
 use crate::exthost::output::append_exthost;
 use crate::exthost::router::Routed;
 
@@ -40,9 +40,25 @@ pub fn handle_extension_service(req: &Request, cx: &mut App) -> Routed {
             }
             Routed::Now(Ok(Reply::Empty))
         }
-        "$onDidActivateExtension" | "$setPerformanceMarks" => {
+        // `[id, codeLoadingTime, activateCallTime, activateResolvedTime, activationReason]`
+        "$onDidActivateExtension" => {
+            let id = extract_ext_id(req.args.first());
+            let number = |i: usize| req.args.get(i).and_then(Value::as_f64).unwrap_or(0.0).round() as u64;
+            let reason = req.args.get(4).cloned().unwrap_or_default();
+            let activation = Activation {
+                load: number(1),
+                call: number(2),
+                startup: reason["startup"] == true,
+                event: reason["activationEvent"].as_str().unwrap_or_default().to_string(),
+                by: extract_ext_id(reason.get("extensionId")),
+            };
+            if let Some(svc) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+                svc.update(cx, |s, _| s.set_activation(&id, activation));
+                cx.refresh_windows();
+            }
             Routed::Now(Ok(Reply::Empty))
         }
+        "$setPerformanceMarks" => Routed::Now(Ok(Reply::Empty)),
         "$onExtensionActivationError" => {
             let id = extract_ext_id(req.args.first());
             let message = extract_error_message(req.args.get(1));
@@ -53,6 +69,9 @@ pub fn handle_extension_service(req: &Request, cx: &mut App) -> Routed {
             let id = extract_ext_id(req.args.first());
             let message = extract_error_message(req.args.get(1));
             append_exthost(cx, &format!("[{id}] {message}"));
+            if let Some(svc) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+                svc.update(cx, |s, _| s.add_runtime_error(&id, message));
+            }
             Routed::Now(Ok(Reply::Empty))
         }
         _ => {

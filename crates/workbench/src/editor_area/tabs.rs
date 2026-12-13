@@ -229,6 +229,7 @@ fn tab_codicon(content: &TabContent, cx: &App) -> Option<String> {
         // codicons.json lacks `settings-editor-label-icon`, so fall back to `settings`.
         TabContent::Settings(_) => Some("settings".to_string()),
         TabContent::Keybindings(_) => Some("keyboard".to_string()),
+        TabContent::Extension(_) | TabContent::RunningExtensions => Some("extensions".to_string()),
         // Code-OSS `terminalEditorInput.ts:198-203`: terminal editor tab uses the instance's icon.
         TabContent::Terminal(v) => {
             let name = v.read(cx).icon();
@@ -266,6 +267,11 @@ impl Workbench {
             Some(TabContent::Settings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Keybindings(ed)) => div().size_full().child(ed.clone()).into_any_element(),
             Some(TabContent::Terminal(v)) => div().size_full().child(v.clone()).into_any_element(),
+            Some(TabContent::Extension(id)) => {
+                let id = id.clone();
+                self.render_extension_editor(&id, r.w / s, cx)
+            }
+            Some(TabContent::RunningExtensions) => self.render_running_extensions(cx),
             Some(TabContent::Notice { message, .. }) => div()
                 .size_full()
                 .flex()

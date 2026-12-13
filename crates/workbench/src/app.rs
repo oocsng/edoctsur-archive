@@ -917,6 +917,19 @@ impl Workbench {
                 self.layout.sidebar_visible = true;
             }
             "workbench.view.extensions" => self.show_extensions_view(window, cx),
+            "workbench.action.showRuntimeExtensions" => self.open_running_extensions(window, cx),
+            "workbench.extensions.action.installVSIX" => self.install_from_vsix(window, cx),
+            "edoctsur.installExtensionById" => self.ask_extension_id(window, cx),
+            "workbench.extensions.action.installedExtensions" => {
+                self.show_extensions_view(window, cx);
+                self.set_extensions_query("@installed ", cx);
+            }
+            "workbench.extensions.action.showRecommendedExtensions" => {
+                self.show_extensions_view(window, cx);
+                self.set_extensions_query("@recommended ", cx);
+            }
+            "workbench.extensions.action.checkForUpdates" => self.check_extension_updates(window, cx),
+            "workbench.extensions.action.updateAllExtensions" => self.update_all_extensions(window, cx),
             "workbench.action.findInFiles" => self.focus_search(false, window, cx),
             "workbench.action.replaceInFiles" => self.focus_search(true, window, cx),
             "workbench.action.showCommands" => self.open_quick(">", window, cx),

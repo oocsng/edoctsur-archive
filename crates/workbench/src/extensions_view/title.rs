@@ -5,11 +5,11 @@ use crate::colors::color;
 use crate::context_menu::MenuEntry;
 use crate::dialog::show_dialog;
 use crate::context_menu::{ContextMenu, MenuAnchor};
-use crate::extensions::{auto_update_all, bisecting, set_listed, stored_ids};
+use crate::extensions::{InstalledExtensions, auto_update_all, bisecting, set_listed, stored_ids};
 use crate::find_widget::tooltip;
 use crate::panel::bounds_probe;
 use crate::icons::icon;
-use crate::notifications::Severity;
+use crate::notifications::{NotificationAction, Severity};
 use crate::scale::ui_scale;
 use gpui::{App, Bounds, Context, IntoElement, Pixels, Point, Window, div, prelude::*, px};
 use std::cell::Cell;
@@ -171,6 +171,9 @@ impl Workbench {
                 vec![
                     item("Enable All Extensions", true, all(true)),
                     item("Disable All Installed Extensions", true, all(false)),
+                    item("Show Running Extensions", true, |wb, window, cx| {
+                        wb.run_command("workbench.action.showRuntimeExtensions", window, cx);
+                    }),
                     item("Start Extension Bisect", !bisecting(cx), |wb, window, cx| {
                         wb.run_command("extension.bisect.start", window, cx);
                     }),
@@ -184,7 +187,7 @@ impl Workbench {
         self.show_context_menu(menu, cx);
     }
 
-    fn check_extension_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn check_extension_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(installed) = installed_global(cx) else { return };
         let check = installed.update(cx, |s, cx| s.check_for_updates(cx));
         cx.spawn_in(window, async move |this, cx| {
@@ -201,7 +204,7 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn update_all_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn update_all_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(installed) = installed_global(cx) else { return };
         let ids: Vec<String> = installed.read(cx).outdated().iter().map(|m| m.id.clone()).collect();
         for id in ids {
@@ -230,10 +233,9 @@ impl Workbench {
         .detach();
     }
 
-    fn install_from_vsix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(installed) = installed_global(cx) else { return };
+    pub(crate) fn install_from_vsix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(test)]
-        let picked = std::future::ready(self.extensions.vsix_picked.clone().into_iter().collect::<Vec<_>>());
+        let picked = std::future::ready(self.extensions.vsix_picked.clone());
         #[cfg(not(test))]
         let picked = {
             let asked = cx.prompt_for_paths(gpui::PathPromptOptions {
@@ -245,14 +247,57 @@ impl Workbench {
             async move { asked.await.ok().and_then(Result::ok).flatten().unwrap_or_default() }
         };
         cx.spawn_in(window, async move |this, cx| {
-            for path in picked.await {
-                let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                let _ = this.update_in(cx, |wb, window, cx| {
-                    let task = installed.update(cx, |s, cx| s.install_vsix(path, cx));
-                    wb.report_extension_task(name, task, window, cx);
-                });
-            }
+            let picked = picked.await;
+            let _ = this.update_in(cx, |wb, window, cx| wb.install_vsix_files(picked, window, cx));
         })
         .detach();
     }
+
+    /// Installs local files. Anything not a `.vsix` is dropped, as gpui's file dialog has no filter.
+    pub(crate) fn install_vsix_files(&mut self, files: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(installed) = installed_global(cx) else { return };
+        let files: Vec<_> = files.into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("vsix"))).collect();
+        if files.is_empty() {
+            return;
+        }
+        let before = waiting_for_restart(installed.read(cx), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let (count, mut failed) = (files.len(), false);
+            for path in files {
+                let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let Ok(task) = this.update(cx, |_, cx| installed.update(cx, |s, cx| s.install_vsix(path, cx))) else { return };
+                if let Err(error) = task.await {
+                    failed = true;
+                    let _ = this.update_in(cx, |wb, window, cx| {
+                        wb.notify(Severity::Error, format!("{name}: {error}"), vec![], window, cx);
+                    });
+                }
+            }
+            if failed {
+                return;
+            }
+            let _ = this.update_in(cx, |wb, window, cx| {
+                let restart = !waiting_for_restart(installed.read(cx), cx).is_subset(&before);
+                let (what, them) = if count > 1 { ("extensions", "them") } else { ("extension", "it") };
+                let mut message = format!("Completed installing {what}.");
+                let mut actions = Vec::new();
+                if restart {
+                    message.push_str(&format!(" Please restart extensions to enable {them}."));
+                    actions.push(NotificationAction {
+                        id: "workbench.action.restartExtensionHost",
+                        label: "Restart Extensions".into(),
+                        run: std::rc::Rc::new(|wb, window, cx| {
+                            wb.run_command("workbench.action.restartExtensionHost", window, cx);
+                        }),
+                    });
+                }
+                wb.notify(Severity::Info, message, actions, window, cx);
+            });
+        })
+        .detach();
+    }
+}
+
+fn waiting_for_restart(state: &InstalledExtensions, cx: &App) -> std::collections::HashSet<String> {
+    state.all().iter().filter(|e| state.needs_restart(&e.id, cx)).map(|e| e.id.clone()).collect()
 }

@@ -1,4 +1,8 @@
 //! The Extensions side bar view: what its panes list and what its buttons and menus do.
+pub(crate) mod editor;
+pub(crate) mod running;
+#[cfg(test)]
+mod editor_tests;
 pub(crate) mod list;
 mod row;
 #[cfg(test)]
@@ -9,7 +13,8 @@ mod title;
 use crate::app::Workbench;
 use crate::context_menu::{ContextMenu, MenuAction, MenuEntry};
 use crate::dialog::show_dialog;
-use crate::extensions::{InstalledExtensions, InstalledGlobal, auto_update_all, epoch_seconds, publisher_of};
+use crate::editor_area::TabContent;
+use crate::extensions::{InstalledExtensions, InstalledGlobal, auto_update_all, epoch_seconds, publisher_names, publisher_of};
 use crate::notifications::Severity;
 use crate::quick_input::{QuickAction, QuickItem};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -17,7 +22,7 @@ use edoctsur_extensions::Extension;
 use edoctsur_import::gallery::{self, Sort};
 use edoctsur_import::{ExtAction, Listing, classify};
 use gpui::{
-    App, AppContext, ClipboardItem, Context, Entity, Focusable, Pixels, Point, Subscription, Task,
+    EntityId,     App, AppContext, ClipboardItem, Context, Entity, Focusable, Pixels, Point, Subscription, Task,
     UniformListScrollHandle, Window,
 };
 use list::{Entry, Pane};
@@ -56,13 +61,19 @@ struct Results {
 pub struct ExtensionsViewState {
     /// Test stand-in for the file picker of "Install from VSIX...".
     #[cfg(test)]
-    pub(crate) vsix_picked: Option<PathBuf>,
+    pub(crate) vsix_picked: Vec<PathBuf>,
     pub(crate) input: Entity<TextInput>,
     pub(crate) icon_cache: PathBuf,
     /// What the panes show; trails the search box by the debounce.
     query: String,
     debounce: Option<Task<()>>,
     results: Results,
+    /// Open extension editors, by id.
+    editors: HashMap<String, editor::Editor>,
+    /// The "Install Extension by ID..." box, while it is the one open.
+    pub(crate) id_input: Option<EntityId>,
+    /// `(display name, namespace)` of the publisher last clicked, for `publisher:"name"`.
+    publisher_clicked: Option<(String, String)>,
     /// `recommendations` of the folder's `.vscode/extensions.json`, and the folder they are from.
     recommended: (Option<PathBuf>, Vec<String>),
     /// Recommended extensions that aren't installed, as Open VSX describes them.
@@ -109,12 +120,15 @@ impl ExtensionsViewState {
         });
         Self {
             #[cfg(test)]
-            vsix_picked: None,
+            vsix_picked: Vec::new(),
             input,
             icon_cache: crate::exthost::data_dir().join("CachedExtensionAssets"),
             query: String::new(),
             debounce: None,
             results: Results::default(),
+            editors: HashMap::new(),
+            id_input: None,
+            publisher_clicked: None,
             recommended: (None, Vec::new()),
             details: HashMap::new(),
             listings: HashMap::new(),
@@ -297,6 +311,10 @@ impl Workbench {
         let Some((text, sort)) = self.extensions.results.asked.clone() else { return };
         let fetch = installed.read(cx).fetch();
         let offset = self.extensions.results.offset;
+        // Open VSX can't search by publisher, so its namespace is searched and the rest dropped.
+        // shortcut: only one page of that search; page through `/api/{namespace}` if it isn't enough.
+        let publisher = list::publisher_filter(&self.extensions.query).map(|name| self.publisher_id(name, cx));
+        let text = publisher.clone().unwrap_or(text);
         let category = list::split_category(&self.extensions.query).1;
         let by_name = list::split_sort(&self.extensions.query).1.as_deref() == Some("name");
         self.extensions.results.loading = true;
@@ -308,10 +326,14 @@ impl Workbench {
                 let results = &mut wb.extensions.results;
                 results.loading = false;
                 match page {
-                    Ok((found, total)) => {
+                    Ok((mut found, total)) => {
                         results.offset += PAGE;
                         // An empty page ends the list, whatever the total claims.
                         results.total = if found.is_empty() { 0 } else { total.unwrap_or(0) };
+                        if let Some(namespace) = &publisher {
+                            found.retain(|e| e.publisher.eq_ignore_ascii_case(namespace));
+                            results.total = 0;
+                        }
                         for entry in found.into_iter().map(Entry::gallery) {
                             if !results.entries.iter().any(|e| e.id == entry.id) {
                                 results.entries.push(entry);
@@ -327,6 +349,21 @@ impl Workbench {
                 cx.notify();
             });
         }));
+    }
+
+    fn publisher_id(&self, name: &str, cx: &App) -> String {
+        let clicked = self.extensions.publisher_clicked.iter().cloned().map(|(name, id)| (id, name));
+        clicked
+            .chain(publisher_names(cx))
+            .find(|(_, shown)| shown.eq_ignore_ascii_case(name))
+            .map_or_else(|| name.to_string(), |(id, _)| id)
+    }
+
+    /// Code-OSS `openSearch(\`publisher:"…"\`)`, what the publisher's name does in the editor.
+    pub(crate) fn search_publisher(&mut self, name: &str, namespace: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.extensions.publisher_clicked = Some((name.to_string(), namespace.to_string()));
+        self.show_extensions_view(window, cx);
+        self.set_extensions_query(&format!("publisher:\"{name}\""), cx);
     }
 
     /// Called as the list nears its end.
@@ -445,6 +482,7 @@ impl Workbench {
                 own.filter_map(|c| c.as_str()).any(|c| c.eq_ignore_ascii_case(wanted))
             })
         };
+        let names = publisher_names(cx);
         let outdated: HashSet<&str> = state.outdated().iter().map(|m| m.id.as_str()).collect();
         let recent = state.recently_updated(cx);
         let mut user: Vec<&Extension> = state.all().iter().filter(|e| !e.builtin).collect();
@@ -543,6 +581,11 @@ impl Workbench {
                 } else if entries.is_empty() && !pane.hides_when_empty() && !(pane.lists_gallery() && results.loading) {
                     message = Some((Severity::Info, "No extensions found.".to_string()));
                 }
+                for entry in &mut entries {
+                    if let Some(name) = names.get(&entry.publisher.to_ascii_lowercase()) {
+                        entry.publisher_name = name.clone();
+                    }
+                }
                 PaneData { pane, entries: Rc::new(entries), message }
             })
             .collect()
@@ -587,7 +630,7 @@ impl Workbench {
                         installed.update(cx, |s, cx| s.set_installing(&id, false, cx));
                     }
                     if answer == Some(Some(1)) && let Some(other) = replacement {
-                        wb.set_extensions_query(&other, cx);
+                        wb.open_extension(&other, false, window, cx);
                     }
                     return;
                 }
@@ -620,6 +663,32 @@ impl Workbench {
             });
         })
         .detach();
+    }
+
+    /// Keeps the pages that still have a tab.
+    pub(crate) fn drop_closed_extension_pages(&mut self) {
+        let content = &self.area.content;
+        self.extensions.editors.retain(|id, _| content.values().any(|c| matches!(c, TabContent::Extension(of) if of == id)));
+    }
+
+    /// "Install Extension by ID...".
+    pub(crate) fn ask_extension_id(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_quick_input_box("Extension ID (publisher.name)".into(), None, window, cx);
+        self.extensions.id_input = self.quick.as_ref().map(|q| q.input.entity_id());
+    }
+
+    /// Installs `id` from Open VSX without asking anything, as `workbench.extensions.installExtension`.
+    pub(crate) fn install_by_id(&mut self, id: &str, pre_release: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        // Code-OSS `EXTENSION_IDENTIFIER_PATTERN`.
+        let part = |p: &str| {
+            p.starts_with(|c: char| c.is_ascii_alphanumeric()) && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        };
+        if !id.split_once('.').is_some_and(|(publisher, name)| part(publisher) && part(name)) {
+            return Task::ready(Err(format!("Invalid extension id: {id}")));
+        }
+        let Some(installed) = installed_global(cx) else { return Task::ready(Err(format!("{id}: extensions are not ready."))) };
+        let task = installed.update(cx, |s, cx| s.install_id(id, pre_release, cx));
+        cx.spawn(async move |_, _| task.await.map(|_| ()))
     }
 
     /// `(release, pre_release)` of an Open VSX row, asked once it is on screen; a release until then.

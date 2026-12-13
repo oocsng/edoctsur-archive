@@ -109,10 +109,24 @@ impl EditorGroupModel {
 
     /// Opens a non-file tab (such as Settings) with a fixed title; never preview and does not number untitled tabs.
     pub fn open_custom(&mut self, title: String) -> u64 {
+        self.open_custom_as(title, false)
+    }
+
+    /// As `open_custom`; a `preview` one takes the place of the current preview tab.
+    pub fn open_custom_as(&mut self, title: String, preview: bool) -> u64 {
         self.next_id += 1;
-        let tab = TabInfo { id: self.next_id, path: None, title, preview: false, dirty: false };
-        let at = self.active.and_then(|a| self.tabs.iter().position(|t| t.id == a)).map_or(self.tabs.len(), |i| i + 1);
-        self.tabs.insert(at, tab.clone());
+        let tab = TabInfo { id: self.next_id, path: None, title, preview, dirty: false };
+        let old_preview = if preview { self.tabs.iter().position(|t| t.preview) } else { None };
+        match old_preview {
+            Some(i) => {
+                let gone = std::mem::replace(&mut self.tabs[i], tab.clone()).id;
+                self.recent.retain(|&r| r != gone);
+            }
+            None => {
+                let at = self.active.and_then(|a| self.tabs.iter().position(|t| t.id == a)).map_or(self.tabs.len(), |i| i + 1);
+                self.tabs.insert(at, tab.clone());
+            }
+        }
         self.activate(tab.id);
         tab.id
     }
