@@ -144,6 +144,31 @@ impl Workbench {
         self.tabs_changed(true, window, cx);
     }
 
+    /// Opens a live, read-only editor tab following an Output channel (`output.contribution.ts` `openActiveOutput`).
+    pub(crate) fn open_output_channel_editor(
+        &mut self,
+        channel_id: crate::exthost::ChannelId,
+        label: String,
+        is_log: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((&tab_id, _)) = self.area.content.iter().find(|(_, c)| {
+            matches!(c, TabContent::Text(v) if v.read(cx).output_channel.as_deref() == Some(channel_id.as_str()))
+        }) {
+            self.area.model.activate(tab_id);
+            return self.tabs_changed(true, window, cx);
+        }
+        let tab_id = self.area.model.open_custom(format!("{label} - Output"));
+        let view = self.new_view(EditorState::new(Buffer::new()), None, window, cx);
+        view.update(cx, |v, cx| {
+            v.set_language_id(if is_log { "log" } else { "Log" }, cx);
+            v.follow_output_channel(channel_id, cx);
+        });
+        self.area.content.insert(tab_id, TabContent::Text(view));
+        self.tabs_changed(true, window, cx);
+    }
+
     /// Opens the Settings editor tab and applies `query` to its search bar.
     pub fn open_settings_filtered(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_settings(window, cx);
@@ -313,7 +338,10 @@ impl Workbench {
     pub(crate) fn sync_dirty(&mut self, cx: &Context<Self>) {
         for (id, c) in &self.area.content {
             match c {
-                TabContent::Text(v) => self.area.model.set_dirty(*id, v.read(cx).state.buffer.is_dirty()),
+                TabContent::Text(v) => {
+                    let ed = v.read(cx);
+                    self.area.model.set_dirty(*id, !ed.read_only && ed.state.buffer.is_dirty());
+                }
                 // Code-OSS `terminalEditorInput.ts:161,194-196`: keep editor tab title synced with live terminal title.
                 TabContent::Terminal(v) => self.area.model.set_title(*id, v.read(cx).title()),
                 _ => {}

@@ -43,7 +43,8 @@ impl EditorView {
 
 impl EntityInputHandler for EditorView {
     fn accepts_text_input(&self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
-        !cx.try_global::<crate::app::ChordPending>().is_some_and(|c| c.0)
+        (!self.read_only || self.rename.as_ref().is_some_and(|r| r.input.is_some()))
+            && !cx.try_global::<crate::app::ChordPending>().is_some_and(|c| c.0)
     }
 
     fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
@@ -87,6 +88,9 @@ impl EntityInputHandler for EditorView {
             input.replace(range, text);
             return cx.notify();
         }
+        if self.read_only {
+            return;
+        }
         self.mark_input();
         let composing = self.marked.is_some();
         let plain = range.is_none() && !composing;
@@ -118,6 +122,9 @@ impl EntityInputHandler for EditorView {
         if let Some(input) = self.rename_input_mut() {
             input.replace_and_mark(range, new_text, new_selected);
             return cx.notify();
+        }
+        if self.read_only {
+            return;
         }
         if self.state.selections().len() > 1 && let Some(prev) = self.replace_prev(&range) {
             // every cursor composes the same text; a selection inside the composition can't be shown on all of them

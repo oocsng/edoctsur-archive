@@ -150,6 +150,10 @@ pub struct EditorView {
     link: Option<Link>,
     /// When the input being painted arrived; only set with EDOCTSUR_TRACE_LATENCY.
     input_at: Option<Instant>,
+    pub(crate) read_only: bool,
+    pub(crate) output_channel: Option<crate::exthost::ChannelId>,
+    output_rev: Option<u64>,
+    _output_poll: Option<gpui::Task<()>>,
 }
 
 /// `EDOCTSUR_TRACE_LATENCY=1` logs input-handler-to-end-of-paint CPU time for each edit.
@@ -288,6 +292,10 @@ impl EditorView {
             decorations: crate::exthost::decorations::EditorDecorations::default(),
             link: None,
             input_at: None,
+            read_only: false,
+            output_channel: None,
+            output_rev: None,
+            _output_poll: None,
         };
         view.semantic_maybe_schedule(cx);
         view
@@ -621,6 +629,9 @@ impl EditorView {
 
     /// Runs a command; copy and cut hand their text to the clipboard.
     pub(crate) fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
+        if self.read_only && !cmd.is_read_only() {
+            return;
+        }
         if let Effect::Clipboard { text, per_cursor, whole_line } = self.state.exec_with(cmd, &self.lang.kinds()) {
             let text = if self.state.buffer.eol() == Eol::CrLf { text.replace('\n', "\r\n") } else { text };
             let meta = serde_json::json!({ "per_cursor": per_cursor, "whole_line": whole_line });
@@ -721,7 +732,86 @@ impl EditorView {
         cx.notify();
     }
 
+    pub(crate) fn follow_output_channel(&mut self, channel_id: crate::exthost::ChannelId, cx: &mut Context<Self>) {
+        self.read_only = true;
+        self.output_channel = Some(channel_id.clone());
+        self.output_rev = None;
+        if let Some(oc) = cx.try_global::<crate::exthost::OutputChannelsGlobal>().map(|g| g.0.clone()) {
+            oc.update(cx, |c, _| {
+                c.poll(&channel_id);
+            });
+            cx.observe(&oc, |v, _, cx| v.sync_output_channel(cx)).detach();
+            self._output_poll = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(500)).await;
+                    let alive = this.update(cx, |v, cx| {
+                        if let Some(oc) = cx.try_global::<crate::exthost::OutputChannelsGlobal>().map(|g| g.0.clone()) {
+                            oc.update(cx, |c, cx| {
+                                if c.poll(&channel_id) {
+                                    cx.notify();
+                                }
+                            });
+                        }
+                        v.sync_output_channel(cx);
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        self.sync_output_channel(cx);
+    }
+
+    fn sync_output_channel(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.output_channel.clone() else { return };
+        let Some(oc) = cx.try_global::<crate::exthost::OutputChannelsGlobal>().map(|g| g.0.clone()) else { return };
+        let (rev, text) = {
+            let c = oc.read(cx);
+            let rev = c.rev();
+            if self.output_rev == Some(rev) {
+                return;
+            }
+            let text: String = c.lines(&id).iter().map(|l| format!("{l}\n")).collect();
+            (rev, text)
+        };
+        self.output_rev = Some(rev);
+        let mut buf = edoctsur_text::Buffer::from_bytes(text.as_bytes()).unwrap_or_else(|_| edoctsur_text::Buffer::new());
+        buf.mark_saved();
+        self.state.buffer = buf;
+        let clamped: Vec<Selection> = self
+            .state
+            .selections()
+            .iter()
+            .map(|s| Selection {
+                anchor: self.state.buffer.clamp(s.anchor),
+                head: self.state.buffer.clamp(s.head),
+            })
+            .collect();
+        self.state.exec(Command::SetCursors(clamped));
+        let lang_id = self.lang.id.clone();
+        self.lang = ViewLanguage::with_id(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, &lang_id);
+        self.find_update(false, cx);
+        cx.notify();
+    }
+
     pub(crate) fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.read_only
+            && matches!(
+                id,
+                "editor.action.clipboardPasteAction"
+                    | "editor.action.formatDocument"
+                    | "editor.action.formatSelection"
+                    | "editor.action.triggerSuggest"
+                    | "editor.action.quickFix"
+                    | "editor.action.rename"
+                    | "editor.action.startFindReplaceAction"
+                    | "editor.action.replaceOne"
+                    | "editor.action.replaceAll"
+            )
+        {
+            return true;
+        }
         if id == "editor.action.clipboardPasteAction" {
             self.paste(cx);
         } else if id == "editor.action.formatDocument" {

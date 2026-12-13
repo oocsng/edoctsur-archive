@@ -1,8 +1,8 @@
 //! Output channels for the Output panel and `MainThreadOutputService`.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use edoctsur_exthost::host::{Reply, Request};
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::app::Workbench;
 use crate::exthost::ExtHostGlobal;
 use crate::exthost::router::Routed;
-use crate::lsp::output::MAX_OUTPUT_LINES;
+use crate::when::{ContextKeys, Expr};
 
 pub const EXTENSION_HOST_CHANNEL: &str = "Extension Host";
 /// Code-OSS `LogLevel.Info`.
@@ -45,6 +45,8 @@ pub struct Logger {
     pub name: String,
     pub path: PathBuf,
     pub hidden: bool,
+    pub when: Option<String>,
+    pub donot_use_formatters: bool,
     pub extension_id: Option<String>,
     /// Id and name of the compound channel this logger is one source of.
     pub group: Option<(String, String)>,
@@ -136,7 +138,6 @@ impl Channel {
         for (_, entry) in merged {
             self.append(&entry);
         }
-        trim(&mut self.lines);
         changed
     }
 }
@@ -147,6 +148,7 @@ impl gpui::Global for OutputChannelsGlobal {}
 pub struct OutputChannels {
     channels: Vec<Channel>,
     loggers: Vec<Logger>,
+    last_context: ContextKeys,
     active: ChannelId,
     rev: u64,
     registrations: u64,
@@ -165,6 +167,7 @@ impl OutputChannels {
         Self {
             channels: vec![Channel::new(EXTENSION_HOST_CHANNEL, EXTENSION_HOST_CHANNEL, ChannelGroup::Core)],
             loggers: Vec::new(),
+            last_context: ContextKeys::new(),
             active: EXTENSION_HOST_CHANNEL.to_owned(),
             rev: 0,
             registrations: 0,
@@ -238,16 +241,39 @@ impl OutputChannels {
 
     pub fn register_logger(&mut self, logger: Logger) {
         self.registrations += 1;
-        if let Some(existing) = self.loggers.iter().find(|l| l.path == logger.path) {
-            if existing.hidden != logger.hidden {
+        if let Some(existing) = self.loggers.iter_mut().find(|l| l.path == logger.path) {
+            let changed_when = existing.when != logger.when;
+            existing.when = logger.when.clone();
+            existing.donot_use_formatters |= logger.donot_use_formatters;
+            let hidden = existing.hidden;
+            if hidden != logger.hidden {
                 self.set_visibility(&logger.path, !logger.hidden);
+            } else if changed_when {
+                let ctx = self.last_context.clone();
+                self.sync_when(&ctx);
             }
             return;
         }
-        if !logger.hidden {
+        if !logger.hidden && when_matches(logger.when.as_deref(), &self.last_context) {
             self.add_logger_channel(&logger);
         }
         self.loggers.push(logger);
+    }
+
+    /// Evaluates every logger's `when` clause against `ctx`, adding or removing its channel
+    /// (Code-OSS `logs.contribution.ts` `onDidChangeContext`).
+    pub fn sync_when(&mut self, ctx: &ContextKeys) -> bool {
+        let before = self.rev;
+        self.last_context = ctx.clone();
+        let loggers: Vec<Logger> = self.loggers.iter().filter(|l| l.when.is_some()).cloned().collect();
+        for logger in loggers {
+            if !logger.hidden && when_matches(logger.when.as_deref(), ctx) {
+                self.add_logger_channel(&logger);
+            } else {
+                self.remove_logger_channel(&logger);
+            }
+        }
+        self.rev != before
     }
 
     pub fn deregister_logger(&mut self, path: &Path) {
@@ -266,7 +292,7 @@ impl OutputChannels {
         }
         logger.hidden = !visible;
         let logger = logger.clone();
-        if visible {
+        if visible && when_matches(logger.when.as_deref(), &self.last_context) {
             self.add_logger_channel(&logger);
         } else {
             self.remove_logger_channel(&logger);
@@ -303,20 +329,27 @@ impl OutputChannels {
 
     fn remove_logger_channel(&mut self, logger: &Logger) {
         if logger.id == EXTHOST_LOGGER_ID {
-            if let Some(ch) = self.channel_mut(EXTENSION_HOST_CHANNEL) {
+            if let Some(ch) = self.channel_mut(EXTENSION_HOST_CHANNEL)
+                && (ch.log || !ch.files.is_empty())
+            {
                 (ch.log, ch.files) = (false, Vec::new());
+                self.rev += 1;
             }
         } else if let Some((id, _)) = &logger.group {
             if let Some(ch) = self.channel_mut(id) {
+                let before = ch.files.len();
                 ch.files.retain(|f| f.path != logger.path);
+                if ch.files.len() != before {
+                    self.rev += 1;
+                }
             }
         } else {
             self.remove(&logger.id);
         }
-        self.rev += 1;
     }
 
-    /// `MainThreadLogger.$log`: true when `path` is a known logger's file.
+    /// `MainThreadLogger.$log`: formats entries like Code-OSS `FileLogger`, appends them to the
+    /// logger's file, and polls its channel. Returns true when `path` is a known logger's file.
     pub fn log(&mut self, path: &Path, messages: &[(u64, &str)]) -> bool {
         let Some(logger) = self.loggers.iter().find(|l| l.path == path) else {
             return false;
@@ -326,9 +359,33 @@ impl OutputChannels {
             Some((group, _)) => group.clone(),
             None => logger.id.clone(),
         };
-        for (level, message) in messages {
-            let level = LEVEL_NAMES.get(*level as usize).copied().unwrap_or("info");
-            self.append(&id, &format!("[{level}] {message}"));
+        let raw = logger.donot_use_formatters;
+        let mut formatted = String::new();
+        for &(level, message) in messages {
+            if raw {
+                formatted.push_str(message);
+            } else {
+                let level_name = LEVEL_NAMES.get(level as usize).copied().unwrap_or("info");
+                let ts = format_local_timestamp();
+                formatted.push_str(&format!("{ts} [{level_name}] {message}\n"));
+            }
+        }
+        if formatted.is_empty() {
+            return true;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let wrote = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut f| f.write_all(formatted.as_bytes()))
+            .is_ok();
+        if wrote {
+            self.poll(&id);
+        } else {
+            self.append(&id, formatted.trim_end_matches('\n'));
         }
         true
     }
@@ -350,7 +407,6 @@ impl OutputChannels {
             return;
         };
         ch.append(text);
-        trim(&mut ch.lines);
         self.rev += 1;
     }
 
@@ -458,7 +514,6 @@ impl OutputChannels {
             self.insert(Channel::new(server_id.clone(), server_id.clone(), ChannelGroup::Core));
             if let Some(ch) = self.channel_mut(server_id) {
                 ch.append(text);
-                trim(&mut ch.lines);
             }
         }
         self.lsp_synced_len = lsp_lines.len();
@@ -505,10 +560,67 @@ fn push_stream(lines: &mut Vec<String>, open: &mut bool, text: &str) {
     }
 }
 
-fn trim(lines: &mut Vec<String>) {
-    // shortcut: only the last lines are kept, unlike Code-OSS's editor model; raise if logs get cut.
-    if lines.len() > MAX_OUTPUT_LINES {
-        lines.drain(..lines.len() - MAX_OUTPUT_LINES);
+fn when_matches(when: Option<&str>, ctx: &ContextKeys) -> bool {
+    when.is_none_or(|expr| Expr::parse(expr).map_or(true, |e| e.eval(ctx)))
+}
+
+/// Local timestamp matching Code-OSS `fileLog.ts` `getCurrentTimestamp`: `YYYY-MM-DD HH:MM:SS.mmm`.
+fn format_local_timestamp() -> String {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        unsafe extern "system" {
+            fn GetLocalTime(st: *mut SystemTime);
+        }
+        let mut st = SystemTime {
+            year: 0,
+            month: 0,
+            day_of_week: 0,
+            day: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            milliseconds: 0,
+        };
+        // SAFETY: `st` is a valid mutable pointer to `SystemTime` matching Win32 `SYSTEMTIME`.
+        unsafe { GetLocalTime(&mut st) };
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+            st.year, st.month, st.day, st.hour, st.minute, st.second, st.milliseconds
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let dur = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let secs = dur.as_secs();
+        let ms = dur.subsec_millis();
+        let days = (secs / 86_400) as i64;
+        let rem = secs % 86_400;
+        let (h, m, s) = (rem / 3_600, (rem % 3_600) / 60, rem % 60);
+        // Howard Hinnant's civil-from-days algorithm.
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z.rem_euclid(146_097) as u64;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let y = yoe as i64 + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = y + i64::from(mo <= 2);
+        format!("{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}.{ms:03}")
     }
 }
 

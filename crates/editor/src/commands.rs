@@ -47,6 +47,33 @@ pub enum Command {
     CompositionType { text: String, replace_prev: u32 },
 }
 
+impl Command {
+    pub fn is_read_only(&self) -> bool {
+        matches!(
+            self,
+            Self::CursorLeft { .. }
+                | Self::CursorRight { .. }
+                | Self::CursorUp { .. }
+                | Self::CursorDown { .. }
+                | Self::CursorWordStartLeft { .. }
+                | Self::CursorWordEndRight { .. }
+                | Self::CursorHome { .. }
+                | Self::CursorEnd { .. }
+                | Self::CursorTop { .. }
+                | Self::CursorBottom { .. }
+                | Self::CursorPageUp { .. }
+                | Self::CursorPageDown { .. }
+                | Self::SelectAll
+                | Self::InsertCursorAbove
+                | Self::InsertCursorBelow
+                | Self::AddSelectionToNextFindMatch
+                | Self::RemoveSecondaryCursors
+                | Self::SetCursors(_)
+                | Self::Copy
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     None,

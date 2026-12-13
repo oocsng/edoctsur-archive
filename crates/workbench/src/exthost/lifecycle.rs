@@ -36,7 +36,13 @@ pub fn handle_logger(req: &Request, cx: &mut App) -> Routed {
         let level = default_log_level(l.extension_id.as_deref().unwrap_or_default())?;
         (level != l.level).then(|| (l.path.clone(), level))
     });
+    let ext_ctx = cx
+        .try_global::<ExtHostGlobal>()
+        .map(|g| g.0.read(cx).commands().context().clone());
     channels.update(cx, |channels, cx| {
+        if let Some(ctx) = ext_ctx.as_ref() {
+            channels.sync_when(ctx);
+        }
         if let Some(logger) = logger {
             channels.register_logger(logger);
             return cx.notify();
@@ -76,6 +82,8 @@ fn logger_dto(resource: Option<&Value>, dto: &Value) -> Option<Logger> {
         id: text("id").unwrap_or_else(|| path.to_string_lossy().into_owned()),
         name: text("name").unwrap_or_else(|| text("id").unwrap_or(stem)),
         hidden: dto["hidden"].as_bool() == Some(true),
+        when: text("when"),
+        donot_use_formatters: dto["donotUseFormatters"].as_bool() == Some(true),
         extension_id: text("extensionId"),
         group: dto["group"]["id"].as_str().map(|id| (id.to_owned(), dto["group"]["name"].as_str().unwrap_or(id).to_owned())),
         level: dto["logLevel"].as_u64().unwrap_or(LOG_LEVEL_INFO),

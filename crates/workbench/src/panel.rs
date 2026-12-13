@@ -350,7 +350,7 @@ impl Workbench {
         // Code-OSS `views.css:343-347`: max-width 200px, margin-right 10px.
         let mut filter_w = 200.0 * s;
         if self.panel_tab == 1 {
-            self.sync_output_picker(cx);
+            self.sync_output_picker(window, cx);
             if !filter_in_body {
                 view_actions.push((PanelAction::OutputFilter, filter_w + 10.0 * s));
             }

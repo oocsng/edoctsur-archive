@@ -1545,6 +1545,7 @@ impl Workbench {
             editor_focus = view_focused || find_input_focus;
 
             ctx.set_str("editorLangId", ed.language_id());
+            ctx.set_bool("editorReadonly", ed.read_only);
             if let Some(ext) = ed.path.as_deref().and_then(|p| p.extension()) {
                 ctx.set_str("resourceExtname", format!(".{}", ext.to_string_lossy()));
             }
