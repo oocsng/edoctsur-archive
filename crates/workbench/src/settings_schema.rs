@@ -100,6 +100,11 @@ mod tests {
         let check = def("extensions.autoCheckUpdates").expect("extensions.autoCheckUpdates in schema");
         assert_eq!((&check.default, &check.control), (&json!(true), &Control::Bool));
         assert!(check.description.starts_with("When enabled, automatically checks extensions for updates."));
+        let allowed = def("extensions.allowed").expect("extensions.allowed in schema");
+        assert_eq!((allowed.label.as_str(), allowed.category.as_str()), ("Allowed", "Extensions"));
+        assert_eq!(allowed.default, json!("*"));
+        assert_eq!(allowed.control, Control::Complex);
+        assert!(allowed.markdown && allowed.description.starts_with("Specify a list of extensions that are allowed to use."));
     }
 
     #[test]

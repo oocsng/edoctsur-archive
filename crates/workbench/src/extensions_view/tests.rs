@@ -1285,3 +1285,174 @@ fn restart_required_query_lists_only_extensions_needing_restart(cx: &mut TestApp
     f.query("@restartrequired beta");
     assert_eq!(f.rows(), [("Restart Required", vec![])]);
 }
+
+#[gpui::test]
+fn disallowed_extensions_disabled_notified_and_install_refused(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "alpha", "1.0.0", code());
+        put(user, "beta", "1.0.0", code());
+    });
+    f.cx.update(|_, cx| {
+        let cfg = json!({"extensions.allowed": {"acme.alpha": true, "acme.beta": false}});
+        cx.set_global(crate::app::UserSettingsJson(cfg.as_object().cloned().unwrap()));
+        crate::extensions::apply_change(cx);
+    });
+    f.cx.run_until_parked();
+    assert!(f.is_on("acme.alpha"));
+    assert!(!f.is_on("acme.beta"), "disallowed extension must be disabled");
+    let published: Vec<String> = f.cx.update(|_, cx| {
+        cx.global::<crate::exthost::ExtensionsGlobal>().0.iter().map(|e| e.id.clone()).collect()
+    });
+    assert!(published.contains(&"acme.alpha".to_string()));
+    assert!(!published.contains(&"acme.beta".to_string()), "disallowed extension must not be published/activated");
+
+    f.open_view();
+    let note = f.wb.update(f.cx, |wb, cx| wb.extensions_notification(cx)).expect("disallowed notification");
+    assert_eq!(note.key, "disallowedExtensions:acme.beta");
+    assert_eq!(note.message, "Some extensions are disabled because they are configured not to be allowed.");
+    assert_eq!(note.severity, crate::notifications::Severity::Warning);
+    assert!(f.shown("ext-notification"));
+    assert!(f.shown("ext-disabled:acme.beta"));
+    assert!(f.shown("ext-status:acme.beta"));
+    assert!(!f.shown("ext-status:acme.alpha"));
+
+    // Details editor shows disabled status and hides Enable/Disable.
+    f.wb.update_in(f.cx, |wb, window, cx| wb.open_extension("acme.beta", false, window, cx));
+    f.cx.run_until_parked();
+    assert!(f.shown("ext-editor-status"));
+
+    // Installing a disallowed extension is refused with Code-OSS's message.
+    f.serve("gamma", "1.0.0", "2026-01-01T00:00:00Z", json!({}));
+    let err = f.installed.update(f.cx, |s, cx| s.install_id("acme.gamma", false, cx));
+    f.cx.run_until_parked();
+    let res = futures::FutureExt::now_or_never(err).expect("done");
+    assert_eq!(
+        res.unwrap_err(),
+        format!("This extension cannot be installed because it is not in the [allowed list]({})", crate::extensions::ALLOWED_SETTINGS_LINK)
+    );
+}
+
+#[gpui::test]
+fn incompatible_and_invalid_extensions_disabled_and_notified(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "compat", "1.0.0", code());
+        put(user, "future", "2.0.0", json!({"main": "./out/ext.js", "activationEvents": ["*"], "engines": {"vscode": "^2.0.0"}}));
+        put(user, "decl", "1.0.0", json!({"engines": {"vscode": "^2.0.0"}}));
+    });
+    assert!(f.is_on("acme.compat"));
+    assert!(f.is_on("acme.decl"), "declarative extension without main/browser skips engine version check");
+    assert!(!f.is_on("acme.future"), "incompatible code extension must be disabled");
+    let published: Vec<String> = f.cx.update(|_, cx| {
+        cx.global::<crate::exthost::ExtensionsGlobal>().0.iter().map(|e| e.id.clone()).collect()
+    });
+    assert!(!published.contains(&"acme.future".to_string()));
+
+    f.open_view();
+    let note = f.wb.update(f.cx, |wb, cx| wb.extensions_notification(cx)).expect("incompatible notification");
+    assert_eq!(note.key, "incompatibleExtensions:acme.future@2.0.0");
+    assert_eq!(note.message, "Some extensions are disabled due to version incompatibility. Review and update them.");
+    assert_eq!(note.severity, crate::notifications::Severity::Warning);
+    assert!(f.shown("ext-notification"));
+    assert!(f.shown("ext-disabled:acme.future"));
+    assert!(f.shown("ext-status:acme.future"));
+
+    // Invalid manifest (not an engine version mismatch) shows "Invalid extensions detected. Review them.".
+    let mut f2 = setup(cx, |user, _| {
+        put(user, "badver", "not-semver", json!({}));
+    });
+    assert!(!f2.is_on("acme.badver"));
+    f2.open_view();
+    let note2 = f2.wb.update(f2.cx, |wb, cx| wb.extensions_notification(cx)).expect("invalid notification");
+    assert_eq!(note2.key, "invalidExtensions:acme.badver@not-semver");
+    assert_eq!(note2.message, "Invalid extensions detected. Review them.");
+    assert_eq!(note2.severity, crate::notifications::Severity::Warning);
+}
+
+#[gpui::test]
+fn disallowed_and_invalid_priority_gear_and_gallery_ui(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |user, _| {
+        put(user, "alpha", "1.0.0", code());
+        put(user, "future", "2.0.0", json!({"main": "./out/ext.js", "activationEvents": ["*"], "engines": {"vscode": "^2.0.0"}}));
+        put(user, "useroff", "1.0.0", code());
+    });
+    // User-disabled extension stays DisabledByUser, not DisabledByAllowlist.
+    f.set_enabled("acme.useroff", false);
+    f.cx.update(|_, cx| {
+        let cfg = json!({"extensions.allowed": {"acme.future": true}});
+        cx.set_global(crate::app::UserSettingsJson(cfg.as_object().cloned().unwrap()));
+        crate::extensions::apply_change(cx);
+    });
+    f.cx.run_until_parked();
+    // Built-in extensions are never disabled by extensions.allowed.
+    let builtin_on = f.installed.read_with(f.cx, |s, cx| {
+        s.all().iter().filter(|e| e.builtin).all(|e| s.is_enabled(&e.id, cx))
+    });
+    assert!(builtin_on, "built-in extensions must remain enabled under extensions.allowed");
+
+    f.open_view();
+    // Priority: disallowed > incompatible.
+    let notes = f.wb.read_with(f.cx, |wb, cx| wb.compute_extensions_notifications(cx));
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0].key, "disallowedExtensions:acme.alpha");
+    assert_eq!(notes[1].key, "incompatibleExtensions:acme.future@2.0.0");
+
+    // Gear menu disables Enable and Disable for disallowed and invalid extensions.
+    f.gear("ext-manage:acme.alpha");
+    assert_eq!(f.offered("Enable"), Some(false));
+    assert_eq!(f.offered("Disable"), Some(false));
+    f.gear("ext-manage:acme.future");
+    assert_eq!(f.offered("Enable"), Some(false));
+    assert_eq!(f.offered("Disable"), Some(false));
+
+    // Details editor shows exact Code-OSS status strings.
+    let alpha_entry = f.wb.read_with(f.cx, |wb, cx| wb.extension_entry("acme.alpha", cx));
+    let future_entry = f.wb.read_with(f.cx, |wb, cx| wb.extension_entry("acme.future", cx));
+    let alpha_status = f.wb.read_with(f.cx, |wb, cx| wb.extension_editor_status(&alpha_entry, cx));
+    let future_status = f.wb.read_with(f.cx, |wb, cx| wb.extension_editor_status(&future_entry, cx));
+    assert_eq!(
+        alpha_status.as_deref(),
+        Some(format!("This extension is disabled because it is not in the [allowed list]({})", crate::extensions::ALLOWED_SETTINGS_LINK).as_str())
+    );
+    assert_eq!(
+        future_status.as_deref(),
+        Some(format!("Extension is not compatible with Code {}. Extension requires: ^2.0.0.", edoctsur_extensions::CODE_OSS_VERSION).as_str())
+    );
+
+    // Uninstalled disallowed gallery row shows warning icon and refusal status in editor.
+    f.results("blocked", "relevance", &["blocked"]);
+    f.query("blocked");
+    assert!(f.shown("ext-status:acme.blocked"));
+    let blocked_entry = f.wb.read_with(f.cx, |wb, cx| wb.extension_entry("acme.blocked", cx));
+    let blocked_status = f.wb.read_with(f.cx, |wb, cx| wb.extension_editor_status(&blocked_entry, cx));
+    assert_eq!(
+        blocked_status.as_deref(),
+        Some("This extension cannot be installed because it is not in the [allowed list](command:workbench.action.openSettings?%5B%7B%22query%22%3A%22%40id%3Aextensions.allowed%22%7D%5D)")
+    );
+}
+
+#[gpui::test]
+fn allowlist_status_link_opens_settings_at_extensions_allowed(cx: &mut TestAppContext) {
+    let f = setup(cx, |user, _| {
+        put(user, "beta", "1.0.0", code());
+    });
+    f.cx.update(|_, cx| {
+        let cfg = json!({"extensions.allowed": {"acme.beta": false}});
+        cx.set_global(crate::app::UserSettingsJson(cfg.as_object().cloned().unwrap()));
+        crate::extensions::apply_change(cx);
+    });
+    f.cx.run_until_parked();
+    f.wb.update_in(f.cx, |wb, window, cx| wb.open_extension("acme.beta", false, window, cx));
+    f.cx.run_until_parked();
+
+    let status_bounds = f.cx.debug_bounds("ext-editor-status").expect("ext-editor-status rendered");
+    // Click near the right end of the status line where the "allowed list" markdown link sits.
+    let link_pt = gpui::point(status_bounds.right() - px(16.), status_bounds.center().y);
+    f.cx.simulate_click(link_pt, Modifiers::none());
+    f.cx.run_until_parked();
+
+    let results = f.wb.read_with(f.cx, |wb, cx| match wb.area.model.active().and_then(|id| wb.area.content.get(&id)) {
+        Some(TabContent::Settings(ed)) => ed.read(cx).results(),
+        _ => panic!("Settings editor did not open on allowlist link click"),
+    });
+    assert_eq!(results, ["extensions.allowed"]);
+}

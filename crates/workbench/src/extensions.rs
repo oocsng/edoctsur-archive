@@ -47,6 +47,23 @@ const DISMISSED_NOTIFICATIONS_KEY: &str = "extensions.dismissedNotifications";
 const UPDATE_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 const NO_FOLDER: &str = "There is no folder to install extensions into.";
 
+/// Code-OSS `EnablementState` for the states edoctsur tracks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnablementState {
+    Enabled,
+    DisabledByUser,
+    DisabledByAllowlist,
+    DisabledByInvalidExtension,
+    DisabledByBisect,
+    DisabledByExtensionDependency,
+}
+
+impl EnablementState {
+    pub(crate) fn is_enabled(self) -> bool {
+        self == EnablementState::Enabled
+    }
+}
+
 pub struct InstalledGlobal(pub Entity<InstalledExtensions>);
 impl Global for InstalledGlobal {}
 
@@ -186,38 +203,141 @@ impl InstalledExtensions {
         self.all = all;
     }
 
-    /// Neither disabled, nor disabled by bisect, nor depending on an installed one that is off.
-    fn enabled_ids(&self, cx: &App) -> HashSet<String> {
-        let mut off = disabled_ids(cx);
-        if let Some(bisect) = bisect(cx) {
-            off.extend(bisect.disabled().iter().cloned());
-        }
-        let installed: HashSet<&str> = self.all.iter().map(|e| e.id.as_str()).collect();
-        let mut on: HashSet<String> = self
+    /// Code-OSS `_computeEnablementState`: user enablement -> allowlist (non-builtin) ->
+    /// invalid manifest/engine -> bisect -> dependency closure.
+    fn enablement_states(&self, cx: &App) -> HashMap<String, EnablementState> {
+        let user_off = disabled_ids(cx);
+        let bisect_off: HashSet<String> = bisect(cx).map(|b| b.disabled().iter().cloned().collect()).unwrap_or_default();
+        let allowed = allowed_config(cx);
+        let pre_release = stored_ids(PRE_RELEASE_KEY, cx);
+        let pub_names = publisher_names(cx);
+        let mut states: HashMap<String, EnablementState> = self
             .all
             .iter()
-            .filter(|e| !off.contains(&e.id))
-            .map(|e| e.id.clone())
+            .map(|e| {
+                let state = if user_off.contains(&e.id) {
+                    EnablementState::DisabledByUser
+                } else if !e.builtin
+                    && check_allowed_ext(
+                        allowed.as_ref(),
+                        e,
+                        pre_release.contains(&e.id),
+                        pub_names.get(publisher_of(&e.id)).map(String::as_str),
+                    )
+                    .is_err()
+                {
+                    EnablementState::DisabledByAllowlist
+                } else if !validate_extension(e).is_empty() {
+                    EnablementState::DisabledByInvalidExtension
+                } else if bisect_off.contains(&e.id) {
+                    EnablementState::DisabledByBisect
+                } else {
+                    EnablementState::Enabled
+                };
+                (e.id.clone(), state)
+            })
             .collect();
         loop {
-            let broken: Vec<&String> = self
+            let broken: Vec<String> = self
                 .all
                 .iter()
-                .filter(|e| on.contains(&e.id))
+                .filter(|e| states.get(&e.id) == Some(&EnablementState::Enabled))
                 .filter(|e| {
-                    names(e, "extensionDependencies")
-                        .iter()
-                        .any(|dep| installed.contains(dep.as_str()) && !on.contains(dep))
+                    names(e, "extensionDependencies").iter().any(|dep| {
+                        states.get(dep).is_some_and(|s| !s.is_enabled())
+                    })
                 })
-                .map(|e| &e.id)
+                .map(|e| e.id.clone())
                 .collect();
             if broken.is_empty() {
-                return on;
+                return states;
             }
             for id in broken {
-                on.remove(id);
+                states.insert(id, EnablementState::DisabledByExtensionDependency);
             }
         }
+    }
+
+    pub(crate) fn enablement_state(&self, id: &str, cx: &App) -> EnablementState {
+        let id = id.to_ascii_lowercase();
+        self.enablement_states(cx)
+            .get(&id)
+            .copied()
+            .unwrap_or(EnablementState::DisabledByUser)
+    }
+
+    /// Code-OSS `canChangeEnablement`: false when disabled by allowlist, invalid, bisect, or
+    /// depending on an extension whose enablement cannot be changed.
+    pub(crate) fn can_change_enablement(&self, id: &str, cx: &App) -> bool {
+        let states = self.enablement_states(cx);
+        let mut seen = HashSet::new();
+        self.can_change_in(&id.to_ascii_lowercase(), &states, &mut seen)
+    }
+
+    fn can_change_in(
+        &self,
+        id: &str,
+        states: &HashMap<String, EnablementState>,
+        seen: &mut HashSet<String>,
+    ) -> bool {
+        if !seen.insert(id.to_string()) {
+            return true;
+        }
+        match states.get(id).copied() {
+            Some(
+                EnablementState::DisabledByAllowlist
+                | EnablementState::DisabledByInvalidExtension
+                | EnablementState::DisabledByBisect,
+            ) => false,
+            Some(EnablementState::DisabledByExtensionDependency) => {
+                let Some(ext) = self.all.iter().find(|e| e.id == id) else { return false };
+                names(ext, "extensionDependencies").iter().all(|dep| {
+                    states.get(dep).is_none_or(|s| s.is_enabled())
+                        || self.can_change_in(dep, states, seen)
+                })
+            }
+            _ => true,
+        }
+    }
+
+    pub(crate) fn is_allowed_extension(&self, ext: &Extension, cx: &App) -> Result<(), String> {
+        if ext.builtin {
+            return Ok(());
+        }
+        let allowed = allowed_config(cx);
+        let pre = self.is_pre_release(&ext.id, cx);
+        let names = publisher_names(cx);
+        check_allowed_ext(allowed.as_ref(), ext, pre, names.get(publisher_of(&ext.id)).map(String::as_str))
+    }
+
+    pub(crate) fn is_allowed_id(
+        &self,
+        id: &str,
+        publisher_display_name: Option<&str>,
+        version: Option<&str>,
+        prerelease: bool,
+        target_platform: Option<&str>,
+        cx: &App,
+    ) -> Result<(), String> {
+        let allowed = allowed_config(cx);
+        check_allowed(allowed.as_ref(), id, publisher_display_name, version, prerelease, target_platform)
+    }
+
+    pub(crate) fn validation_errors(&self, id: &str) -> Vec<String> {
+        let id = id.to_ascii_lowercase();
+        self.all
+            .iter()
+            .find(|e| e.id == id)
+            .map(validate_extension)
+            .unwrap_or_default()
+    }
+
+    /// Neither disabled, nor disallowed, nor invalid, nor disabled by bisect, nor depending on an installed one that is off.
+    fn enabled_ids(&self, cx: &App) -> HashSet<String> {
+        self.enablement_states(cx)
+            .into_iter()
+            .filter_map(|(id, state)| state.is_enabled().then_some(id))
+            .collect()
     }
 
     /// The enabled extensions that aren't built in.
@@ -279,6 +399,9 @@ impl InstalledExtensions {
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
+        if !self.can_change_enablement(id, cx) {
+            return;
+        }
         let ids = self.with_members(id, enabled);
         self.store_enablement(ids, enabled, cx);
     }
@@ -319,13 +442,18 @@ impl InstalledExtensions {
 
     /// "Enable All Extensions" and "Disable All Installed Extensions".
     pub(crate) fn set_all_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        let ids = self.all.iter().filter(|e| !e.builtin).map(|e| e.id.clone()).collect();
+        let ids = self
+            .all
+            .iter()
+            .filter(|e| !e.builtin && self.can_change_enablement(&e.id, cx))
+            .map(|e| e.id.clone())
+            .collect();
         self.store_enablement(ids, enabled, cx);
     }
 
     /// "Enable (Workspace)" and "Disable (Workspace)"; nothing without a folder.
     pub(crate) fn set_workspace_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
-        if !has_workspace(cx) {
+        if !has_workspace(cx) || !self.can_change_enablement(id, cx) {
             return;
         }
         let ids = self.with_members(id, enabled);
@@ -394,10 +522,18 @@ impl InstalledExtensions {
         let Some(dir) = self.user_dir.clone() else {
             return Task::ready(Err(NO_FOLDER.into()));
         };
-        let (fetch, before) = (self.fetch.clone(), self.all.clone());
+        let (fetch, before, allowed) = (self.fetch.clone(), self.all.clone(), allowed_config(cx));
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_spawn(async move {
+                    if let Ok(pkg) = install::vsix_manifest(&path)
+                        && let (Some(pub_), Some(name)) = (pkg["publisher"].as_str(), pkg["name"].as_str())
+                    {
+                        let ext_id = format!("{}.{}", pub_.to_ascii_lowercase(), name.to_ascii_lowercase());
+                        if let Err(reason) = check_allowed(allowed.as_ref(), &ext_id, None, pkg["version"].as_str(), false, None) {
+                            return Err(not_allowed_install_error(&reason));
+                        }
+                    }
                     let done = install::install_vsix(&path, &dir)?;
                     let manifest = std::fs::read(done.folder.join("package.json"))
                         .ok()
@@ -429,7 +565,10 @@ impl InstalledExtensions {
         let Some(dir) = self.user_dir.clone() else {
             return Task::ready(Err(NO_FOLDER.into()));
         };
-        let (fetch, id) = (self.fetch.clone(), id.to_ascii_lowercase());
+        let (fetch, id, allowed) = (self.fetch.clone(), id.to_ascii_lowercase(), allowed_config(cx));
+        if let Err(reason) = check_allowed(allowed.as_ref(), &id, None, None, pre_release, None) {
+            return Task::ready(Err(not_allowed_install_error(&reason)));
+        }
         self.installing.insert(id.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -437,6 +576,18 @@ impl InstalledExtensions {
             let done = cx
                 .background_spawn(async move {
                     let (plan, metas) = plan_gallery(&wanted, pre_release, &dir, &*fetch)?;
+                    for meta in &metas {
+                        if let Err(reason) = check_allowed(
+                            allowed.as_ref(),
+                            &meta.id,
+                            meta.publisher_name.as_deref(),
+                            Some(&meta.version),
+                            meta.pre_release,
+                            meta.target_platform.as_deref(),
+                        ) {
+                            return Err(not_allowed_install_error(&reason));
+                        }
+                    }
                     install_all(&metas, &dir, &*fetch)?;
                     Ok((plan, metas))
                 })
@@ -461,6 +612,17 @@ impl InstalledExtensions {
         let Some(dir) = self.user_dir.clone() else {
             return Task::ready(Err(NO_FOLDER.into()));
         };
+        let allowed = allowed_config(cx);
+        if let Err(reason) = check_allowed(
+            allowed.as_ref(),
+            &meta.id,
+            meta.publisher_name.as_deref(),
+            Some(&meta.version),
+            pre_release,
+            meta.target_platform.as_deref(),
+        ) {
+            return Task::ready(Err(not_allowed_install_error(&reason)));
+        }
         let (fetch, before, id) = (self.fetch.clone(), self.all.clone(), meta.id.clone());
         let replacing = before.iter().any(|e| e.id == id);
         self.installing.insert(id.clone());
@@ -600,11 +762,23 @@ impl InstalledExtensions {
     /// The outdated extensions auto update installs now.
     fn due(&self, cx: &App) -> Vec<Meta> {
         let hours = update_delay(cx);
-        // As Code-OSS, only the ones disabled themselves are left out.
+        // As Code-OSS, only the ones disabled themselves (or disallowed/invalid) are left out.
         let off = disabled_ids(cx);
+        let allowed = allowed_config(cx);
         self.outdated
             .iter()
             .filter(|m| !off.contains(&m.id) && self.auto_update(&m.id, cx))
+            .filter(|m| {
+                check_allowed(
+                    allowed.as_ref(),
+                    &m.id,
+                    m.publisher_name.as_deref(),
+                    Some(&m.version),
+                    m.pre_release,
+                    m.target_platform.as_deref(),
+                )
+                .is_ok()
+            })
             .filter(|m| !is_delayed(m, hours))
             .cloned()
             .collect()
@@ -621,6 +795,17 @@ impl InstalledExtensions {
         let Some(meta) = self.outdated.iter().find(|m| m.id == id).cloned() else {
             return Task::ready(Err(format!("Extension '{id}' has no update.")));
         };
+        let allowed = allowed_config(cx);
+        if let Err(reason) = check_allowed(
+            allowed.as_ref(),
+            &meta.id,
+            meta.publisher_name.as_deref(),
+            Some(&meta.version),
+            meta.pre_release,
+            meta.target_platform.as_deref(),
+        ) {
+            return Task::ready(Err(not_allowed_install_error(&reason)));
+        }
         let pinned = stored_ids(PINNED_KEY, cx).contains(&id);
         let auto = self.follows_auto_update(&id, cx) && !disabled_ids(cx).contains(&id);
         let unpin = pinned && stored_ids(VSIX_KEY, cx).contains(&id);
@@ -781,6 +966,240 @@ pub(crate) fn auto_update_all(cx: &App) -> bool {
 /// Code-OSS `AutoRestartConfigurationKey` (`extensions.autoRestart`, default false).
 pub(crate) fn auto_restart(cx: &App) -> bool {
     setting(cx, "extensions.autoRestart") == Some(&Value::Bool(true))
+}
+
+/// Code-OSS `AllowedExtensionsService.getAllowedExtensionsValue`: `None` means all allowed.
+fn allowed_config(cx: &App) -> Option<HashMap<String, Value>> {
+    parse_allowed_config(setting(cx, "extensions.allowed"))
+}
+
+pub(crate) fn parse_allowed_config(value: Option<&Value>) -> Option<HashMap<String, Value>> {
+    let map = value?.as_object()?;
+    let entries: HashMap<String, Value> = map
+        .iter()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
+        .collect();
+    if entries.len() == 1 && entries.get("*") == Some(&Value::Bool(true)) {
+        return None;
+    }
+    Some(entries)
+}
+
+pub(crate) fn not_allowed_install_error(reason: &str) -> String {
+    format!("This extension cannot be installed because {reason}")
+}
+
+/// Extracts the target platform suffix from an installed folder named `<id>-<version>-<platform>`.
+fn extension_target_platform(ext: &Extension) -> Option<&str> {
+    let folder = ext.dir.file_name()?.to_str()?;
+    let version = ext.manifest["version"].as_str()?;
+    let prefix = format!("{}-{}-", ext.id, version);
+    if folder.len() > prefix.len() && folder[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+        Some(&folder[prefix.len()..])
+    } else {
+        None
+    }
+}
+
+fn check_allowed_ext(
+    config: Option<&HashMap<String, Value>>,
+    ext: &Extension,
+    prerelease: bool,
+    publisher_display_name: Option<&str>,
+) -> Result<(), String> {
+    check_allowed(
+        config,
+        &ext.id,
+        publisher_display_name,
+        ext.manifest["version"].as_str(),
+        prerelease,
+        extension_target_platform(ext),
+    )
+}
+
+/// Code-OSS `createCommandUri('workbench.action.openSettings', { query: '@id:extensions.allowed' })`.
+pub(crate) const ALLOWED_SETTINGS_LINK: &str =
+    "command:workbench.action.openSettings?%5B%7B%22query%22%3A%22%40id%3Aextensions.allowed%22%7D%5D";
+
+/// Code-OSS `AllowedExtensionsService.isAllowed`: `Ok(())` when allowed, `Err(markdown_reason)` otherwise.
+pub(crate) fn check_allowed(
+    config: Option<&HashMap<String, Value>>,
+    id: &str,
+    _publisher_display_name: Option<&str>,
+    version: Option<&str>,
+    prerelease: bool,
+    target_platform: Option<&str>,
+) -> Result<(), String> {
+    let Some(map) = config else { return Ok(()) };
+    let id_lower = id.to_ascii_lowercase();
+    let publisher = publisher_of(&id_lower);
+    let ext_reason = || format!("it is not in the [allowed list]({ALLOWED_SETTINGS_LINK})");
+
+    if let Some(ext_val) = map.get(&id_lower) {
+        if let Some(b) = ext_val.as_bool() {
+            return if b { Ok(()) } else { Err(ext_reason()) };
+        }
+        if ext_val.as_str() == Some("stable") && prerelease {
+            return Err(format!(
+                "the pre-release versions of this extension are not in the [allowed list]({ALLOWED_SETTINGS_LINK})"
+            ));
+        }
+        if let (Some(ver), Some(arr)) = (version.filter(|v| *v != "*"), ext_val.as_array()) {
+            let matched = arr.iter().any(|entry| {
+                entry
+                    .as_str()
+                    .is_some_and(|s| matches_allowed_version(s, ver, target_platform))
+            });
+            if !matched {
+                return Err(format!(
+                    "the version {ver} of this extension is not in the [allowed list]({ALLOWED_SETTINGS_LINK})"
+                ));
+            }
+        }
+        return Ok(());
+    }
+
+    if let Some(pub_val) = map.get(publisher) {
+        if let Some(b) = pub_val.as_bool() {
+            return if b {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the extensions from this publisher are not in the [allowed list]({ALLOWED_SETTINGS_LINK})"
+                ))
+            };
+        }
+        if pub_val.as_str() == Some("stable") && prerelease {
+            return Err(format!(
+                "the pre-release versions from this publisher are not in the [allowed list]({ALLOWED_SETTINGS_LINK})"
+            ));
+        }
+        return Ok(());
+    }
+
+    if map.get("*") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+
+    Err(ext_reason())
+}
+
+/// Code-OSS `VersionRegex = /^(?<version>\d+\.\d+\.\d+(-.*)?)(@(?<platform>.+))?$/`.
+fn matches_allowed_version(entry: &str, version: &str, target_platform: Option<&str>) -> bool {
+    let (v_part, p_part) = match entry.rsplit_once('@') {
+        Some((v, p)) if !p.is_empty() => (v, Some(p)),
+        Some(_) => return false,
+        None => (entry, None),
+    };
+    if !is_version_core(v_part) || v_part != version {
+        return false;
+    }
+    if let Some(tp) = target_platform.filter(|t| !t.eq_ignore_ascii_case("universal"))
+        && let Some(p) = p_part
+        && tp != p
+    {
+        return false;
+    }
+    true
+}
+
+/// Matches `^\d+\.\d+\.\d+(-.*)?$`.
+fn is_version_core(s: &str) -> bool {
+    let core = s.split_once('-').map_or(s, |(c, _)| c);
+    let mut parts = core.split('.');
+    let digits = |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    digits(parts.next()) && digits(parts.next()) && digits(parts.next()) && parts.next().is_none()
+}
+
+/// Matches `semver.valid()` for extension manifest versions.
+fn is_valid_semver(s: &str) -> bool {
+    let s = s.trim();
+    let s = s.strip_prefix('v').unwrap_or(s);
+    let (without_build, build) = match s.split_once('+') {
+        Some((a, b)) => (a, Some(b)),
+        None => (s, None),
+    };
+    if let Some(b) = build
+        && (b.is_empty() || !b.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-'))
+    {
+        return false;
+    }
+    let (core, pre) = match without_build.split_once('-') {
+        Some((a, b)) => (a, Some(b)),
+        None => (without_build, None),
+    };
+    if let Some(p) = pre
+        && (p.is_empty() || !p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-'))
+    {
+        return false;
+    }
+    is_version_core(core)
+}
+
+fn is_string_array(v: &Value) -> bool {
+    v.as_array().is_some_and(|arr| arr.iter().all(Value::is_string))
+}
+
+/// Code-OSS `validateExtensionManifest` + `isValidExtensionVersion`: returns error messages.
+pub(crate) fn validate_extension(ext: &Extension) -> Vec<String> {
+    let m = &ext.manifest;
+    if let Some(v) = m.get("publisher")
+        && !v.is_string()
+    {
+        return vec!["property publisher must be of type `string`.".into()];
+    }
+    if m.get("name").and_then(Value::as_str).is_none() {
+        return vec!["property `name` is mandatory and must be of type `string`".into()];
+    }
+    let Some(version) = m.get("version").and_then(Value::as_str) else {
+        return vec!["property `version` is mandatory and must be of type `string`".into()];
+    };
+    let Some(engines) = m.get("engines").and_then(Value::as_object) else {
+        return vec!["property `engines` is mandatory and must be of type `object`".into()];
+    };
+    let Some(vscode_engine) = engines.get("vscode").and_then(Value::as_str) else {
+        return vec!["property `engines.vscode` is mandatory and must be of type `string`".into()];
+    };
+    if let Some(deps) = m.get("extensionDependencies")
+        && !is_string_array(deps)
+    {
+        return vec!["property `extensionDependencies` can be omitted or must be of type `string[]`".into()];
+    }
+    if let Some(aff) = m.get("extensionAffinity")
+        && !is_string_array(aff)
+    {
+        return vec!["property `extensionAffinity` can be omitted or must be of type `string[]`".into()];
+    }
+    if let Some(events) = m.get("activationEvents") {
+        if !is_string_array(events) {
+            return vec!["property `activationEvents` can be omitted or must be of type `string[]`".into()];
+        }
+        if m.get("main").is_none() && m.get("browser").is_none() {
+            return vec!["property `activationEvents` should be omitted if the extension doesn't have a `main` or `browser` property.".into()];
+        }
+    }
+    if let Some(main) = m.get("main")
+        && !main.is_string()
+    {
+        return vec!["property `main` can be omitted or must be of type `string`".into()];
+    }
+    if let Some(browser) = m.get("browser")
+        && !browser.is_string()
+    {
+        return vec!["property `browser` can be omitted or must be of type `string`".into()];
+    }
+    if !is_valid_semver(version) {
+        return vec!["Extension version is not semver compatible.".into()];
+    }
+    // Code-OSS `isValidExtensionVersion`: no engine check for builtin or declarative extensions.
+    if !ext.builtin && (m.get("main").is_some() || m.get("browser").is_some()) && !edoctsur_import::engine::is_engine_valid(vscode_engine) {
+        return vec![format!(
+            "Extension is not compatible with Code {}. Extension requires: {}.",
+            edoctsur_extensions::CODE_OSS_VERSION,
+            vscode_engine
+        )];
+    }
+    Vec::new()
 }
 
 /// Code-OSS `getDismissedNotifications` (`extensions.dismissedNotifications`).
@@ -2053,5 +2472,108 @@ pub(crate) mod tests {
         f.wb.update_in(f.cx, |wb, window, cx| wb.run_command("extension.bisect.stop", window, cx));
         f.cx.run_until_parked();
         assert_eq!(f.enabled(), ["acme.a", "acme.b"]);
+    }
+
+    #[test]
+    fn allowed_extensions_rules() {
+        let check = |cfg: Option<Value>, id: &str, ver: Option<&str>, pre: bool, plat: Option<&str>| {
+            let parsed = parse_allowed_config(cfg.as_ref());
+            check_allowed(parsed.as_ref(), id, None, ver, pre, plat)
+        };
+        // Defaults / wildcard allow everything.
+        assert_eq!(check(None, "acme.ext", Some("1.0.0"), false, None), Ok(()));
+        assert_eq!(check(Some(json!("*")), "acme.ext", Some("1.0.0"), false, None), Ok(()));
+        assert_eq!(check(Some(json!({"*": true})), "acme.ext", Some("1.0.0"), false, None), Ok(()));
+        // Empty object disallows everything.
+        let link = ALLOWED_SETTINGS_LINK;
+        assert_eq!(check(Some(json!({})), "acme.ext", Some("1.0.0"), false, None), Err(format!("it is not in the [allowed list]({link})")));
+        // Specific id bool / case-insensitive.
+        assert_eq!(check(Some(json!({"ACME.Ext": true})), "acme.ext", None, false, None), Ok(()));
+        assert_eq!(check(Some(json!({"acme.ext": false})), "acme.ext", None, false, None), Err(format!("it is not in the [allowed list]({link})")));
+        // Specific id "stable".
+        assert_eq!(check(Some(json!({"acme.ext": "stable"})), "acme.ext", Some("1.0.0"), false, None), Ok(()));
+        assert_eq!(
+            check(Some(json!({"acme.ext": "stable"})), "acme.ext", Some("1.0.0"), true, None),
+            Err(format!("the pre-release versions of this extension are not in the [allowed list]({link})"))
+        );
+        // Specific id version + platform list.
+        let vers = json!({"acme.ext": ["1.0.0", "1.2.3@darwin-x64", "1.2.3@win32-x64"]});
+        assert_eq!(check(Some(vers.clone()), "acme.ext", None, false, None), Ok(()));
+        assert_eq!(check(Some(vers.clone()), "acme.ext", Some("1.0.0"), false, Some("linux-x64")), Ok(()));
+        assert_eq!(check(Some(vers.clone()), "acme.ext", Some("1.2.3"), false, Some("win32-x64")), Ok(()));
+        assert_eq!(check(Some(vers.clone()), "acme.ext", Some("1.2.3"), false, Some("universal")), Ok(()));
+        assert_eq!(check(Some(vers.clone()), "acme.ext", Some("1.2.3"), false, None), Ok(()));
+        assert_eq!(
+            check(Some(vers.clone()), "acme.ext", Some("1.2.3"), false, Some("darwin-arm64")),
+            Err(format!("the version 1.2.3 of this extension is not in the [allowed list]({link})"))
+        );
+        assert_eq!(
+            check(Some(vers), "acme.ext", Some("1.0.1"), false, None),
+            Err(format!("the version 1.0.1 of this extension is not in the [allowed list]({link})"))
+        );
+        // Publisher rules.
+        assert_eq!(check(Some(json!({"acme": true})), "acme.ext", None, true, None), Ok(()));
+        assert_eq!(
+            check(Some(json!({"acme": false})), "acme.ext", None, false, None),
+            Err(format!("the extensions from this publisher are not in the [allowed list]({link})"))
+        );
+        assert_eq!(
+            check(Some(json!({"acme": "stable"})), "acme.ext", None, true, None),
+            Err(format!("the pre-release versions from this publisher are not in the [allowed list]({link})"))
+        );
+        assert_eq!(check(Some(json!({"acme": "random"})), "acme.ext", None, true, None), Ok(()));
+        // Wildcard fallback.
+        assert_eq!(check(Some(json!({"*": true, "other": false})), "acme.ext", None, false, None), Ok(()));
+        assert_eq!(
+            check(Some(json!({"*": false, "other": true})), "acme.ext", None, false, None),
+            Err(format!("it is not in the [allowed list]({link})"))
+        );
+    }
+
+    #[test]
+    fn validate_extension_rules() {
+        let make = |builtin: bool, m: Value| Extension {
+            id: "acme.a".into(),
+            dir: PathBuf::from("acme.a-1.0.0"),
+            builtin,
+            manifest: m,
+        };
+        assert!(validate_extension(&make(false, json!({"publisher": "acme", "name": "a", "version": "1.0.0", "engines": {"vscode": "^1.90.0"}}))).is_empty());
+        assert_eq!(
+            validate_extension(&make(false, json!({"publisher": "acme", "name": "a", "version": "bad", "engines": {"vscode": "^1.90.0"}}))),
+            vec!["Extension version is not semver compatible."]
+        );
+        assert_eq!(
+            validate_extension(&make(false, json!({"publisher": "acme", "name": "a", "version": "1.0.0", "engines": {}}))),
+            vec!["property `engines.vscode` is mandatory and must be of type `string`"]
+        );
+        assert_eq!(
+            validate_extension(&make(false, json!({"publisher": "acme", "name": "a", "version": "1.0.0", "engines": {"vscode": "^1.90.0"}, "activationEvents": ["*"]}))),
+            vec!["property `activationEvents` should be omitted if the extension doesn't have a `main` or `browser` property."]
+        );
+        // Declarative and built-in skip engine version check; code extension enforces it.
+        assert!(validate_extension(&make(false, json!({"publisher": "acme", "name": "a", "version": "1.0.0", "engines": {"vscode": "^2.0.0"}}))).is_empty());
+        assert!(validate_extension(&make(true, json!({"publisher": "acme", "name": "a", "version": "1.0.0", "main": "./out.js", "engines": {"vscode": "^2.0.0"}}))).is_empty());
+        assert_eq!(
+            validate_extension(&make(false, json!({"publisher": "acme", "name": "a", "version": "1.0.0", "main": "./out.js", "engines": {"vscode": "^2.0.0"}}))),
+            vec![format!("Extension is not compatible with Code {}. Extension requires: ^2.0.0.", edoctsur_extensions::CODE_OSS_VERSION)]
+        );
+    }
+
+    #[gpui::test]
+    fn vsix_install_refused_when_disallowed(cx: &mut TestAppContext) {
+        let mut f = setup(cx, |_, _| {});
+        f.settings(json!({"extensions.allowed": {"acme": false}}));
+        let path = f.dir.path().join("blocked.vsix");
+        let pkg = manifest("blocked", "1.0.0", json!({}));
+        std::fs::write(&path, vsix(&[("extension/package.json", &pkg)])).unwrap();
+        let task = f.installed.update(f.cx, |s, cx| s.install_vsix(path, cx));
+        f.cx.run_until_parked();
+        let res = task.now_or_never().expect("done");
+        assert_eq!(
+            res.unwrap_err(),
+            format!("This extension cannot be installed because the extensions from this publisher are not in the [allowed list]({ALLOWED_SETTINGS_LINK})")
+        );
+        assert!(f.installed.read_with(f.cx, |s, _| s.all().iter().all(|e| e.id != "acme.blocked")));
     }
 }

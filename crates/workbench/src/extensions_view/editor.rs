@@ -9,6 +9,7 @@ use crate::colors::color;
 use crate::context_menu::{MenuAction, MenuEntry};
 use crate::editor_area::TabContent;
 use crate::editor_view::EditorFont;
+use crate::extensions::{EnablementState, not_allowed_install_error};
 use crate::exthost::ExtHostGlobal;
 use crate::find_widget::tooltip_text;
 use crate::icons::icon;
@@ -435,15 +436,19 @@ impl Workbench {
         };
         let Some(found) = state.all().iter().find(|e| e.id == id) else {
             let known = self.extensions.editors.get(&id).is_some_and(|e| e.loaded.details.is_some());
-            if entry.unavailable || !known {
+            if entry.unavailable
+                || !known
+                || state.is_allowed_id(&id, Some(&entry.publisher_name), None, false, None, cx).is_err()
+            {
                 return Vec::new();
             }
+            let pre_allowed = state.is_allowed_id(&id, Some(&entry.publisher_name), None, true, None, cx).is_ok();
             let (release, pre) = self.extension_channels(&id, cx);
             let target = id.clone();
             let label = if release { "Install" } else { "Install Pre-Release" };
             let mut install = button(label, move |wb, window, cx| wb.install_extension(&target, !release, window, cx));
             install.prominent = true;
-            if release && pre {
+            if release && pre && pre_allowed {
                 let target = id.clone();
                 install.menu.push(item("Install Pre-Release Version", true, move |wb, window, cx| {
                     wb.install_extension(&target, true, window, cx)
@@ -454,6 +459,9 @@ impl Workbench {
 
         let mut out = Vec::new();
         let enabled = state.is_enabled(&id, cx);
+        let can_change = state.can_change_enablement(&id, cx);
+        let allowed_ext = state.is_allowed_extension(found, cx).is_ok();
+        let allowed_id = state.is_allowed_id(&id, Some(&entry.publisher_name), None, false, None, cx).is_ok();
         let gallery = self.extensions.editors.get(&id).is_some_and(|e| e.loaded.details.is_some());
         if state.needs_restart(&id, cx) {
             out.push(button("Restart Extensions", |wb, window, cx| {
@@ -486,26 +494,27 @@ impl Workbench {
             }
             toggle
         };
-        if !enabled {
+        if !enabled && can_change {
             out.push(toggle("Enable", true));
         }
         let pre_release = state.is_pre_release(&id, cx);
-        if !found.builtin && versions.iter().any(|m| m.pre_release != pre_release) {
+        let switch_allowed = state.is_allowed_id(&id, Some(&entry.publisher_name), None, !pre_release, None, cx).is_ok();
+        if !found.builtin && switch_allowed && versions.iter().any(|m| m.pre_release != pre_release) {
             let target = id.clone();
             let label = if pre_release { "Switch to Release Version" } else { "Switch to Pre-Release Version" };
             out.push(button(label, move |wb, window, cx| wb.switch_extension_channel(&target, !pre_release, window, cx)));
         }
-        if enabled {
+        if enabled && can_change {
             out.push(toggle("Disable", false));
         }
         if !found.builtin {
             let target = id.clone();
             let mut uninstall = button("Uninstall", move |wb, window, cx| wb.uninstall_extension(&target, window, cx));
-            if !versions.is_empty() {
+            if !versions.is_empty() && allowed_id {
                 uninstall.menu.push(specific(&id));
             }
             out.push(uninstall);
-            if gallery {
+            if gallery && allowed_ext {
                 let on = state.auto_update(&id, cx);
                 let target = id.clone();
                 let mut auto = button("Auto Update", move |_, _, cx| {
@@ -757,11 +766,7 @@ impl Workbench {
             .children(builtin.then(|| badge("Built-in")));
         let actions = self.extension_actions(entry, cx);
         let buttons = actions.into_iter().map(|b| self.render_extension_action(entry, b, cx)).collect::<Vec<_>>();
-        let status = match (entry.unavailable, entry.deprecated) {
-            (true, _) => Some(entry.description.clone()),
-            (false, true) => Some("This extension is deprecated as it is no longer being maintained.".to_string()),
-            _ => None,
-        };
+        let status = self.extension_editor_status(entry, cx);
         div()
             .flex_none()
             .flex()
@@ -794,9 +799,80 @@ impl Workbench {
                     .child(div().mt(px(10. * s)).text_size(px(11. * s)).flex().flex_wrap().items_center().children(buttons))
                     .children(status.map(|text| {
                         let tint = color(cx, "problemsWarningIcon.foreground");
-                        div().mt(px(6. * s)).flex().gap(px(4. * s)).child(icon("warning", 16. * s, tint)).child(text)
+                        let fg = color(cx, "editor.foreground");
+                        let font = cx.try_global::<EditorFont>().cloned().unwrap_or_default();
+                        let wb = cx.entity().downgrade();
+                        let rendered = markdown::render_inline_with_links(
+                            &text,
+                            &font,
+                            fg,
+                            move |url, window, cx| {
+                                let _ = wb.update(cx, |wb, cx| wb.open_markdown_link(url, window, cx));
+                            },
+                            cx,
+                        );
+                        div().mt(px(6. * s)).flex().child(
+                            part("ext-editor-status")
+                                .flex()
+                                .items_center()
+                                .gap(px(4. * s))
+                                .child(icon("warning", 16. * s, tint))
+                                .child(rendered),
+                        )
                     })),
             )
+    }
+
+    /// Handles `command:` and `http(s)/mailto:` links clicked inside rendered markdown.
+    pub(crate) fn open_markdown_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((cmd, args)) = markdown::parse_command_uri(url) {
+            if cmd == "workbench.action.openSettings" {
+                self.close_modal(window, cx);
+                let query = args.first().and_then(|v| {
+                    v.as_str().or_else(|| v.get("query").and_then(Value::as_str))
+                });
+                if let Some(q) = query {
+                    self.open_settings_filtered(q, window, cx);
+                } else {
+                    self.open_settings(window, cx);
+                }
+            } else {
+                self.run_command(cmd, window, cx);
+            }
+        } else if ["http://", "https://", "mailto:"].iter().any(|s| url.starts_with(s)) {
+            cx.open_url(url);
+        }
+    }
+
+    /// Code-OSS `ExtensionStatusAction`: status text shown under the details editor's actions.
+    pub(crate) fn extension_editor_status(&self, entry: &Entry, cx: &App) -> Option<String> {
+        if entry.unavailable {
+            return Some(entry.description.clone());
+        }
+        if let Some(installed) = installed_global(cx) {
+            let state = installed.read(cx);
+            if let Some(ext) = state.all().iter().find(|e| e.id == entry.id) {
+                match state.enablement_state(&entry.id, cx) {
+                    EnablementState::DisabledByAllowlist => {
+                        if let Err(reason) = state.is_allowed_extension(ext, cx) {
+                            return Some(format!("This extension is disabled because {reason}"));
+                        }
+                    }
+                    EnablementState::DisabledByInvalidExtension => {
+                        let errors = state.validation_errors(&entry.id);
+                        if !errors.is_empty() {
+                            return Some(errors.join(" "));
+                        }
+                    }
+                    _ => {}
+                }
+            } else if let Err(reason) = state.is_allowed_id(&entry.id, Some(&entry.publisher_name), None, false, None, cx) {
+                return Some(not_allowed_install_error(&reason));
+            }
+        }
+        entry
+            .deprecated
+            .then(|| "This extension is deprecated as it is no longer being maintained.".to_string())
     }
 
     fn render_extension_action(&self, entry: &Entry, action: Button, cx: &mut Context<Self>) -> AnyElement {

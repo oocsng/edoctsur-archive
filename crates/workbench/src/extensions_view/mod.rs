@@ -16,8 +16,9 @@ use crate::context_menu::{ContextMenu, MenuAction, MenuEntry};
 use crate::dialog::show_dialog;
 use crate::editor_area::TabContent;
 use crate::extensions::{
-    InstalledExtensions, InstalledGlobal, auto_restart, auto_update_all, dismissed_notifications,
-    epoch_seconds, publisher_names, publisher_of, set_dismissed_notifications,
+    EnablementState, InstalledExtensions, InstalledGlobal, auto_restart, auto_update_all,
+    dismissed_notifications, epoch_seconds, publisher_names, publisher_of,
+    set_dismissed_notifications,
 };
 use crate::notifications::Severity;
 use crate::quick_input::{QuickAction, QuickItem};
@@ -503,11 +504,69 @@ impl Workbench {
     }
 
     /// Code-OSS `computeExtensionsNotifications`, in its exact priority order for the kinds
-    /// our data can produce: restart required (when `extensions.autoRestart` is off), deprecated.
+    /// our data can produce: disallowed, invalid/incompatible, restart required (when
+    /// `extensions.autoRestart` is off), deprecated.
     pub(crate) fn compute_extensions_notifications(&self, cx: &App) -> Vec<ExtensionNotification> {
         let Some(installed) = installed_global(cx) else { return Vec::new() };
         let state = installed.read(cx);
         let mut notifications = Vec::new();
+
+        let mut disallowed: Vec<String> = state
+            .all()
+            .iter()
+            .filter(|e| state.enablement_state(&e.id, cx) == EnablementState::DisabledByAllowlist)
+            .map(|e| e.id.to_ascii_lowercase())
+            .collect();
+        disallowed.sort();
+        if !disallowed.is_empty() {
+            notifications.push(ExtensionNotification {
+                key: format!("disallowedExtensions:{}", disallowed.join("-")),
+                message: "Some extensions are disabled because they are configured not to be allowed.",
+                severity: Severity::Warning,
+                extensions: disallowed,
+                query: None,
+                action: None,
+            });
+        }
+
+        let mut invalid: Vec<&Extension> = state
+            .all()
+            .iter()
+            .filter(|e| state.enablement_state(&e.id, cx) == EnablementState::DisabledByInvalidExtension)
+            .collect();
+        if !invalid.is_empty() {
+            invalid.sort_by(|a, b| a.id.cmp(&b.id));
+            let incompatible = invalid.iter().any(|e| {
+                e.manifest["engines"]["vscode"]
+                    .as_str()
+                    .is_some_and(|v| !edoctsur_import::engine::is_engine_valid(v))
+            });
+            let ids: Vec<String> = invalid.iter().map(|e| e.id.to_ascii_lowercase()).collect();
+            let suffix = invalid
+                .iter()
+                .map(|e| format!("{}@{}", e.id.to_ascii_lowercase(), e.manifest["version"].as_str().unwrap_or("")))
+                .collect::<Vec<_>>()
+                .join("-");
+            if incompatible {
+                notifications.push(ExtensionNotification {
+                    key: format!("incompatibleExtensions:{suffix}"),
+                    message: "Some extensions are disabled due to version incompatibility. Review and update them.",
+                    severity: Severity::Warning,
+                    extensions: ids,
+                    query: None,
+                    action: None,
+                });
+            } else {
+                notifications.push(ExtensionNotification {
+                    key: format!("invalidExtensions:{suffix}"),
+                    message: "Invalid extensions detected. Review them.",
+                    severity: Severity::Warning,
+                    extensions: ids,
+                    query: None,
+                    action: None,
+                });
+            }
+        }
 
         if !auto_restart(cx) {
             let mut restart: Vec<String> = state
@@ -607,10 +666,11 @@ impl Workbench {
             let name = Entry::installed(e).display_name.to_lowercase();
             let listing = self.extensions.listings.get(&e.id);
             let by = match sort.as_deref() {
-                Some("name") => (false, false, false, 0),
-                Some("installs") => (false, false, false, u64::MAX - listing.map_or(0, |l| l.downloads)),
-                Some("rating") => (false, false, false, 100 - (listing.and_then(|l| l.rating).unwrap_or(0.0) * 10.0) as u64),
+                Some("name") => (false, false, false, false, 0),
+                Some("installs") => (false, false, false, false, u64::MAX - listing.map_or(0, |l| l.downloads)),
+                Some("rating") => (false, false, false, false, 100 - (listing.and_then(|l| l.rating).unwrap_or(0.0) * 10.0) as u64),
                 _ => (
+                    state.enablement_state(&e.id, cx) != EnablementState::DisabledByInvalidExtension,
                     !(outdated.contains(e.id.as_str()) && state.is_enabled(&e.id, cx)),
                     !state.needs_restart(&e.id, cx),
                     !state.is_enabled(&e.id, cx),
@@ -1044,19 +1104,24 @@ impl Workbench {
         };
         let Some(found) = state.all().iter().find(|e| e.id == id) else {
             let mut install = Vec::new();
+            let allowed = state.is_allowed_id(&id, Some(&entry.publisher_name), None, false, None, cx).is_ok();
+            let pre_allowed = state.is_allowed_id(&id, Some(&entry.publisher_name), None, true, None, cx).is_ok();
             if !entry.unavailable {
-                let labels = [("Install", false, true), ("Install Pre-Release Version", true, pre && release)];
-                for (label, pre_release, shown) in labels {
+                let labels = [("Install", false, true, allowed), ("Install Pre-Release Version", true, pre && release, pre_allowed)];
+                for (label, pre_release, shown, ok) in labels {
                     if shown {
                         let id = id.clone();
-                        install.push(item(label, true, move |wb, window, cx| wb.install_extension(&id, pre_release, window, cx)));
+                        install.push(item(label, ok, move |wb, window, cx| wb.install_extension(&id, pre_release, window, cx)));
                     }
                 }
-                install.push(specific(!versions.is_empty()));
+                install.push(specific(!versions.is_empty() && allowed));
             }
             return menu_of(vec![install, copy_group(!entry.unavailable)], at);
         };
         let enabled = state.is_enabled(&id, cx);
+        let can_change = state.can_change_enablement(&id, cx);
+        let allowed_ext = state.is_allowed_extension(found, cx).is_ok();
+        let allowed_id = state.is_allowed_id(&id, Some(&entry.publisher_name), None, false, None, cx).is_ok();
         let mut restart = Vec::new();
         if state.needs_restart(&id, cx) {
             restart.push(item("Restart Extensions", true, |wb, window, cx| {
@@ -1079,16 +1144,16 @@ impl Workbench {
             let id = id.clone();
             item(label, offered, move |wb, window, cx| wb.change_enablement(&id, on, true, window, cx))
         };
-        let mut enable = vec![toggle("Enable", true, !enabled)];
-        let mut disable = vec![toggle("Disable", false, enabled)];
+        let mut enable = vec![toggle("Enable", true, !enabled && can_change)];
+        let mut disable = vec![toggle("Disable", false, enabled && can_change)];
         if has_folder {
-            enable.push(toggle_here("Enable (Workspace)", true, !enabled));
-            disable.push(toggle_here("Disable (Workspace)", false, enabled));
+            enable.push(toggle_here("Enable (Workspace)", true, !enabled && can_change));
+            disable.push(toggle_here("Disable (Workspace)", false, enabled && can_change));
         }
         let mut update = Vec::new();
         if !found.builtin {
             let on = state.auto_update(&id, cx);
-            let offered = enabled || !auto_update_all(cx);
+            let offered = allowed_ext && (enabled || !auto_update_all(cx));
             let id = id.clone();
             update.push(toggle_item("Auto Update", on, offered, move |_, _, cx| {
                 if let Some(installed) = installed_global(cx) {
@@ -1111,9 +1176,10 @@ impl Workbench {
         };
         if let Some((label, pre_release)) = switch.filter(|_| !found.builtin) {
             let id = id.clone();
-            manage.push(item(label, true, move |wb, window, cx| wb.switch_extension_channel(&id, pre_release, window, cx)));
+            let ok = state.is_allowed_id(&id, Some(&entry.publisher_name), None, pre_release, None, cx).is_ok();
+            manage.push(item(label, ok, move |wb, window, cx| wb.switch_extension_channel(&id, pre_release, window, cx)));
         }
-        manage.push(specific(!found.builtin && !versions.is_empty()));
+        manage.push(specific(!found.builtin && !versions.is_empty() && allowed_id));
         let uninstall = id.clone();
         manage.push(item("Uninstall", !found.builtin, move |wb, window, cx| wb.uninstall_extension(&uninstall, window, cx)));
         let contributes = &found.manifest["contributes"];

@@ -387,6 +387,22 @@ fn is_version(s: &str) -> bool {
             .is_some_and(|p| p.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// Reads `extension/package.json` from a local VSIX archive without unpacking it.
+pub fn vsix_manifest(vsix_path: &Path) -> Result<Value, String> {
+    let file = fs::File::open(vsix_path)
+        .map_err(|e| format!("Failed to open {}: {e}", vsix_path.display()))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("Invalid VSIX archive: {e}"))?;
+    let mut package = Vec::new();
+    archive
+        .by_name("extension/package.json")
+        .map_err(|_| "extension/package.json not found inside zip.".to_string())?
+        .take(16 * 1024 * 1024)
+        .read_to_end(&mut package)
+        .map_err(|e| format!("Invalid VSIX entry: {e}"))?;
+    serde_json::from_slice(package.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&package))
+        .map_err(|_| "VSIX invalid: package.json is not a JSON file.".to_string())
+}
+
 /// Checks and unpacks a VSIX's `extension/` folder. `expect` is the gallery's id and version.
 pub(crate) fn extract<R: Read + Seek>(
     vsix: R,

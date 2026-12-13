@@ -26,6 +26,7 @@ pub const SUPPORTED_SETTINGS: &[&str] = &[
     "editor.formatOnSave",
     "files.participants.timeout",
     "files.exclude",
+    "extensions.allowed",
     "extensions.autoUpdate",
     "extensions.autoUpdateDelay",
     "extensions.autoCheckUpdates",

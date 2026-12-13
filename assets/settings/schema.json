@@ -204,7 +204,7 @@
     ],
     "markdown": false
    },
-   "order": 45
+   "order": 46
   },
   {
    "key": "editor.find.loop",
@@ -311,6 +311,18 @@
    "order": 16
   },
   {
+   "key": "extensions.allowed",
+   "category": "Extensions",
+   "label": "Allowed",
+   "description": "Specify a list of extensions that are allowed to use. This helps maintain a secure and consistent development environment by restricting the use of unauthorized extensions. For more information on how to configure this setting, please visit the [Configure Allowed Extensions](https://aka.ms/vscode/enterprise/extensions/allowed) section.",
+   "markdown": true,
+   "default": "*",
+   "control": {
+    "kind": "complex"
+   },
+   "order": 27
+  },
+  {
    "key": "extensions.autoUpdate",
    "category": "Extensions",
    "label": "Auto Update",
@@ -329,7 +341,7 @@
     ],
     "markdown": false
    },
-   "order": 29
+   "order": 30
   },
   {
    "key": "extensions.autoUpdateDelay",
@@ -344,7 +356,7 @@
     "min": 0,
     "max": null
    },
-   "order": 30
+   "order": 31
   },
   {
    "key": "extensions.autoCheckUpdates",
@@ -356,7 +368,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 28
+   "order": 29
   },
   {
    "key": "extensions.allowOpenInModalEditor",
@@ -368,7 +380,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 27
+   "order": 28
   },
   {
    "key": "workbench.colorTheme",
@@ -501,7 +513,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 37
+   "order": 38
   },
   {
    "key": "terminal.integrated.fontSize",
@@ -516,7 +528,7 @@
     "min": 6,
     "max": 100
    },
-   "order": 38
+   "order": 39
   },
   {
    "key": "terminal.integrated.lineHeight",
@@ -531,7 +543,7 @@
     "min": null,
     "max": null
    },
-   "order": 39
+   "order": 40
   },
   {
    "key": "terminal.integrated.cursorStyle",
@@ -554,7 +566,7 @@
     ],
     "markdown": false
    },
-   "order": 34
+   "order": 35
   },
   {
    "key": "terminal.integrated.cursorBlinking",
@@ -566,7 +578,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 33
+   "order": 34
   },
   {
    "key": "terminal.integrated.scrollback",
@@ -581,7 +593,7 @@
     "min": null,
     "max": null
    },
-   "order": 42
+   "order": 43
   },
   {
    "key": "terminal.integrated.copyOnSelection",
@@ -593,7 +605,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 32
+   "order": 33
   },
   {
    "key": "terminal.integrated.rightClickBehavior",
@@ -620,7 +632,7 @@
     ],
     "markdown": false
    },
-   "order": 41
+   "order": 42
   },
   {
    "key": "terminal.integrated.wordSeparators",
@@ -632,7 +644,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 44
+   "order": 45
   },
   {
    "key": "terminal.integrated.defaultProfile.windows",
@@ -644,7 +656,7 @@
    "control": {
     "kind": "defaultProfile"
    },
-   "order": 36
+   "order": 37
   },
   {
    "key": "terminal.integrated.profiles.windows",
@@ -673,7 +685,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 40
+   "order": 41
   },
   {
    "key": "terminal.integrated.useWslProfiles",
@@ -685,7 +697,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 43
+   "order": 44
   },
   {
    "key": "terminal.integrated.cwd",
@@ -697,7 +709,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 35
+   "order": 36
   },
   {
    "key": "terminal.integrated.commandsToSkipShell",
@@ -709,7 +721,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 31
+   "order": 32
   }
  ],
  "toc": [
@@ -814,6 +826,7 @@
      "label": "Extensions",
      "children": [],
      "settings": [
+      "extensions.allowed",
       "extensions.allowOpenInModalEditor",
       "extensions.autoCheckUpdates",
       "extensions.autoUpdate",
