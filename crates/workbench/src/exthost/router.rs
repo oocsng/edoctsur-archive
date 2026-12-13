@@ -98,6 +98,8 @@ pub fn route(
             | "$registerRenameSupport"
             | "$registerDocumentFormattingSupport"
             | "$registerRangeFormattingSupport"
+            | "$registerDocumentHighlightProvider"
+            | "$registerMultiDocumentHighlightProvider"
             | "$unregister",
         ) => languages::handle_language_features(&req, cx),
         (

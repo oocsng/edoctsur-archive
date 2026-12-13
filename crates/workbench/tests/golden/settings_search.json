@@ -68,6 +68,30 @@
   },
   {
    "query": "font",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -320,6 +344,30 @@
   },
   {
    "query": "font size",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -567,6 +615,30 @@
   {
    "query": "find",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -824,6 +896,30 @@
   },
   {
    "query": "loop",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
    "key": "editor.find.loop",
    "matchType": 192,
    "keyMatchScore": 0
@@ -1076,6 +1172,30 @@
   },
   {
    "query": "seed",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1328,6 +1448,30 @@
   },
   {
    "query": "search",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
    "key": "editor.find.loop",
    "matchType": 8,
    "keyMatchScore": 0
@@ -1580,6 +1724,30 @@
   },
   {
    "query": "exclude",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1827,6 +1995,30 @@
   {
    "query": "theme",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2084,6 +2276,30 @@
   },
   {
    "query": "color theme",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2332,6 +2548,30 @@
    "query": "delay",
    "key": "editor.hover.delay",
    "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 192,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
+   "key": "problems.sortOrder",
+   "matchType": 0,
    "keyMatchScore": 0
   },
   {
@@ -2588,6 +2828,30 @@
   },
   {
    "query": "format on save",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2835,6 +3099,30 @@
   {
    "query": "ignore",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -3092,6 +3380,30 @@
   },
   {
    "query": "suggest",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3339,6 +3651,30 @@
   {
    "query": "history",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -3596,6 +3932,30 @@
   },
   {
    "query": "editor.fontSize",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3848,6 +4208,30 @@
   },
   {
    "query": "fontsize",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4100,6 +4484,30 @@
   },
   {
    "query": "quick",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4347,6 +4755,30 @@
   {
    "query": "semantic",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -4604,6 +5036,30 @@
   },
   {
    "query": "max",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4856,6 +5312,30 @@
   },
   {
    "query": "xyz",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5103,6 +5583,30 @@
   {
    "query": "smart",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -5360,6 +5864,30 @@
   },
   {
    "query": "on",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 12,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
+   "key": "problems.sortOrder",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
    "key": "editor.find.loop",
    "matchType": 12,
    "keyMatchScore": 0
@@ -5612,6 +6140,30 @@
   },
   {
    "query": "selection",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5864,6 +6416,30 @@
   },
   {
    "query": "word sep",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6111,6 +6687,30 @@
   {
    "query": "files",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 8,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -6368,6 +6968,30 @@
   },
   {
    "query": "search exclude",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6620,6 +7244,30 @@
   },
   {
    "query": "seed search",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6872,6 +7520,30 @@
   },
   {
    "query": "loop font",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7124,6 +7796,30 @@
   },
   {
    "query": "font find",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7371,6 +8067,30 @@
   {
    "query": "search delay",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -7628,6 +8348,30 @@
   },
   {
    "query": "quick delay",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7875,6 +8619,30 @@
   {
    "query": "format file",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -8127,6 +8895,30 @@
   {
    "query": "editor find",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -8384,6 +9176,30 @@
   },
   {
    "query": "size font",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
+   "key": "problems.sortOrder",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
    "key": "editor.find.loop",
    "matchType": 0,
    "keyMatchScore": 0
@@ -8631,6 +9447,30 @@
   {
    "query": "theme icon color",
    "key": "editor.hover.delay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.hover.above",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.occurrencesHighlight",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "editor.occurrencesHighlightDelay",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "problems.sortOrder",
    "matchType": 0,
    "keyMatchScore": 0
   },

@@ -334,6 +334,9 @@ pub fn capabilities() -> ClientCapabilities {
             formatting: Some(DynamicRegistrationClientCapabilities {
                 dynamic_registration: Some(false),
             }),
+            document_highlight: Some(DynamicRegistrationClientCapabilities {
+                dynamic_registration: Some(false),
+            }),
             completion: Some(CompletionClientCapabilities {
                 dynamic_registration: Some(false),
                 completion_item: Some(CompletionItemCapability {

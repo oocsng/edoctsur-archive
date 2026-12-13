@@ -307,6 +307,9 @@ pub const WHEN_KEYMAP: &[(&str, &str, &str)] = &[
     ("escape", "workbench.action.editorDictation.stop", "editorTextFocus && editorDictation.inProgress"),
     ("escape", "notifications.hideToasts", "notificationToastsVisible"),
     ("escape", "notifications.hideList", "notificationCenterVisible"),
+    // Code-OSS `wordHighlighter.ts`.
+    ("f7", "editor.action.wordHighlight.next", "editorTextFocus && hasWordHighlights"),
+    ("shift-f7", "editor.action.wordHighlight.prev", "editorTextFocus && hasWordHighlights"),
     // Code-OSS `formatActions.ts`.
     ("ctrl-k ctrl-f", "editor.action.formatSelection", "editorTextFocus && !editorReadonly"),
 ];

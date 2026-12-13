@@ -1,6 +1,7 @@
 //! Editor hover widget: diagnostics and LSP `textDocument/hover` rendered with Markdown.
 use crate::code_actions::QuickFixes;
 use crate::colors::color;
+use crate::settings::HoverSettings;
 use crate::editor_view::{EditorFont, EditorView, scrollbar_width};
 use crate::lsp::LanguageServersGlobal;
 use crate::markdown;
@@ -9,7 +10,7 @@ use crate::scale::ui_scale;
 use crate::title_bar::shortcut_text;
 use edoctsur_text::Position;
 use std::time::Duration;
-use gpui::{StyledText, TextRun, 
+use gpui::{deferred, StyledText, TextRun, 
     AnyElement, App, Bounds, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Pixels, Point, StatefulInteractiveElement, Styled, Task, Window, canvas, div, px,
 };
@@ -97,6 +98,20 @@ impl HoverDiagnostic {
 pub(crate) enum HoverContent {
     Markdown(String),
     PlainText(String),
+}
+
+// Code-OSS `resizableContentWidget.ts`: room a hover leaves at the window's top and bottom.
+const TOP_HEIGHT: f32 = 30.0;
+const BOTTOM_HEIGHT: f32 = 24.0;
+
+/// Code-OSS `_findPositionPreference`: the preferred side if it fits there, else the other one if it fits,
+/// else whichever has more room (ties go to the preferred side).
+fn hover_goes_above(height: f32, space_above: f32, space_below: f32, prefer_above: bool) -> bool {
+    if prefer_above {
+        space_above >= height || space_above >= space_below
+    } else {
+        !(space_below >= height || space_below >= space_above)
+    }
 }
 
 pub(crate) fn hover_supported(caps: &ServerCapabilities) -> bool {
@@ -415,6 +430,7 @@ impl HoverState {
     pub(crate) fn render(
         &self,
         editor_bounds: Bounds<Pixels>,
+        window_height: f32,
         code_font: &EditorFont,
         view: Entity<EditorView>,
         cx: &App,
@@ -431,16 +447,15 @@ impl HoverState {
         let max_h_cap = (editor_h * 0.25).max(HOVER_MIN_MAX_HEIGHT * scale);
 
         let gap = HOVER_GAP * scale;
-        let space_above = (active.anchor.top - gap).max(0.0);
-        let space_below = (editor_h - (active.anchor.top + active.anchor.line_height) - gap).max(0.0);
+        // Measured from the window, not the editor: a hover may cover the tabs above it.
+        let line_top = f32::from(editor_bounds.origin.y) + active.anchor.top;
+        let space_above = (line_top - TOP_HEIGHT * scale).max(0.0);
+        let space_below = (window_height - line_top - active.anchor.line_height - BOTTOM_HEIGHT * scale).max(0.0);
         let inner_w = (max_w - HOVER_PAD_X * 2.0 * scale - HOVER_BORDER_WIDTH * 2.0).max(80.0);
         let status = self.status_items(cx);
         let est_h = active.estimated_height(!status.is_empty(), scale, inner_w, code_font).min(max_h_cap);
-        let place_above = if space_above < 24.0 * scale && space_below > space_above {
-            false
-        } else {
-            space_above >= est_h || space_above >= space_below
-        };
+        let prefer_above = cx.try_global::<HoverSettings>().copied().unwrap_or_default().above;
+        let place_above = hover_goes_above(est_h, space_above, space_below, prefer_above);
         let max_h = (if place_above { space_above } else { space_below })
             .min(max_h_cap)
             .max(24.0 * scale);
@@ -599,7 +614,8 @@ impl HoverState {
             container.top(px(active.anchor.top + active.anchor.line_height + gap))
         };
 
-        Some(container.into_any_element())
+        // Deferred: the editor clips its children, and the hover may reach past its edges.
+        Some(deferred(container).into_any_element())
     }
 }
 
@@ -1082,6 +1098,87 @@ mod tests {
 
         let contents = view.read_with(vcx, |v, _| v.hover_content_texts());
         assert_eq!(contents, vec!["Unknown word: **speling**", "LSP hover info"]);
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    /// The editor below a 300px strip, like the tab bar and title bar above a real one.
+    struct Below(gpui::Entity<EditorView>);
+    impl gpui::Render for Below {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            use gpui::{ParentElement as _, Styled as _};
+            gpui::div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(gpui::div().h(px(300.0)).flex_none())
+                .child(gpui::div().flex_1().min_h_0().child(self.0.clone()))
+        }
+    }
+
+    #[test]
+    fn placement_prefers_above_then_below_then_the_larger_side() {
+        use super::hover_goes_above;
+        assert!(hover_goes_above(100.0, 100.0, 500.0, true));
+        assert!(!hover_goes_above(100.0, 90.0, 100.0, true), "fits only below, although above is nearly as large");
+        assert!(hover_goes_above(100.0, 90.0, 80.0, true));
+        assert!(!hover_goes_above(100.0, 20.0, 80.0, true));
+        assert!(!hover_goes_above(100.0, 500.0, 100.0, false));
+        assert!(hover_goes_above(100.0, 500.0, 90.0, false));
+    }
+
+    #[gpui::test]
+    fn a_hover_near_the_editor_top_opens_above_over_what_sits_there(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        with_syntax(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        fs::write(&file, "\n\nfn greet() {}\n").unwrap();
+        let (cmd, log) = write_script(
+            dir.path(),
+            "hover_top.json",
+            json!([
+                {"expect": "initialize"},
+                {"reply": {"capabilities": {"hoverProvider": true}}},
+                {"expect": "initialized"},
+                {"expect": "textDocument/didOpen"},
+                {"expect": "textDocument/hover"},
+                {"reply": {"contents": {"kind": "markdown", "value": "one\n\ntwo\n\nthree\n\nfour"}}},
+                {"expect": "shutdown"},
+                {"reply": null},
+                {"expect": "exit"},
+                {"exit": 0}
+            ]),
+        );
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (root, vcx) = cx.add_window_view(|_, cx| {
+            Below(cx.new(|cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx)))
+        });
+        let view = root.read_with(vcx, |r, _| r.0.clone());
+        wait_until_vcx(vcx, |vcx| {
+            let doc = view.read_with(vcx, |v, _| v.lsp_doc().unwrap());
+            servers.read_with(vcx, |s, _| s.server_for(doc).is_some()) && count_method(&log, "textDocument/didOpen") == 1
+        });
+        vcx.run_until_parked();
+
+        let (pt, word_top) = word_point(&view, vcx, 2, 4);
+        let editor_top = view.read_with(vcx, |v, _| v.editor_bounds().top());
+        assert_eq!(editor_top, px(300.0));
+        vcx.simulate_mouse_move(pt, None, Modifiers::none());
+        vcx.background_executor.advance_clock(Duration::from_millis(300));
+        wait_until_vcx(vcx, |vcx| vcx.debug_bounds("editor-hover").is_some());
+        let hover = vcx.debug_bounds("editor-hover").unwrap();
+        assert!(hover.bottom() <= word_top + px(1.0), "above the word: {hover:?}");
+        assert!(hover.top() < editor_top, "and out over what is above the editor: {hover:?}");
+
+        // The pointer can go up into the part outside the editor.
+        vcx.simulate_mouse_move(gpui::point(hover.left() + px(5.0), hover.top() + px(3.0)), None, Modifiers::none());
+        vcx.background_executor.advance_clock(Duration::from_millis(600));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("editor-hover").is_some());
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);

@@ -1529,6 +1529,7 @@ impl Workbench {
             if let Some(ext) = ed.path.as_deref().and_then(|p| p.extension()) {
                 ctx.set_str("resourceExtname", format!(".{}", ext.to_string_lossy()));
             }
+            ctx.set_bool("hasWordHighlights", ed.has_word_highlights());
             ctx.set_bool("editorHasSelection", ed.state.selections().iter().any(|s| !s.is_empty()));
             ctx.set_bool("editorHasMultipleSelections", ed.state.selections().len() > 1);
             ctx.set_bool("findWidgetVisible", find_visible);
@@ -2218,6 +2219,8 @@ pub fn run(folder: Option<PathBuf>) {
         cx.set_global(UserSettingsJson(lsp_settings.as_object().cloned().unwrap_or_default()));
         cx.set_global(crate::settings::format_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::hover_settings_from_json(&lsp_settings));
+        cx.set_global(crate::settings::highlight_settings_from_json(&lsp_settings));
+        cx.set_global(crate::settings::problems_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::suggest_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::semantic_highlighting_settings_from_json(&lsp_settings));
         cx.set_global(crate::settings::find_settings_from_json(&lsp_settings));

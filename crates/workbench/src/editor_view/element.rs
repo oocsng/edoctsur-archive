@@ -3,9 +3,10 @@ use super::gutter::{glyph_icon_size, gutter_width, line_numbers_width};
 use super::syntax::{Run, line_runs};
 use super::text::Display;
 use super::{BLINK_MS, Drag, EditorFont, EditorView, Link, Reveal, scrollbar_slider_radius, scrollbar_width};
-use crate::code_actions::BulbKind;
+use crate::code_actions::{BulbKind, BulbLines, BulbPlace, bulb_place};
 use crate::colors::{ThemeGlobal, color, color_or, hsla, rgba_or};
 use crate::exthost::decorations::{self, Inject, ResolvedDeco};
+use crate::word_highlight::HighlightKind;
 use crate::hover::{HoverAnchor, HoverContent, HoverDiagnostic, extract_hover_contents, hover_supported};
 use crate::lsp::{DocId, LanguageServersGlobal};
 use crate::references::{GotoKind, Request, found};
@@ -15,7 +16,7 @@ use edoctsur_editor::{Command, Selection, brackets_in, col_len, col_to_byte, ind
 use lsp_types::{Diagnostic, DiagnosticSeverity, DiagnosticTag};
 use edoctsur_syntax::{FontStyle, TokenStyle};
 use edoctsur_text::{Position, Range as TextRange};
-use edoctsur_theme::Rgba;
+use edoctsur_theme::{Rgba, ThemeKind};
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Context, DispatchPhase, ElementInputHandler, FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit,
     ParentElement, ScrollEvent, ShapedLine, StrikethroughStyle, Styled, StyledImage, TextAlign, TextRun, UnderlineStyle, Window, div, fill, img, point, px, quad, size,
@@ -515,6 +516,20 @@ impl EditorView {
             .unwrap_or_default();
         let (dot, arrow) = (shape(window, &font, "\u{b7}", ws), shape(window, &font, "\u{2192}", ws));
 
+        // Indexed by `HighlightKind`: background, border, overview ruler mark.
+        let highlight_colors = [HighlightKind::Text, HighlightKind::Read, HighlightKind::Write].map(|kind| {
+            let part = kind.theme_part();
+            let get = |key: String| rgba_or(cx, &[&key]).map(hsla);
+            (
+                get(format!("editor.wordHighlight{part}Background")),
+                get(format!("editor.wordHighlight{part}Border")),
+                get(format!("editorOverviewRuler.wordHighlight{part}Foreground")),
+            )
+        });
+        // Code-OSS dots the border in high contrast themes; dashed is the closest here.
+        let high_contrast = matches!(cx.global::<ThemeGlobal>().0.kind, ThemeKind::HcDark | ThemeKind::HcLight);
+        let highlight_border = if high_contrast { gpui::BorderStyle::Dashed } else { gpui::BorderStyle::Solid };
+
         window.handle_input(&self.focus, ElementInputHandler::new(b, cx.entity()), cx);
         window.with_content_mask(Some(ContentMask { bounds: content }), |window| {
             for l in &lines {
@@ -542,6 +557,17 @@ impl EditorView {
                     for level in 0..g.levels {
                         let x = text_x + px(level as f32 * tab as f32 * digit_w);
                         window.paint_quad(fill(Bounds::new(point(x, y), size(px(1.0), lh)), if g.active == Some(level) { guide_active } else { guide }));
+                    }
+                }
+                for (r, kind) in self.highlights.items.iter().filter(|(r, _)| r.start.line == l.line) {
+                    let (x0, x1) = (l.x_at(r.start.column), l.x_at(r.end.column));
+                    let rect = Bounds::new(point(text_x + px(x0), y), size(px(x1 - x0), lh));
+                    let (bg, border, _) = highlight_colors[*kind as usize];
+                    if let Some(bg) = bg {
+                        window.paint_quad(fill(rect, bg));
+                    }
+                    if let Some(border) = border {
+                        window.paint_quad(quad(rect, 0.0, gpui::transparent_black(), 1.0, border, highlight_border));
                     }
                 }
                 if let Some(bg) = find_range_bg {
@@ -644,22 +670,45 @@ impl EditorView {
             let _ = num.paint(point(numbers_right - num.width, y_of(l.line)), lh, TextAlign::Left, None, window, cx);
         }
 
-        // Gutter light bulb in the glyph margin on the cursor's line when quick fixes exist.
+        // The light bulb: over the text where there is room, else in the glyph margin of the cursor's line.
+        let mut bulb_bounds = None;
         if let Some(bulb) = self.code_actions.bulb
-            && (first..end).contains(&bulb.line)
+            && bulb.line < n
         {
-            let rect = Bounds::new(point(origin.x, y_of(bulb.line)), size(px(line_h), lh));
-            self.code_actions.bulb_bounds = Some(rect);
-            let (name, fg) = match bulb.kind {
+            let text = |line: u32| self.state.buffer.line(line);
+            let has_glyph = decorations::resolved(self, bulb.line, cx).iter().any(|d| d.gutter_icon.is_some());
+            let space_width = f32::from(shape(window, &font, " ", fg).width) / scale;
+            // No folding yet, so no line is ever folded.
+            let folded = |_| false;
+            let doc = BulbLines { count: n, text: &text, folded: &folded };
+            let column = self.state.primary().head.column;
+            let icon_size = (16.0 * scale).min(line_h);
+            // (rect, offset of the glyph inside it)
+            let spot = match bulb_place(&doc, bulb.line, column, tab, space_width, has_glyph) {
+                BulbPlace::Gutter => {
+                    let line = self.state.primary().start().line;
+                    (first..end).contains(&line).then(|| {
+                        (Bounds::new(point(origin.x, y_of(line)), size(px(line_h), lh)), px((line_h - icon_size) * 0.5))
+                    })
+                }
+                BulbPlace::At { line, column } => lines.iter().find(|l| l.line == line).map(|l| {
+                    let at = point(text_x + px(l.x_at(column)), y_of(line));
+                    (Bounds::new(at, size(px(icon_size), px(icon_size))), px(0.0))
+                }),
+                BulbPlace::Hidden => None,
+            };
+            let (name, bulb_fg) = match bulb.kind {
                 BulbKind::QuickFix => ("lightbulb", color(cx, "editorLightBulb.foreground")),
                 BulbKind::AutoFix => (
                     "lightbulb-autofix",
                     color_or(cx, &["editorLightBulbAutoFix.foreground", "editorLightBulb.foreground"]),
                 ),
             };
-            if let Some(ch) = crate::icons::codepoint(name) {
+            if let Some((rect, offset)) = spot
+                && let Some(ch) = crate::icons::codepoint(name)
+            {
+                bulb_bounds = Some(rect);
                 const LEAD: &str = "\u{200b}";
-                let icon_size = (16.0 * scale).min(line_h);
                 let glyph = ch.to_string();
                 let run = |len: usize, family: gpui::SharedString| TextRun {
                     len,
@@ -670,25 +719,30 @@ impl EditorView {
                         style: gpui::FontStyle::Normal,
                         fallbacks: None,
                     },
-                    color: fg,
+                    color: bulb_fg,
                     background_color: None,
                     underline: None,
                     strikethrough: None,
                 };
                 let runs = [run(LEAD.len(), "Segoe UI".into()), run(glyph.len(), "codicon".into())];
                 let shaped = window.text_system().shape_line(format!("{LEAD}{glyph}").into(), px(icon_size), &runs, None);
-                let offset = (line_h - icon_size) * 0.5;
-                let _ = shaped.paint(
-                    point(rect.origin.x + px(offset), rect.origin.y + px(offset)),
-                    px(icon_size),
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
+                window.with_content_mask(Some(ContentMask { bounds: b }), |window| {
+                    let _ = shaped.paint(point(rect.origin.x + offset, rect.origin.y + offset), px(icon_size), TextAlign::Left, None, window, cx);
+                });
             }
-        } else {
-            self.code_actions.bulb_bounds = None;
+        }
+        self.code_actions.bulb_bounds = bulb_bounds;
+
+        // Overview ruler, under the slider: the centre of Code-OSS's three lanes (1 px, then 4 | 5 | 4).
+        let scroll_height = self.max_scroll() + h;
+        for (r, kind) in &self.highlights.items {
+            let Some(mark) = highlight_colors[*kind as usize].2 else { continue };
+            let top = self.line_top(r.start.line);
+            let (y1, y2) = (top * h / scroll_height, (top + line_h) * h / scroll_height);
+            let half = ((y2 - y1) / 2.0).max(2.0 * scale);
+            let center = ((y1 + y2) / 2.0).clamp(half, (h - half).max(half));
+            let at = point(b.right() - px(scrollbar_w - 5.0 * scale), origin.y + px(center - half));
+            window.paint_quad(fill(Bounds::new(at, size(px(5.0 * scale), px(half * 2.0))), mark));
         }
 
         if let Some(slider) = self.slider_bounds(scale) {
@@ -890,6 +944,7 @@ impl EditorView {
                     cx.notify();
                 }
             }
+            Some(Drag::Zone { y: from, lines }) => self.marker_sash_drag(f32::from(ev.position.y), from, lines, cx),
             None => {
                 let scale = ui_scale(cx);
                 let over = self.slider_bounds(scale).is_some_and(|r| r.contains(&ev.position));

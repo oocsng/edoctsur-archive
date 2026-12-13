@@ -8,6 +8,7 @@ pub mod text;
 use crate::app::{StatusInfo, keystroke_name};
 use crate::code_actions::CodeActionsState;
 use crate::hover::HoverState;
+use crate::word_highlight::WordHighlights;
 use crate::keymap::{command_for, editor_command};
 use crate::when::ContextKeys;
 use crate::lsp::{DocId, LanguageServersGlobal};
@@ -47,6 +48,8 @@ pub(crate) enum Drag {
     Text(Position),
     /// Dragging the scrollbar slider; the distance from the slider's top to where it was grabbed.
     Slider(f32),
+    /// Resizing the problem zone: where the pointer was and how tall the zone was.
+    Zone { y: f32, lines: i32 },
 }
 
 /// The editor font, resolved from the user's settings (`crate::settings`) at startup and again when they change.
@@ -120,7 +123,8 @@ pub struct EditorView {
     marked: Option<Range>,
     pub(crate) bounds: Bounds<Pixels>,
     gutter: f32,
-    drag: Option<Drag>,
+    pub(crate) drag: Option<Drag>,
+    pub(crate) highlights: WordHighlights,
     pub(crate) marker: Option<crate::marker_nav::MarkerZone>,
     slider_hover: bool,
     /// Whether the editor had focus when it was last rendered.
@@ -230,8 +234,11 @@ impl EditorView {
                     if rev != v.code_actions.diag_rev {
                         v.code_actions.diag_rev = rev;
                         v.code_actions_schedule(cx);
-                        v.marker_on_diagnostics(cx);
                     }
+                }
+                // Not only this file's: the zone counts the problems of every file.
+                if v.marker.is_some() {
+                    cx.emit(crate::marker_nav::MarkerRequest::Refresh);
                 }
                 v.semantic_maybe_schedule(cx);
                 cx.notify();
@@ -257,6 +264,7 @@ impl EditorView {
             bounds: Bounds::default(),
             gutter: 0.0,
             drag: None,
+            highlights: WordHighlights::default(),
             marker: None,
             font: cx.try_global::<EditorFont>().cloned().unwrap_or_default(),
             slider_hover: false,
@@ -726,7 +734,7 @@ impl EditorView {
             self.code_actions_open(cx);
         } else if id == "editor.action.rename" {
             self.rename_start(cx);
-        } else if self.marker_command(id, cx) {
+        } else if self.marker_command(id, cx) || self.word_highlight_command(id, cx) {
         } else if id == "editor.action.triggerParameterHints" {
             self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
         } else if id == "actions.find" {
@@ -912,8 +920,12 @@ impl Render for EditorView {
         if self.focused && !was_focused {
             crate::exthost::documents::notify_active_editor(&cx.entity(), cx);
         }
+        // The find and rename boxes are inside the editor, so they keep the highlights.
+        let focus_within = self.focus.contains_focused(window, cx);
+        self.word_highlight_sync(focus_within, cx);
         let me = cx.entity();
-        let hover = self.hover.render(self.bounds, &self.font, me.clone(), cx);
+        let window_height = f32::from(window.viewport_size().height);
+        let hover = self.hover.render(self.bounds, window_height, &self.font, me.clone(), cx);
         let word_start = self.suggest.word_start().map(|(line, column)| self.point_at(window, Position { line, column }));
         let suggest = self.suggest.render(word_start, self.bounds, &self.font, cx);
         let hints_at = self.hints.model.is_some().then(|| self.point_at(window, self.state.primary().head));

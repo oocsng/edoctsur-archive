@@ -833,6 +833,28 @@ mod tests {
         click(vcx, "language-status-pin:0");
         assert!(vcx.debug_bounds("status-bar-ext:acme.py/interpreter").is_none());
         assert_eq!(stored(), None, "Code-OSS removes the key when nothing is pinned");
+
+        // Right-click on the pinned entry offers Code-OSS's "Hide '{name}'", which unpins it.
+        click(vcx, "status-bar-language-status");
+        click(vcx, "language-status-pin:0");
+        let at = vcx.debug_bounds("status-bar-ext:acme.py/interpreter").expect("pinned entry").center();
+        vcx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+        vcx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+        vcx.run_until_parked();
+        let labels: Vec<String> = wb.read_with(vcx, |wb, _| {
+            wb.context_menu
+                .iter()
+                .flat_map(|m| &m.entries)
+                .filter_map(|e| match e {
+                    crate::context_menu::MenuEntry::Action { label, .. } => Some(label.clone()),
+                    _ => None,
+                })
+                .collect()
+        });
+        assert_eq!(labels, ["Hide 'Python Interpreter (Language Status)'"]);
+        click(vcx, "context-menu-item-0");
+        assert!(vcx.debug_bounds("status-bar-ext:acme.py/interpreter").is_none());
+        assert_eq!(stored(), None);
     }
 
     #[gpui::test]

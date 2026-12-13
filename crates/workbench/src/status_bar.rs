@@ -1,5 +1,7 @@
 use crate::app::{StatusInfo, Workbench, at};
 use crate::colors::{color, color_or, hsla, rgba_or};
+use crate::context_menu::{ContextMenu, MenuAction, MenuEntry};
+use std::rc::Rc;
 use crate::exthost::ExtHostGlobal;
 use crate::exthost::status::{
     ERROR_BG_KEY, ExtStatusEntry, LanguageStatusItem, WARNING_BG_KEY, execute_status_command, pinned_language_statuses,
@@ -12,7 +14,7 @@ use crate::notifications::Severity;
 use crate::scale::ui_scale;
 use edoctsur_theme::Rgba;
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement, IntoElement, MouseButton,
+    AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, deferred, div, point,
     prelude::*, px,
 };
@@ -325,7 +327,29 @@ impl Workbench {
         let pinned_els: Vec<AnyElement> = self
             .pinned_language_entries(cx)
             .iter()
-            .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
+            .map(|e| {
+                // Code-OSS's "Hide '{name}'": hiding a pinned item unpins it (`languageStatus.ts`).
+                // shortcut: the rest of the status bar menu (per-entry visibility, Hide Status Bar) is not built.
+                let (id, label) = (e.id.clone(), format!("Hide '{}'", e.name));
+                div()
+                    .h_full()
+                    .flex()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let id = id.clone();
+                            let run: MenuAction = Rc::new(move |_, _, cx| toggle_pinned_language_status(&id, cx));
+                            let entries = vec![MenuEntry::Action { label: label.clone(), keys: None, enabled: true, run }];
+                            this.show_context_menu(
+                                ContextMenu { at: ev.position, entries, above: true, open_submenu: None, anchor: None },
+                                cx,
+                            );
+                        }),
+                    )
+                    .child(render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
+                    .into_any_element()
+            })
             .collect();
         let lang_status_el = (!lang_statuses.is_empty()).then(|| {
             let ic = language_status_icon(&lang_statuses);

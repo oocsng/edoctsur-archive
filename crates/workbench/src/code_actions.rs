@@ -52,6 +52,76 @@ pub(crate) struct Bulb {
     pub(crate) kind: BulbKind,
 }
 
+/// Where the light bulb goes: Code-OSS `lightBulbWidget.ts` `update`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BulbPlace {
+    /// In the glyph margin of the cursor's line.
+    Gutter,
+    /// A widget over the text at this line and UTF-16 column.
+    At { line: u32, column: u32 },
+    Hidden,
+}
+
+pub(crate) struct BulbLines<'a> {
+    pub count: u32,
+    pub text: &'a dyn Fn(u32) -> String,
+    pub folded: &'a dyn Fn(u32) -> bool,
+}
+
+/// The room the widget needs left of the text (`22 > fontInfo.spaceWidth * indent`).
+const BULB_ROOM: f32 = 22.0;
+
+/// Columns of leading white space; none for a line of white space only (`computeIndentLevel`).
+fn indent_level(line: &str, tab_size: u32) -> Option<u32> {
+    let mut indent = 0;
+    for c in line.chars() {
+        match c {
+            ' ' => indent += 1,
+            '\t' => indent += tab_size - indent % tab_size,
+            _ => return Some(indent),
+        }
+    }
+    None
+}
+
+/// `line` and `column` are where the actions were asked for; `space_width` is in unscaled px.
+pub(crate) fn bulb_place(lines: &BulbLines, line: u32, column: u32, tab_size: u32, space_width: f32, has_glyph: bool) -> BulbPlace {
+    if indent_level(&(lines.text)(line), tab_size).is_some_and(|i| space_width * i as f32 > BULB_ROOM) {
+        return BulbPlace::At { line, column: 0 };
+    }
+    let open = |l: u32| {
+        let text = (lines.text)(l);
+        text.starts_with(char::is_whitespace) || text.encode_utf16().count() <= 1
+    };
+    let last = line + 1 == lines.count;
+    let mut at = line;
+    if line > 0 && !(lines.folded)(line - 1) {
+        let (above, below, here) = (open(line - 1), !last && open(line + 1), open(line));
+        if !below && !above && !has_glyph {
+            return BulbPlace::Gutter;
+        } else if above || last {
+            at -= 1;
+        } else if below || here {
+            at += 1;
+        }
+    } else if line == 0 && (lines.count == 1 || (!open(1) && !open(0))) {
+        if !has_glyph {
+            return BulbPlace::Gutter;
+        }
+    } else if line + 1 < lines.count && !(lines.folded)(line + 1) {
+        at += 1;
+    } else if (column + 1) as f32 * space_width < BULB_ROOM {
+        return BulbPlace::Hidden;
+    }
+    // A line of one character leaves room after it.
+    let mut chars = (lines.text)(at).chars().collect::<Vec<_>>().into_iter();
+    let single = chars.next().is_some_and(|c| !c.is_whitespace()) && chars.all(char::is_whitespace);
+    BulbPlace::At { line: at, column: u32::from(single) }
+}
+
+#[cfg(test)]
+mod place_tests;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ActionGroup {
     QuickFix,
@@ -1052,6 +1122,8 @@ mod tests {
 
         // Clicking the bulb opens the grouped menu (Quick Fix, Refactor, Source).
         let bulb_rect = view.read_with(vcx, |v, _| v.code_actions.bulb_bounds).expect("bulb painted");
+        let text_left = view.read_with(vcx, |v, _| v.editor_bounds().left() + gpui::px(v.editor_gutter()));
+        assert!(bulb_rect.left() >= text_left, "in the indent of its line, not the gutter: {bulb_rect:?}");
         vcx.simulate_click(bulb_rect.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("code-actions-widget").is_some(), "menu opens on bulb click");

@@ -22,6 +22,7 @@ use crate::app::Workbench;
 use crate::exthost::documents::{self, DocMirror};
 use crate::exthost::router::Routed;
 use crate::exthost::{ExtHostGlobal, convert};
+use crate::word_highlight::HighlightKind;
 
 /// Kind of language feature provider registered by an extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -38,6 +39,7 @@ pub enum ProviderKind {
     Rename,
     DocumentFormatting,
     RangeFormatting,
+    DocumentHighlight,
 }
 
 /// Extra registration metadata (display name, resolve support, provided kinds, legends, triggers).
@@ -361,6 +363,37 @@ pub fn hover(doc: &DocMirror, pos: Position, cx: &App) -> Task<Vec<Hover>> {
             }
         }
         out
+    })
+}
+
+/// The highlights of the first matching extension provider that answers, `None` if none does.
+pub(crate) fn document_highlights(doc: &DocMirror, pos: Position, cx: &App) -> Task<Option<Vec<(Range, HighlightKind)>>> {
+    let providers = matching_providers(ProviderKind::DocumentHighlight, doc, cx);
+    let Some(eh) = cx.try_global::<ExtHostGlobal>().filter(|_| !providers.is_empty()) else {
+        return Task::ready(None);
+    };
+    let svc = eh.0.read(cx);
+    let ipos = convert::to_iposition(pos);
+    let calls: Vec<Call> = providers
+        .into_iter()
+        .filter_map(|p| {
+            let args = vec![json!(p.handle), doc.uri.clone(), ipos.clone(), Value::Null];
+            svc.call_cancellable("ExtHostLanguageFeatures", "$provideDocumentHighlights", args)
+        })
+        .collect();
+    cx.background_executor().spawn(async move {
+        join_calls(calls).await.into_iter().find_map(|reply| {
+            let Ok(Reply::Json(val)) = reply else { return None };
+            let highlights = val.as_array()?.iter().filter_map(|h| {
+                let kind = match h.get("kind").and_then(Value::as_u64) {
+                    Some(0) => HighlightKind::Text,
+                    Some(2) => HighlightKind::Write,
+                    _ => HighlightKind::Read,
+                };
+                Some((convert::from_irange(h.get("range")?)?, kind))
+            });
+            Some(highlights.collect())
+        })
     })
 }
 
@@ -737,6 +770,26 @@ pub fn handle_language_features(req: &Request, cx: &mut Context<Workbench>) -> R
             }
             Routed::Now(Ok(Reply::Empty))
         }
+        "$registerDocumentHighlightProvider" => {
+            let Some(handle) = req.args.first().and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()) else {
+                return Routed::Now(Err("MainThreadLanguageFeatures.$registerDocumentHighlightProvider: missing handle".into()));
+            };
+            let selector = req.args.get(1).cloned().unwrap_or(Value::Null);
+            if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
+                eh.update(cx, |svc, _| {
+                    svc.providers_mut().register(ProviderEntry {
+                        handle,
+                        kind: ProviderKind::DocumentHighlight,
+                        selector,
+                        extension_id: None,
+                        extra: ProviderExtra::default(),
+                    });
+                });
+            }
+            Routed::Now(Ok(Reply::Empty))
+        }
+        // Only asked about other visible editors, and there is one editor group.
+        "$registerMultiDocumentHighlightProvider" => Routed::Now(Ok(Reply::Empty)),
         "$registerDocumentSemanticTokensProvider" => {
             register_semantic_tokens_provider(req, ProviderKind::DocumentSemanticTokens, cx)
         }
@@ -2846,5 +2899,53 @@ mod tests {
             assert_eq!(crate::activity_bar::ACTIVITY_VIEWS[w.activity].1, "Extensions");
             assert!(w.layout.sidebar_visible);
         });
+    }
+
+    #[gpui::test]
+    fn ext_document_highlights_reach_the_editor(cx: &mut TestAppContext) {
+        use crate::word_highlight::HighlightKind::{Read, Write};
+        cx.background_executor.allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        std::fs::write(&file, "let foo = foo;\n").unwrap();
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+        let (_eh, _wb, fakes, vcx) = setup_exthost_with_lsp(cx, servers);
+        for (req, method) in [(1, "$registerDocumentHighlightProvider"), (2, "$registerMultiDocumentHighlightProvider")] {
+            fakes.borrow()[0].send_event(HostEvent::Request(Request {
+                req,
+                actor: "MainThreadLanguageFeatures",
+                method: method.into(),
+                args: vec![json!(req), json!([{"$serialized": true, "language": "*"}])],
+                buffers: Vec::new(),
+            }));
+        }
+        vcx.run_until_parked();
+        let mut failed = 0;
+        while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+            if let FakeHostCmd::Reply { res: Err(_), .. } = cmd {
+                failed += 1;
+            }
+        }
+        assert_eq!(failed, 0, "both registrations are accepted");
+
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, view_vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+        view_vcx.update(|window, cx| window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx));
+        view_vcx.run_until_parked();
+        view.update(view_vcx, |v, cx| v.set_selections(vec![edoctsur_editor::Selection::caret(Position { line: 0, column: 5 })], cx));
+        wait_until_vcx(view_vcx, |vcx| {
+            vcx.background_executor.advance_clock(Duration::from_millis(50));
+            while let Some(cmd) = fakes.borrow_mut()[0].try_recv() {
+                if let FakeHostCmd::Call { method, reply, args, .. } = cmd
+                    && method == "$provideDocumentHighlights"
+                {
+                    assert_eq!(args[2], json!({"lineNumber": 1, "column": 6}));
+                    let range = |a: u32, b: u32| json!({"startLineNumber": 1, "startColumn": a, "endLineNumber": 1, "endColumn": b});
+                    reply.send(Ok(Reply::Json(json!([{"range": range(5, 8), "kind": 2}, {"range": range(11, 14), "kind": 1}]))));
+                }
+            }
+            view.read_with(vcx, |v, _| !v.word_highlights().is_empty())
+        });
+        assert_eq!(view.read_with(view_vcx, |v, _| v.word_highlights()), [(0, 4, 7, Write), (0, 10, 13, Read)]);
     }
 }

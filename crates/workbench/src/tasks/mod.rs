@@ -869,6 +869,7 @@ impl Workbench {
         for col in &collectors {
             self.tasks.update_owner_diagnostics(col.owner().to_string(), HashMap::new());
         }
+        self.refresh_marker_zones(cx);
 
         let echo_text = task
             .presentation
@@ -1002,6 +1003,7 @@ impl Workbench {
     ) {
         let has_diags = !diagnostics.is_empty();
         self.tasks.update_owner_diagnostics(owner, diagnostics);
+        self.refresh_marker_zones(cx);
         if has_diags && let Some(rt) = self.tasks.running.get_mut(&term_id) {
             rt.had_problems = true;
             if rt.task.presentation.reveal_problems == RevealProblemKind::OnProblem {

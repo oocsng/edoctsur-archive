@@ -29,7 +29,7 @@ fn list(files: &[(&str, Vec<Diagnostic>)]) -> Vec<Marker> {
     for (name, diags) in files {
         store.set(path_to_uri(&file(name)), None, diags.clone());
     }
-    marker_list(&store)
+    marker_list(&store, false)
 }
 
 fn messages(markers: &[Marker]) -> Vec<&str> {
@@ -244,4 +244,120 @@ fn f8_keys_walk_the_problems_in_a_zone_under_the_line(cx: &mut TestAppContext) {
 
     let fut = servers.update(vcx, |s, _| s.shutdown());
     futures::executor::block_on(fut);
+}
+
+#[test]
+fn sort_order_position_puts_the_range_before_the_severity() {
+    let mut store = Diagnostics::default();
+    store.set(path_to_uri(&file("a.rs")), None, vec![diag(5, 0, 1, ERROR, "a5e"), diag(2, 0, 1, WARNING, "a2w")]);
+    assert_eq!(messages(&marker_list(&store, false)), ["a5e", "a2w"]);
+    assert_eq!(messages(&marker_list(&store, true)), ["a2w", "a5e"]);
+    assert!(crate::settings::problems_settings_from_json(&json!({"problems.sortOrder": "position"})).sort_by_position);
+}
+
+/// A workbench with `first` open and focused, and problems from a task's problem matcher.
+fn with_task_problems<'a>(
+    cx: &'a mut TestAppContext,
+    dir: &Path,
+    first: &str,
+    problems: &[(&str, Vec<Diagnostic>)],
+) -> (gpui::Entity<Workbench>, &'a mut VisualTestContext) {
+    with_syntax(cx);
+    cx.update(|cx| cx.set_global(crate::scale::UiScale(1.0)));
+    for name in problems.iter().map(|p| p.0).chain([first]) {
+        std::fs::write(dir.join(name), "one one\ntwo two\nthree three\nfour four\n").unwrap();
+    }
+    let first = dir.join(first);
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        let mut wb = Workbench::new(Some(dir.to_path_buf()), window, cx);
+        wb.open_path(first, false, window, cx);
+        wb
+    });
+    report(&wb, vcx, dir, problems);
+    wb.update_in(vcx, |w, window, cx| {
+        let view = w.area.active_view().unwrap().clone();
+        window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx);
+    });
+    vcx.run_until_parked();
+    (wb, vcx)
+}
+
+#[allow(clippy::mutable_key_type)]
+fn report(wb: &gpui::Entity<Workbench>, vcx: &mut VisualTestContext, dir: &Path, problems: &[(&str, Vec<Diagnostic>)]) {
+    let map = problems.iter().map(|(name, d)| (path_to_uri(&dir.join(name)), d.clone())).collect();
+    wb.update(vcx, |w, cx| w.on_task_diagnostics(1, "owner".into(), map, cx));
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn cross_file_shift_f8_navigates_again_from_the_opened_file(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let problems = [
+        ("a.rs", vec![diag(0, 0, 3, ERROR, "a")]),
+        ("b.rs", vec![diag(2, 0, 5, ERROR, "b error"), diag(1, 0, 3, WARNING, "b warning")]),
+    ];
+    let (wb, vcx) = with_task_problems(cx, dir.path(), "c.rs", &problems);
+    vcx.simulate_keystrokes("shift-f8");
+    vcx.run_until_parked();
+    // Code-OSS opens b at its warning, navigates again from there, goes past b's error and lands in a.
+    assert_eq!((title(&wb, vcx), at(&wb, vcx)), (want("a.rs", "1 of 3 problems"), ("a.rs".into(), 0)));
+}
+
+#[gpui::test]
+fn an_open_zone_counts_problems_of_files_that_are_not_open(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let servers = cx.new(|_| LanguageServers::new_with(Box::new(|_| None), json!({})));
+    cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+    let (wb, vcx) = with_task_problems(cx, dir.path(), "a.rs", &[("a.rs", vec![diag(1, 0, 3, ERROR, "a")])]);
+    vcx.simulate_keystrokes("f8");
+    vcx.run_until_parked();
+    assert_eq!(title(&wb, vcx), want("a.rs", "1 of 1 problem"));
+    let other = path_to_uri(&dir.path().join("b.rs"));
+    servers.update(vcx, |s, cx| s.set_owner_diagnostics("ext", other, vec![diag(0, 0, 3, ERROR, "b")], cx));
+    vcx.run_until_parked();
+    assert_eq!(title(&wb, vcx), want("a.rs", "1 of 2 problems"));
+}
+
+#[gpui::test]
+fn an_open_zone_follows_task_problems(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (wb, vcx) = with_task_problems(cx, dir.path(), "a.rs", &[("a.rs", vec![diag(1, 0, 3, ERROR, "before")])]);
+    vcx.simulate_keystrokes("alt-f8");
+    vcx.run_until_parked();
+    let view = wb.read_with(vcx, |w, _| w.area.active_view().unwrap().clone());
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.marker.as_ref().map(|z| (z.marker.message.clone(), z.stale)));
+    assert_eq!(shown(vcx), Some(("before".into(), false)));
+    report(&wb, vcx, dir.path(), &[("a.rs", vec![diag(1, 0, 3, ERROR, "after")])]);
+    assert_eq!(shown(vcx), Some(("after".into(), false)));
+    report(&wb, vcx, dir.path(), &[]);
+    assert_eq!(shown(vcx), Some(("after".into(), true)), "a problem that went away is greyed");
+}
+
+#[gpui::test]
+fn the_zone_has_a_resize_sash_in_whole_lines(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (wb, vcx) = with_task_problems(cx, dir.path(), "a.rs", &[("a.rs", vec![diag(1, 0, 3, ERROR, "x")])]);
+    vcx.simulate_keystrokes("alt-f8");
+    vcx.run_until_parked();
+    let view = wb.read_with(vcx, |w, _| w.area.active_view().unwrap().clone());
+    let lh = view.read_with(vcx, |v, _| v.font_line_height());
+    let rows = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.zone().unwrap().1 / v.font_line_height());
+    let drag = |vcx: &mut VisualTestContext, lines: f32| {
+        let sash = vcx.debug_bounds("marker-zone-sash").expect("sash");
+        let from = sash.center();
+        let to = gpui::point(from.x, from.y + gpui::px(lines * lh));
+        vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        vcx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+        vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+    };
+    assert_eq!(rows(vcx), 4.0);
+    drag(vcx, 1.5);
+    assert_eq!(rows(vcx), 4.0, "five lines is not more than the minimum of five");
+    drag(vcx, 3.5);
+    assert_eq!(rows(vcx), 7.0);
+    drag(vcx, -2.5);
+    assert_eq!(rows(vcx), 7.0, "a drag to five lines is refused");
+    drag(vcx, -1.5);
+    assert_eq!(rows(vcx), 6.0);
 }

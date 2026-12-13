@@ -13,11 +13,13 @@ use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
 use crate::app::Workbench;
 use crate::colors::{color, color_or};
-use crate::editor_view::{EditorView, Reveal, scrollbar_width};
+use crate::editor_area::TabContent;
+use crate::editor_view::{Drag, EditorView, Reveal, scrollbar_width};
 use crate::find_widget::tooltip_text;
 use crate::icons::icon;
-use crate::lsp::{Diagnostics, LanguageServersGlobal};
+use crate::lsp::Diagnostics;
 use crate::scale::ui_scale;
+use crate::settings::ProblemsSettings;
 use crate::title_bar::shortcut_text;
 
 #[derive(Clone, Debug)]
@@ -30,6 +32,8 @@ pub(crate) struct Marker {
 /// What an editor asks of the workbench, which holds every file's problems.
 pub(crate) enum MarkerRequest {
     Navigate { forward: bool, multi_file: bool },
+    /// The problems may have changed: the open zones follow them.
+    Refresh,
     /// The marker hover's "View Problem".
     ShowAt(Box<Diagnostic>),
     OpenRelated { path: PathBuf, at: Position },
@@ -38,17 +42,18 @@ pub(crate) enum MarkerRequest {
 impl EventEmitter<MarkerRequest> for EditorView {}
 
 pub(crate) struct MarkerZone {
-    marker: Diagnostic,
+    pub(crate) marker: Diagnostic,
+    /// The list being walked, to tell a real change from a report of the same problems.
+    list: Vec<Marker>,
+    /// The height the sash was dragged to, in lines.
+    dragged: Option<u32>,
     /// The list index F8 continues from (Code-OSS `_nextIdx`); none once the cursor leaves the marker or the markers change.
     selected: Option<usize>,
     number: usize,
-    total: usize,
     multi_file: bool,
     /// The zone sits under this position's line.
     at: Position,
-    // shortcut: only language server updates refresh an open zone; watch task problems too if a matcher rewrites them live.
-    tracked: bool,
-    stale: bool,
+    pub(crate) stale: bool,
 }
 
 pub(crate) fn uri_of(path: Option<&Path>) -> String {
@@ -81,8 +86,26 @@ fn at((line, column): (u32, u32)) -> Position {
     Position { line, column }
 }
 
-/// Code-OSS `MarkerList`: hints left out, ordered by file, then severity, then position.
-pub(crate) fn marker_list(diags: &Diagnostics) -> Vec<Marker> {
+/// Order within a file, by `problems.sortOrder`: severity then range, or range then severity.
+fn compare(a: &Diagnostic, b: &Diagnostic, by_position: bool) -> std::cmp::Ordering {
+    let severity = severity_rank(a).cmp(&severity_rank(b));
+    let range = range_of(a).cmp(&range_of(b));
+    if by_position { range.then(severity) } else { severity.then(range) }
+}
+
+fn sort_by_position(cx: &gpui::App) -> bool {
+    cx.try_global::<ProblemsSettings>().copied().unwrap_or_default().sort_by_position
+}
+
+fn same_list(a: &[Marker], b: &[Marker]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.uri == b.uri && a.diag.range == b.diag.range && a.diag.severity == b.diag.severity && a.diag.message == b.diag.message
+        })
+}
+
+/// Code-OSS `MarkerList`: hints left out, ordered by file, then as `compare`.
+pub(crate) fn marker_list(diags: &Diagnostics, by_position: bool) -> Vec<Marker> {
     let mut out: Vec<Marker> = diags
         .iter()
         .filter_map(|(uri, items)| Some((uri, uri_to_path(uri)?, items)))
@@ -93,9 +116,7 @@ pub(crate) fn marker_list(diags: &Diagnostics) -> Vec<Marker> {
                 .map(move |d| Marker { uri: uri.as_str().to_string(), path: path.clone(), diag: d.clone() })
         })
         .collect();
-    out.sort_by(|a, b| {
-        (&a.uri, severity_rank(&a.diag), range_of(&a.diag)).cmp(&(&b.uri, severity_rank(&b.diag), range_of(&b.diag)))
-    });
+    out.sort_by(|a, b| a.uri.cmp(&b.uri).then_with(|| compare(&a.diag, &b.diag, by_position)));
     out
 }
 
@@ -162,12 +183,9 @@ impl EditorView {
     }
 
     /// The problems a next/previous request walks, and the one it lands on (Code-OSS `MarkerController.navigate`).
-    pub(crate) fn marker_step(&self, diags: &Diagnostics, forward: bool, multi_file: bool) -> Option<(Vec<Marker>, usize)> {
+    pub(crate) fn marker_step(&self, diags: &Diagnostics, forward: bool, multi_file: bool, cx: &gpui::App) -> Option<(Vec<Marker>, usize)> {
         let uri = uri_of(self.path.as_deref());
-        let mut markers = marker_list(diags);
-        if !multi_file {
-            markers.retain(|m| m.uri == uri);
-        }
+        let markers = self.marker_scope(diags, multi_file, cx);
         let head = self.state.primary().head;
         let word = |p| self.marker_word(p);
         let selected = match &self.marker {
@@ -182,14 +200,32 @@ impl EditorView {
         Some((markers, index))
     }
 
-    /// Opens the zone for `marker`, at the cursor when it is inside the marker, else at the marker's start.
-    pub(crate) fn show_marker(&mut self, marker: Diagnostic, index: usize, total: usize, multi_file: bool, cx: &mut Context<Self>) {
+    /// The problems this file's walk, or the all-files walk, goes through.
+    fn marker_scope(&self, diags: &Diagnostics, multi_file: bool, cx: &gpui::App) -> Vec<Marker> {
+        let mut markers = marker_list(diags, sort_by_position(cx));
+        if !multi_file {
+            let uri = uri_of(self.path.as_deref());
+            markers.retain(|m| m.uri == uri);
+        }
+        markers
+    }
+
+    /// Opens the zone for `list[index]`, at the cursor when it is inside the marker, else at the marker's start.
+    pub(crate) fn show_marker(&mut self, list: Vec<Marker>, index: usize, multi_file: bool, cx: &mut Context<Self>) {
+        let marker = list[index].diag.clone();
         let (start, _) = range_of(&marker);
         let head = self.state.primary().head;
         let position = if contains(&marker, head) { head } else { self.state.buffer.clamp(at(start)) };
-        let tracked = self.server_diagnostics(cx).contains(&marker);
-        self.marker =
-            Some(MarkerZone { marker, selected: Some(index), number: index + 1, total, multi_file, at: position, tracked, stale: false });
+        self.marker = Some(MarkerZone {
+            marker,
+            list,
+            dragged: None,
+            selected: Some(index),
+            number: index + 1,
+            multi_file,
+            at: position,
+            stale: false,
+        });
         self.state.exec(Command::SetCursors(vec![Selection::caret(position)]));
         self.code_actions_on_cursor_or_edit(cx);
         self.schedule_exthost_properties(cx);
@@ -206,13 +242,6 @@ impl EditorView {
         open
     }
 
-    fn server_diagnostics(&self, cx: &Context<Self>) -> Vec<Diagnostic> {
-        self.path
-            .as_deref()
-            .and_then(|p| cx.try_global::<LanguageServersGlobal>().map(|g| g.0.read(cx).diagnostics().for_path(p).to_vec()))
-            .unwrap_or_default()
-    }
-
     pub(crate) fn marker_on_cursor(&mut self) {
         let head = self.state.primary().head;
         if let Some(zone) = self.marker.as_mut()
@@ -222,18 +251,24 @@ impl EditorView {
         }
     }
 
-    /// New diagnostics: show the one now at the zone, or grey the old one out.
-    pub(crate) fn marker_on_diagnostics(&mut self, cx: &mut Context<Self>) {
-        let mut now = self.server_diagnostics(cx);
-        now.retain(|d| severity_rank(d) < 3);
-        now.sort_by_key(|d| (severity_rank(d), range_of(d)));
-        let Some(zone) = self.marker.as_mut().filter(|z| z.tracked) else { return };
-        zone.selected = None;
-        let found = now.into_iter().find(|d| contains(d, zone.at));
-        zone.stale = found.is_none();
-        if let Some(d) = found {
-            zone.marker = d;
+    /// New diagnostics from any source: show the one now at the zone, or grey the old one out.
+    pub(crate) fn marker_on_diagnostics(&mut self, diags: &Diagnostics, cx: &mut Context<Self>) {
+        let Some(multi_file) = self.marker.as_ref().map(|z| z.multi_file) else { return };
+        let now = self.marker_scope(diags, multi_file, cx);
+        let uri = uri_of(self.path.as_deref());
+        let Some(zone) = self.marker.as_mut() else { return };
+        if same_list(&zone.list, &now) {
+            return;
         }
+        zone.selected = None;
+        let found = now.iter().find(|m| m.uri == uri && contains(&m.diag, zone.at));
+        zone.stale = found.is_none();
+        match found {
+            Some(m) => zone.marker = m.diag.clone(),
+            None => zone.dragged = None,
+        }
+        zone.list = now;
+        cx.notify();
     }
 
     /// Keeps the zone under its line while text above it is added or removed.
@@ -263,7 +298,7 @@ impl EditorView {
         let lines = zone.marker.message.split('\n').count() + if related > 0 { related + 1 } else { 0 };
         // Code-OSS: three lines of chrome, at most 17 of message, and no more than 80% of the editor.
         let most = (f32::from(self.bounds.size.height) / line_h * 0.8).max(12.0);
-        let rows = ((3 + lines.min(17)) as f32).min(most);
+        let rows = zone.dragged.map_or_else(|| ((3 + lines.min(17)) as f32).min(most), |r| r as f32);
         Some((zone.at.line.min(self.state.buffer.line_count() - 1), rows * line_h))
     }
 
@@ -283,9 +318,10 @@ impl EditorView {
     /// The zone's title: file name and "N of M problems".
     fn marker_title(&self) -> Option<(String, String)> {
         let zone = self.marker.as_ref()?;
-        let noun = if zone.total > 1 { "problems" } else { "problem" };
+        let total = zone.list.len();
+        let noun = if total > 1 { "problems" } else { "problem" };
         let name = self.path.as_deref().map(basename).unwrap_or_else(|| "Untitled".into());
-        Some((name, format!("{} of {} {noun}", zone.number, zone.total)))
+        Some((name, format!("{} of {total} {noun}", zone.number)))
     }
 
     #[cfg(test)]
@@ -313,6 +349,7 @@ impl EditorView {
         let icon_color = color_or(cx, &[icon_key, "editor.foreground"]);
         let button_hover = color_or(cx, &["toolbar.hoverBackground", "list.hoverBackground"]);
         let arrow = (line_h / 3.0).round();
+        let sash_hover = color_or(cx, &["sash.hoverBorder", "focusBorder"]);
         let arrow_x = self.point_at(window, zone.at).0;
         let button = |id: &'static str, glyph: &'static str, tip: SharedString| {
             div()
@@ -431,6 +468,25 @@ impl EditorView {
                 .child(pointer)
                 .child(
                     div()
+                        .id("marker-zone-sash")
+                        .debug_selector(|| "marker-zone-sash".into())
+                        .absolute()
+                        .left_0()
+                        .w_full()
+                        .top(bounds.size.height - px(arrow + 2.0 * s))
+                        .h(px(4.0 * s))
+                        .cursor_ns_resize()
+                        .hover(move |d| d.bg(sash_hover))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|v, ev: &gpui::MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                v.marker_sash_down(f32::from(ev.position.y));
+                            }),
+                        ),
+                )
+                .child(
+                    div()
                         .absolute()
                         .left_0()
                         .top(px(arrow))
@@ -447,6 +503,24 @@ impl EditorView {
                 )
                 .into_any_element(),
         )
+    }
+
+    fn marker_sash_down(&mut self, y: f32) {
+        if let Some((_, height)) = self.zone() {
+            self.drag = Some(Drag::Zone { y, lines: (height / self.font.line_height).round() as i32 });
+        }
+    }
+
+    /// Code-OSS `ZoneWidget` sash: whole lines, rounded toward zero, between 5 and 35 lines.
+    pub(crate) fn marker_sash_drag(&mut self, y: f32, from_y: f32, from_lines: i32, cx: &mut Context<Self>) {
+        let lines = from_lines + ((y - from_y) / self.font.line_height) as i32;
+        if let Some(zone) = self.marker.as_mut()
+            && lines > 5
+            && lines < 35
+        {
+            zone.dragged = Some(lines as u32);
+            cx.notify();
+        }
     }
 
     /// The message, its source and code, and the related locations (`MessageWidget.update`).
@@ -542,17 +616,16 @@ impl Workbench {
     ) {
         match request {
             MarkerRequest::Navigate { forward, multi_file } => self.navigate_marker(view.clone(), *forward, *multi_file, window, cx),
+            MarkerRequest::Refresh => self.refresh_marker_zones(cx),
             MarkerRequest::ShowAt(diag) => {
                 // Code-OSS `showAtMarker`: this file's list, found from the marker's start.
                 let diags = self.all_diagnostics(cx);
                 view.update(cx, |v, cx| {
                     let uri = uri_of(v.path.as_deref());
-                    let mut markers = marker_list(&diags);
-                    markers.retain(|m| m.uri == uri);
+                    let markers = v.marker_scope(&diags, false, cx);
                     let start = at(range_of(diag).0);
                     if let Some(i) = move_index(&markers, None, &uri, start, |p| v.marker_word(p), true) {
-                        let total = markers.len();
-                        v.show_marker(markers.swap_remove(i).diag, i, total, false, cx);
+                        v.show_marker(markers, i, false, cx);
                     }
                 });
             }
@@ -574,36 +647,60 @@ impl Workbench {
         open.cloned().unwrap_or_else(|| path.to_path_buf())
     }
 
+    /// Gives every open zone the problems of all sources (language servers, extensions and tasks).
+    pub(crate) fn refresh_marker_zones(&mut self, cx: &mut Context<Self>) {
+        let diags = self.all_diagnostics(cx);
+        for content in self.area.content.values() {
+            if let TabContent::Text(view) = content {
+                view.update(cx, |v, cx| v.marker_on_diagnostics(&diags, cx));
+            }
+        }
+    }
+
+    /// Code-OSS `MarkerController.navigate`: a problem in another file opens it there with the problem selected,
+    /// then navigates again from that selection, which may move on to yet another file.
     fn navigate_marker(
         &mut self,
-        view: gpui::Entity<EditorView>,
+        mut view: gpui::Entity<EditorView>,
         forward: bool,
         multi_file: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let diags = self.all_diagnostics(cx);
-        let Some((mut markers, index)) = view.read(cx).marker_step(&diags, forward, multi_file) else { return };
-        let total = markers.len();
-        let marker = markers.swap_remove(index);
-        let view = if marker.uri == uri_of(view.read(cx).path.as_deref()) {
-            view
-        } else {
+        let mut opened: Vec<String> = Vec::new();
+        let Some((mut markers, mut index)) = view.read(cx).marker_step(&diags, forward, multi_file, cx) else { return };
+        while markers[index].uri != uri_of(view.read(cx).path.as_deref()) {
+            let target = markers[index].clone();
             view.update(cx, |v, cx| v.close_marker(cx));
             // Code-OSS opens it as a preview tab with the marker selected.
-            self.open_path(self.tab_path(&marker.path), true, window, cx);
-            let Some(other) = self.area.active_view().filter(|v| uri_of(v.read(cx).path.as_deref()) == marker.uri).cloned() else {
+            self.open_path(self.tab_path(&target.path), true, window, cx);
+            let Some(other) = self.area.active_view().filter(|v| uri_of(v.read(cx).path.as_deref()) == target.uri).cloned() else {
                 return;
             };
-            let (start, end) = range_of(&marker.diag);
-            other.update(cx, |v, cx| {
+            view = other;
+            let (start, end) = range_of(&target.diag);
+            view.update(cx, |v, cx| {
                 v.close_marker(cx);
                 v.select_range(edoctsur_text::Range { start: at(start), end: at(end) }, cx);
             });
-            other
-        };
+            // Two files can hand the walk back and forth for ever (Code-OSS does): stop at a file seen before.
+            if opened.contains(&target.uri) {
+                break;
+            }
+            opened.push(target.uri);
+            let Some(next) = view.read(cx).marker_step(&diags, forward, multi_file, cx) else { return };
+            (markers, index) = next;
+        }
+        // Where the walk was stopped, the list can point elsewhere: show this file's problem at the cursor.
+        let uri = uri_of(view.read(cx).path.as_deref());
+        if markers[index].uri != uri {
+            let head = view.read(cx).state.primary().head;
+            let Some(here) = markers.iter().position(|m| m.uri == uri && contains(&m.diag, head)) else { return };
+            index = here;
+        }
         window.focus(&view.focus_handle(cx), cx);
-        view.update(cx, |v, cx| v.show_marker(marker.diag, index, total, multi_file, cx));
+        view.update(cx, |v, cx| v.show_marker(markers, index, multi_file, cx));
     }
 }
 

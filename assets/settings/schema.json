@@ -10,7 +10,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 6
+   "order": 9
   },
   {
    "key": "editor.fontSize",
@@ -25,7 +25,7 @@
     "min": 6,
     "max": 100
    },
-   "order": 8
+   "order": 11
   },
   {
    "key": "editor.lineHeight",
@@ -40,7 +40,7 @@
     "min": 0,
     "max": 150
    },
-   "order": 1
+   "order": 2
   },
   {
    "key": "editor.fontLigatures",
@@ -52,7 +52,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 7
+   "order": 10
   },
   {
    "key": "editor.wordSeparators",
@@ -64,7 +64,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 3
+   "order": 6
   },
   {
    "key": "editor.quickSuggestions",
@@ -80,7 +80,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 11
+   "order": 14
   },
   {
    "key": "editor.quickSuggestionsDelay",
@@ -95,7 +95,7 @@
     "min": 0,
     "max": 1073741824
    },
-   "order": 12
+   "order": 15
   },
   {
    "key": "editor.acceptSuggestionOnEnter",
@@ -118,7 +118,7 @@
     ],
     "markdown": true
    },
-   "order": 10
+   "order": 13
   },
   {
    "key": "editor.hover.delay",
@@ -133,7 +133,78 @@
     "min": 0,
     "max": 10000
    },
+   "order": 1
+  },
+  {
+   "key": "editor.hover.above",
+   "category": "Editor › Hover",
+   "label": "Above",
+   "description": "Prefer showing hovers above the line, if there's space.",
+   "markdown": false,
+   "default": true,
+   "control": {
+    "kind": "bool"
+   },
    "order": 0
+  },
+  {
+   "key": "editor.occurrencesHighlight",
+   "category": "Editor",
+   "label": "Occurrences Highlight",
+   "description": "Controls whether occurrences should be highlighted across open files.",
+   "markdown": true,
+   "default": "singleFile",
+   "control": {
+    "kind": "enum",
+    "values": [
+     "off",
+     "singleFile",
+     "multiFile"
+    ],
+    "descriptions": [
+     "Does not highlight occurrences.",
+     "Highlights occurrences only in the current file.",
+     "Experimental: Highlights occurrences across all valid open files."
+    ],
+    "markdown": true
+   },
+   "order": 3
+  },
+  {
+   "key": "editor.occurrencesHighlightDelay",
+   "category": "Editor",
+   "label": "Occurrences Highlight Delay",
+   "description": "Controls the delay in milliseconds after which occurrences are highlighted.",
+   "markdown": false,
+   "default": 0,
+   "control": {
+    "kind": "number",
+    "integer": true,
+    "min": 0,
+    "max": 2000
+   },
+   "order": 4
+  },
+  {
+   "key": "problems.sortOrder",
+   "category": "Problems",
+   "label": "Sort Order",
+   "description": "Controls the order in which problems are navigated.",
+   "markdown": false,
+   "default": "severity",
+   "control": {
+    "kind": "enum",
+    "values": [
+     "severity",
+     "position"
+    ],
+    "descriptions": [
+     "Navigate problems ordered by severity",
+     "Navigate problems ordered by position"
+    ],
+    "markdown": false
+   },
+   "order": 45
   },
   {
    "key": "editor.find.loop",
@@ -145,7 +216,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 4
+   "order": 7
   },
   {
    "key": "editor.find.seedSearchStringFromSelection",
@@ -168,7 +239,7 @@
     ],
     "markdown": false
    },
-   "order": 5
+   "order": 8
   },
   {
    "key": "editor.semanticHighlighting.enabled",
@@ -191,7 +262,7 @@
     ],
     "markdown": false
    },
-   "order": 2
+   "order": 5
   },
   {
    "key": "editor.formatOnSave",
@@ -203,7 +274,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 9
+   "order": 12
   },
   {
    "key": "files.participants.timeout",
@@ -218,7 +289,7 @@
     "min": null,
     "max": null
    },
-   "order": 14
+   "order": 17
   },
   {
    "key": "files.exclude",
@@ -237,7 +308,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 13
+   "order": 16
   },
   {
    "key": "extensions.autoUpdate",
@@ -258,7 +329,7 @@
     ],
     "markdown": false
    },
-   "order": 26
+   "order": 29
   },
   {
    "key": "extensions.autoUpdateDelay",
@@ -273,7 +344,7 @@
     "min": 0,
     "max": null
    },
-   "order": 27
+   "order": 30
   },
   {
    "key": "extensions.autoCheckUpdates",
@@ -285,7 +356,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 25
+   "order": 28
   },
   {
    "key": "extensions.allowOpenInModalEditor",
@@ -297,7 +368,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 24
+   "order": 27
   },
   {
    "key": "workbench.colorTheme",
@@ -309,7 +380,7 @@
    "control": {
     "kind": "colorTheme"
    },
-   "order": 16
+   "order": 19
   },
   {
    "key": "workbench.iconTheme",
@@ -321,7 +392,7 @@
    "control": {
     "kind": "iconTheme"
    },
-   "order": 17
+   "order": 20
   },
   {
    "key": "workbench.commandPalette.history",
@@ -336,7 +407,7 @@
     "min": 0,
     "max": null
    },
-   "order": 15
+   "order": 18
   },
   {
    "key": "search.exclude",
@@ -352,7 +423,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 18
+   "order": 21
   },
   {
    "key": "search.useIgnoreFiles",
@@ -364,7 +435,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 23
+   "order": 26
   },
   {
    "key": "search.smartCase",
@@ -376,7 +447,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 22
+   "order": 25
   },
   {
    "key": "search.searchOnType",
@@ -388,7 +459,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 20
+   "order": 23
   },
   {
    "key": "search.searchOnTypeDebouncePeriod",
@@ -403,7 +474,7 @@
     "min": null,
     "max": null
    },
-   "order": 21
+   "order": 24
   },
   {
    "key": "search.maxResults",
@@ -418,7 +489,7 @@
     "min": null,
     "max": null
    },
-   "order": 19
+   "order": 22
   },
   {
    "key": "terminal.integrated.fontFamily",
@@ -430,7 +501,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 34
+   "order": 37
   },
   {
    "key": "terminal.integrated.fontSize",
@@ -445,7 +516,7 @@
     "min": 6,
     "max": 100
    },
-   "order": 35
+   "order": 38
   },
   {
    "key": "terminal.integrated.lineHeight",
@@ -460,7 +531,7 @@
     "min": null,
     "max": null
    },
-   "order": 36
+   "order": 39
   },
   {
    "key": "terminal.integrated.cursorStyle",
@@ -483,7 +554,7 @@
     ],
     "markdown": false
    },
-   "order": 31
+   "order": 34
   },
   {
    "key": "terminal.integrated.cursorBlinking",
@@ -495,7 +566,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 30
+   "order": 33
   },
   {
    "key": "terminal.integrated.scrollback",
@@ -510,7 +581,7 @@
     "min": null,
     "max": null
    },
-   "order": 39
+   "order": 42
   },
   {
    "key": "terminal.integrated.copyOnSelection",
@@ -522,7 +593,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 29
+   "order": 32
   },
   {
    "key": "terminal.integrated.rightClickBehavior",
@@ -549,7 +620,7 @@
     ],
     "markdown": false
    },
-   "order": 38
+   "order": 41
   },
   {
    "key": "terminal.integrated.wordSeparators",
@@ -561,7 +632,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 41
+   "order": 44
   },
   {
    "key": "terminal.integrated.defaultProfile.windows",
@@ -573,7 +644,7 @@
    "control": {
     "kind": "defaultProfile"
    },
-   "order": 33
+   "order": 36
   },
   {
    "key": "terminal.integrated.profiles.windows",
@@ -602,7 +673,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 37
+   "order": 40
   },
   {
    "key": "terminal.integrated.useWslProfiles",
@@ -614,7 +685,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 40
+   "order": 43
   },
   {
    "key": "terminal.integrated.cwd",
@@ -626,7 +697,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 32
+   "order": 35
   },
   {
    "key": "terminal.integrated.commandsToSkipShell",
@@ -638,7 +709,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 28
+   "order": 31
   }
  ],
  "toc": [
@@ -694,8 +765,11 @@
     }
    ],
    "settings": [
+    "editor.hover.above",
     "editor.hover.delay",
     "editor.lineHeight",
+    "editor.occurrencesHighlight",
+    "editor.occurrencesHighlightDelay",
     "editor.semanticHighlighting.enabled",
     "editor.wordSeparators"
    ]
@@ -765,6 +839,14 @@
       "terminal.integrated.scrollback",
       "terminal.integrated.useWslProfiles",
       "terminal.integrated.wordSeparators"
+     ]
+    },
+    {
+     "id": "features/problems",
+     "label": "Problems",
+     "children": [],
+     "settings": [
+      "problems.sortOrder"
      ]
     }
    ],

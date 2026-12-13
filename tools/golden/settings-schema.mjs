@@ -18,6 +18,7 @@ const vs = (p) => import(pathToFileURL(resolve(root, 'out/vs', p)).href);
 const KEYS = [
   'editor.fontFamily', 'editor.fontSize', 'editor.lineHeight', 'editor.fontLigatures', 'editor.wordSeparators',
   'editor.quickSuggestions', 'editor.quickSuggestionsDelay', 'editor.acceptSuggestionOnEnter', 'editor.hover.delay',
+  'editor.hover.above', 'editor.occurrencesHighlight', 'editor.occurrencesHighlightDelay', 'problems.sortOrder',
   'editor.find.loop', 'editor.find.seedSearchStringFromSelection', 'editor.semanticHighlighting.enabled', 'editor.formatOnSave',
   'files.participants.timeout', 'files.exclude',
   'extensions.autoUpdate', 'extensions.autoUpdateDelay', 'extensions.autoCheckUpdates', 'extensions.allowOpenInModalEditor',
@@ -34,6 +35,7 @@ const HAND = {
   'editor.formatOnSave': { type: 'boolean', default: false, markdownDescription: 'Format a file on save. A formatter must be available and the editor must not be shutting down. When `#files.autoSave#` is set to `afterDelay`, the file will only be formatted when saved explicitly.' },
   'files.participants.timeout': { type: 'number', default: 60000, markdownDescription: 'Timeout in milliseconds after which file participants for create, rename, and delete are cancelled. Use `0` to disable participants.' },
   'workbench.commandPalette.history': { type: 'number', default: 50, minimum: 0, description: 'Controls the number of recently used commands to keep in history for the command palette. Set to 0 to disable command history.' },
+  'problems.sortOrder': { type: 'string', enum: ['severity', 'position'], default: 'severity', description: 'Controls the order in which problems are navigated.', enumDescriptions: ['Navigate problems ordered by severity', 'Navigate problems ordered by position'] },
   'files.exclude': { type: 'object', default: { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true, '**/.DS_Store': true, '**/Thumbs.db': true }, markdownDescription: 'Configure [glob patterns](https://aka.ms/vscode-glob-patterns) for excluding files and folders. For example, the File Explorer decides which files and folders to show or hide based on this setting. Refer to the `#search.exclude#` setting to define search-specific excludes. Refer to the `#explorer.excludeGitIgnore#` setting for ignoring files based on your `.gitignore`.' },
 };
 

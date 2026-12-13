@@ -16,6 +16,10 @@ pub const SUPPORTED_SETTINGS: &[&str] = &[
     "editor.quickSuggestionsDelay",
     "editor.acceptSuggestionOnEnter",
     "editor.hover.delay",
+    "editor.hover.above",
+    "editor.occurrencesHighlight",
+    "editor.occurrencesHighlightDelay",
+    "problems.sortOrder",
     "editor.find.loop",
     "editor.find.seedSearchStringFromSelection",
     "editor.semanticHighlighting.enabled",
@@ -127,13 +131,15 @@ pub fn format_settings_from_json(json: &Value) -> FormatSettings {
 pub struct HoverSettings {
     /// `editor.hover.delay` in milliseconds (default: 300).
     pub delay_ms: u64,
+    /// `editor.hover.above`: show above the line when it fits (default: true).
+    pub above: bool,
 }
 
 impl gpui::Global for HoverSettings {}
 
 impl Default for HoverSettings {
     fn default() -> Self {
-        Self { delay_ms: 300 }
+        Self { delay_ms: 300, above: true }
     }
 }
 
@@ -143,7 +149,50 @@ pub fn hover_settings_from_json(json: &Value) -> HoverSettings {
     if let Some(ms) = json.get("editor.hover.delay").and_then(Value::as_u64) {
         s.delay_ms = ms;
     }
+    if let Some(b) = json.get("editor.hover.above").and_then(Value::as_bool) {
+        s.above = b;
+    }
     s
+}
+
+/// `editor.occurrencesHighlight*`. `Default` is VS Code's default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HighlightSettings {
+    /// False for `"off"`. There is one editor group, so "multiFile" has no second editor to reach.
+    pub enabled: bool,
+    pub delay_ms: u64,
+}
+
+impl gpui::Global for HighlightSettings {}
+
+impl Default for HighlightSettings {
+    fn default() -> Self {
+        Self { enabled: true, delay_ms: 0 }
+    }
+}
+
+pub fn highlight_settings_from_json(json: &Value) -> HighlightSettings {
+    let mut s = HighlightSettings::default();
+    if let Some(v) = json.get("editor.occurrencesHighlight") {
+        // `false` is the old boolean form of "off".
+        s.enabled = v.as_str() != Some("off") && v.as_bool() != Some(false);
+    }
+    if let Some(ms) = json.get("editor.occurrencesHighlightDelay").and_then(Value::as_u64) {
+        s.delay_ms = ms.min(2000);
+    }
+    s
+}
+
+/// `problems.sortOrder`: `"severity"` (default) or `"position"`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProblemsSettings {
+    pub sort_by_position: bool,
+}
+
+impl gpui::Global for ProblemsSettings {}
+
+pub fn problems_settings_from_json(json: &Value) -> ProblemsSettings {
+    ProblemsSettings { sort_by_position: json.get("problems.sortOrder").and_then(Value::as_str) == Some("position") }
 }
 
 /// Suggest keys of `settings.json`. `Default` is VS Code's default.
