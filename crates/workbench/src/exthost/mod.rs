@@ -10,6 +10,7 @@ pub mod languages;
 pub mod lifecycle;
 pub mod messages;
 pub mod output;
+pub mod profiler;
 pub mod quick_open;
 pub mod router;
 pub mod status;
@@ -169,6 +170,7 @@ fn default_starter(
         node: cfg.node,
         code_oss,
         init_data: cfg.init_data,
+        inspect_port: cfg.inspect_port,
     })
 }
 
@@ -214,6 +216,7 @@ pub struct ExtHostService {
     providers: languages::Providers,
     status: status::StatusState,
     quick_open: quick_open::QuickOpenState,
+    profiler: profiler::ProfilerState,
     last_configuration_data: Option<Value>,
     workbench: Option<(AnyWindowHandle, WeakEntity<Workbench>)>,
     _event_task: Option<gpui::Task<()>>,
@@ -246,6 +249,7 @@ impl ExtHostService {
             providers: languages::Providers::new(),
             status: status::StatusState::default(),
             quick_open: quick_open::QuickOpenState::default(),
+            profiler: profiler::ProfilerState::default(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -286,6 +290,7 @@ impl ExtHostService {
             providers: languages::Providers::new(),
             status: status::StatusState::default(),
             quick_open: quick_open::QuickOpenState::default(),
+            profiler: profiler::ProfilerState::default(),
             last_configuration_data: None,
             workbench: None,
             _event_task: None,
@@ -738,6 +743,7 @@ impl ExtHostService {
         self.providers.clear();
         self.status.clear();
         self.quick_open.clear();
+        self.profiler.on_host_stopped();
         if let Some(handle) = self.handle.take() {
             handle.terminate();
         }
@@ -830,6 +836,7 @@ impl ExtHostService {
             node: PathBuf::from("node"),
             code_oss: PathBuf::new(),
             init_data: data,
+            inspect_port: self.profiler.claim_fixed_port(),
         };
 
         match (self.starter)(cfg) {
@@ -917,6 +924,13 @@ impl ExtHostService {
             HostEvent::Ready => {
                 self.state = HostState::Running;
                 self.run_startup_sequence(cx);
+                self.profile_after_restart(cx);
+            }
+            HostEvent::InspectPort(info) => {
+                self.on_inspect_port(info, cx);
+            }
+            HostEvent::ResponsiveStateChanged { responsive } => {
+                self.on_responsive_state_changed(responsive, cx);
             }
             HostEvent::Request(_) | HostEvent::Cancel { .. } => {}
             HostEvent::Exited { code, stderr_tail } => {
@@ -1029,6 +1043,7 @@ impl ExtHostService {
         }
         self.status.clear();
         self.quick_open.clear();
+        self.profiler.on_host_stopped();
 
         let code_str = code.map_or_else(|| "unknown".to_owned(), |c| c.to_string());
         output::append_exthost(
