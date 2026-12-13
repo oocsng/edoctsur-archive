@@ -251,7 +251,7 @@ fn render_markdown_blocks(blocks: &[Block], row_idx: usize, cx: &mut Context<Set
                 .into_any_element(),
             Block::Rule => div().w_full().h(px(1.0)).bg(color(cx, "settings.headerBorder")).into_any_element(),
             // Only a readme has these.
-            Block::Image { .. } | Block::Table(_) => div().into_any_element(),
+            Block::Images(_) | Block::Table(_) => div().into_any_element(),
         })
         .collect();
 

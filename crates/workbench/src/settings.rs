@@ -25,6 +25,7 @@ pub const SUPPORTED_SETTINGS: &[&str] = &[
     "extensions.autoUpdate",
     "extensions.autoUpdateDelay",
     "extensions.autoCheckUpdates",
+    "extensions.allowOpenInModalEditor",
     "workbench.colorTheme",
     "workbench.iconTheme",
     "workbench.commandPalette.history",

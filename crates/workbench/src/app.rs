@@ -50,6 +50,10 @@ pub(crate) enum Sash {
     Panel,
     TerminalPane { sash_idx: usize, last_x: f32 },
     TerminalTabs { last_x: f32 },
+    /// The extension editor's Features list.
+    Features { last_x: f32 },
+    /// The modal editor's header (`edges` both 0) or edges, from `last`.
+    Modal { edges: (i8, i8), last: gpui::Point<gpui::Pixels> },
 }
 
 /// Active pointer drag of a terminal tab from the panel tabs list towards the editor area.
@@ -106,6 +110,7 @@ pub struct Workbench {
     pub(crate) quick: Option<crate::quick_input::QuickInput>,
     pub(crate) dialog: Option<crate::dialog::ActiveDialog>,
     pub(crate) dialog_checked: bool,
+    pub(crate) modal: Option<crate::modal_editor::ModalEditor>,
     /// The "Extension Bisect is active" notification.
     pub(crate) bisect_prompt: Option<u64>,
     pub(crate) language_status_hover: bool,
@@ -258,6 +263,7 @@ impl Workbench {
             quick: None,
             dialog: None,
             dialog_checked: false,
+            modal: None,
             bisect_prompt: None,
             language_status_hover: false,
             command_history: crate::quick_input::CommandHistory::new(
@@ -873,6 +879,19 @@ impl Workbench {
 
     /// Runs a command by its VS Code id; false when nothing here handles it.
     pub fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Closing an editor closes the modal one.
+        if self.modal.is_some()
+            && matches!(
+                id,
+                "workbench.action.closeActiveEditor"
+                    | "workbench.action.closeAllEditors"
+                    | "workbench.action.closeEditorsInGroup"
+                    | "workbench.action.closeUnmodifiedEditors"
+            )
+        {
+            self.close_modal(window, cx);
+            return true;
+        }
         match id {
             "extension.bisect.start" => self.start_bisect(window, cx),
             "extension.bisect.next" => self.next_bisect(None, window, cx),
@@ -1673,7 +1692,9 @@ impl Workbench {
             let id = command_for(cx, &chord, &ctx).map(str::to_string);
             match id {
                 Some(id) => {
-                    self.dispatch_command(&id, window, cx);
+                    if !self.modal_swallows(&id) {
+                        self.dispatch_command(&id, window, cx);
+                    }
                 }
                 None => {
                     let handled_by_kb = self
@@ -1740,7 +1761,9 @@ impl Workbench {
         } else if let Some(km) = cx.try_global::<Keymap>() {
             let ctx = self.context_keys(window, cx);
             if let Some(id) = km.user_command_for(&key, &ctx).or_else(|| km.ext_command_for(&key, &ctx)).map(str::to_string) {
-                self.dispatch_command(&id, window, cx);
+                if !self.modal_swallows(&id) {
+                    self.dispatch_command(&id, window, cx);
+                }
                 cx.stop_propagation();
             } else if key != "escape" && km.is_default_removed(&key, &ctx) {
                 cx.stop_propagation();
@@ -1762,16 +1785,20 @@ impl Workbench {
             cx.notify();
             return cx.stop_propagation();
         }
+        if ev.keystroke.key == "escape" && self.modal.is_some() {
+            self.close_modal(window, cx);
+            return cx.stop_propagation();
+        }
         let ctx = self.context_keys(window, cx);
         let key = bound_keystroke_name(&ev.keystroke, cx);
         if let Some(id) = command_for(cx, &key, &ctx).map(str::to_string)
-            && self.run_command(&id, window, cx)
+            && (self.modal_swallows(&id) || self.run_command(&id, window, cx))
         {
             cx.stop_propagation();
         }
     }
 
-    fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(drag) = &mut self.dragging_terminal_tab {
             if ev.pressed_button != Some(MouseButton::Left) {
                 self.dragging_terminal_tab = None;
@@ -1827,6 +1854,17 @@ impl Workbench {
                 let delta = (last_x - x) / s;
                 self.sash = Some(Sash::TerminalTabs { last_x: x });
                 self.terminals.set_tabs_width(self.terminals.tabs_width + delta);
+            }
+            Sash::Modal { edges, last } => {
+                self.sash = Some(Sash::Modal { edges, last: ev.position });
+                self.drag_modal(edges, f32::from(ev.position.x - last.x), f32::from(ev.position.y - last.y), view, s);
+            }
+            Sash::Features { last_x } => {
+                let x = f32::from(ev.position.x);
+                self.sash = Some(Sash::Features { last_x: x });
+                let (min, max) = (crate::extensions_view::features::LIST_MIN, self.extensions.feature_list_max);
+                let shown = self.extensions.feature_list_width.clamp(min, max);
+                self.extensions.feature_list_width = (shown + (x - last_x) / s).clamp(min, max);
             }
         }
         cx.notify();
@@ -1941,6 +1979,7 @@ impl Render for Workbench {
                 .child(self.render_editor_area(editor_rect, cx))
                 .child(self.render_auxiliary_title_bar(title_rect, window, cx))
                 .children(status_rect.map(|sr| self.render_status_bar(sr, cx)))
+                .children(self.render_modal(view, cx))
                 .children(self.render_notifications(view, status_h, window, cx))
                 .children(self.render_quick_input(view, cx))
                 .children(self.render_context_menu(view, window, cx))
@@ -2021,6 +2060,7 @@ impl Render for Workbench {
             .child(side_sash)
             .children(panel_sash)
             .child(self.render_title_bar(parts.title_bar, window, cx))
+            .children(self.render_modal(view, cx))
             .children(self.render_notifications(view, parts.status_bar.h, window, cx))
             .children(self.render_quick_input(view, cx))
             .children(self.render_context_menu(view, window, cx))

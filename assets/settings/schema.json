@@ -258,7 +258,7 @@
     ],
     "markdown": false
    },
-   "order": 25
+   "order": 26
   },
   {
    "key": "extensions.autoUpdateDelay",
@@ -273,7 +273,7 @@
     "min": 0,
     "max": null
    },
-   "order": 26
+   "order": 27
   },
   {
    "key": "extensions.autoCheckUpdates",
@@ -282,6 +282,18 @@
    "description": "When enabled, automatically checks extensions for updates. If an extension has an update, it is marked as outdated in the Extensions view. The updates are fetched from Open VSX.",
    "markdown": false,
    "default": true,
+   "control": {
+    "kind": "bool"
+   },
+   "order": 25
+  },
+  {
+   "key": "extensions.allowOpenInModalEditor",
+   "category": "Extensions",
+   "label": "Allow Open In Modal Editor",
+   "description": "Controls whether extensions and MCP servers open in a modal editor overlay.",
+   "markdown": false,
+   "default": false,
    "control": {
     "kind": "bool"
    },
@@ -418,7 +430,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 33
+   "order": 34
   },
   {
    "key": "terminal.integrated.fontSize",
@@ -433,7 +445,7 @@
     "min": 6,
     "max": 100
    },
-   "order": 34
+   "order": 35
   },
   {
    "key": "terminal.integrated.lineHeight",
@@ -448,7 +460,7 @@
     "min": null,
     "max": null
    },
-   "order": 35
+   "order": 36
   },
   {
    "key": "terminal.integrated.cursorStyle",
@@ -471,7 +483,7 @@
     ],
     "markdown": false
    },
-   "order": 30
+   "order": 31
   },
   {
    "key": "terminal.integrated.cursorBlinking",
@@ -483,7 +495,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 29
+   "order": 30
   },
   {
    "key": "terminal.integrated.scrollback",
@@ -498,7 +510,7 @@
     "min": null,
     "max": null
    },
-   "order": 38
+   "order": 39
   },
   {
    "key": "terminal.integrated.copyOnSelection",
@@ -510,7 +522,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 28
+   "order": 29
   },
   {
    "key": "terminal.integrated.rightClickBehavior",
@@ -537,7 +549,7 @@
     ],
     "markdown": false
    },
-   "order": 37
+   "order": 38
   },
   {
    "key": "terminal.integrated.wordSeparators",
@@ -549,7 +561,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 40
+   "order": 41
   },
   {
    "key": "terminal.integrated.defaultProfile.windows",
@@ -561,7 +573,7 @@
    "control": {
     "kind": "defaultProfile"
    },
-   "order": 32
+   "order": 33
   },
   {
    "key": "terminal.integrated.profiles.windows",
@@ -590,7 +602,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 36
+   "order": 37
   },
   {
    "key": "terminal.integrated.useWslProfiles",
@@ -602,7 +614,7 @@
    "control": {
     "kind": "bool"
    },
-   "order": 39
+   "order": 40
   },
   {
    "key": "terminal.integrated.cwd",
@@ -614,7 +626,7 @@
    "control": {
     "kind": "text"
    },
-   "order": 31
+   "order": 32
   },
   {
    "key": "terminal.integrated.commandsToSkipShell",
@@ -626,7 +638,7 @@
    "control": {
     "kind": "complex"
    },
-   "order": 27
+   "order": 28
   }
  ],
  "toc": [
@@ -728,6 +740,7 @@
      "label": "Extensions",
      "children": [],
      "settings": [
+      "extensions.allowOpenInModalEditor",
       "extensions.autoCheckUpdates",
       "extensions.autoUpdate",
       "extensions.autoUpdateDelay"

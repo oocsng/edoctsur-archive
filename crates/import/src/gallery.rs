@@ -46,6 +46,7 @@ pub struct Details {
     pub manifest: Option<String>,
     pub license_url: Option<String>,
     pub license: Option<String>,
+    pub sponsor: Option<String>,
     pub repository: Option<String>,
     pub homepage: Option<String>,
     pub published_by: String,
@@ -104,6 +105,7 @@ pub fn details(id: &str, fetch: &Fetch<'_>) -> Result<Details, String> {
         manifest: file("manifest"),
         license_url: file("license"),
         license: string(&meta["license"]),
+        sponsor: string(&meta["sponsorLink"]),
         repository: string(&meta["repository"]),
         homepage: string(&meta["homepage"]),
         published_by: string(&meta["publishedBy"]["loginName"]).unwrap_or_default(),
@@ -144,6 +146,20 @@ pub fn text_asset(url: &str, fetch: &Fetch<'_>) -> Result<String, String> {
 
 /// A readme or changelog image, cached in `dir` on first use.
 pub fn image_path(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
+    cached_image(url, dir, &|url| asset(url, fetch))
+}
+
+/// The same for an image a readme names on the web (a badge, a sponsor card): any host, https only.
+pub fn web_image_path(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err(format!("Not an https URL: {url}"));
+    }
+    // shortcut: the 8 MiB limit is checked after the download, so only `fetch`'s own limit bounds
+    // what a host can send; give `fetch` a size limit if that matters.
+    cached_image(url, dir, fetch)
+}
+
+fn cached_image(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
     let extension = url
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -156,7 +172,7 @@ pub fn image_path(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, S
     if path.is_file() {
         return Ok(path);
     }
-    let bytes = asset(url, fetch)?;
+    let bytes = fetch(url)?;
     if bytes.len() > MAX_IMAGE_BYTES {
         return Err("The image is larger than 8 MiB.".into());
     }

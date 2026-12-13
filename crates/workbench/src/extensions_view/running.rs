@@ -68,10 +68,8 @@ impl Workbench {
         let open = self.area.content.iter().find(|(_, c)| matches!(c, TabContent::RunningExtensions)).map(|(&tab, _)| tab);
         match open {
             Some(tab) => self.area.model.activate(tab),
-            None => {
-                let tab = self.area.model.open_custom(TITLE.to_string());
-                self.area.content.insert(tab, TabContent::RunningExtensions);
-            }
+            // Code-OSS `RequiresModal`.
+            None => return self.open_modal(TabContent::RunningExtensions, TITLE.to_string(), window, cx),
         }
         self.tabs_changed(true, window, cx);
     }

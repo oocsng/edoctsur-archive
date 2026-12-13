@@ -4,8 +4,9 @@ use crate::editor_view::{EditorFont, SyntaxGlobal};
 use crate::scale::ui_scale;
 use edoctsur_syntax::{FontStyle, TokenStyle};
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, ParentElement,
-    StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, div, font, img, prelude::FluentBuilder, px,
+    AnyElement, App, Div, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, ParentElement,
+    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, div, font, img,
+    prelude::FluentBuilder, px, relative, rgba,
 };
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::cell::Cell;
@@ -51,9 +52,21 @@ pub(crate) enum Block {
     List { ordered: bool, start: u64, items: Vec<Vec<Block>> },
     Quote(Vec<Block>),
     Rule,
-    /// Only from `parse_document`, as is `Table`, whose first row is the header.
-    Image { src: String, alt: String },
+    /// Images of one paragraph, side by side. Only from `parse_document`, as is `Table`, whose
+    /// first row is the header.
+    Images(Vec<Picture>),
     Table(Vec<Vec<Vec<Inline>>>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Picture {
+    pub src: String,
+    pub alt: String,
+    /// The destination of the link around it.
+    pub link: Option<String>,
+    /// The `width` and `height` attributes of an `<img>`.
+    pub width: Option<String>,
+    pub height: Option<String>,
 }
 
 enum Container {
@@ -67,45 +80,83 @@ enum Container {
     Table(Vec<Vec<Vec<Inline>>>),
 }
 
-/// `(src, alt)` of each `<img>` in `html`.
-fn img_tags(html: &str) -> Vec<(String, String)> {
-    let attribute = |tag: &str, name: &str| {
-        let lower = tag.to_ascii_lowercase();
-        let at = lower.match_indices(name).find(|(i, _)| lower[..*i].ends_with(char::is_whitespace))?.0;
-        let value = tag[at + name.len()..].trim_start().strip_prefix('=')?.trim_start();
-        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
-        Some(match quote {
-            Some(quote) => value[1..].split(quote).next()?.to_string(),
-            None => value.split(|c: char| c.is_whitespace() || c == '>').next()?.to_string(),
-        })
+/// The value of `name` in the tag `tag`.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let at = lower.match_indices(name).find(|(i, _)| lower[..*i].ends_with(char::is_whitespace))?.0;
+    let value = tag[at + name.len()..].trim_start().strip_prefix('=')?.trim_start();
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+    let value = match quote {
+        Some(quote) => value[1..].split(quote).next()?,
+        None => value.split(|c: char| c.is_whitespace() || c == '>').next()?,
     };
-    // `to_ascii_lowercase` keeps every byte offset.
-    html.to_ascii_lowercase()
-        .match_indices("<img")
-        .filter_map(|(at, _)| {
-            let tag = html[at..].split('>').next()?;
-            Some((attribute(tag, "src").filter(|s| !s.is_empty())?, attribute(tag, "alt").unwrap_or_default()))
-        })
-        .collect()
+    Some(value.replace("&amp;", "&"))
 }
 
-/// An image of its own: the paragraph it was in is split around it.
-fn push_image(stack: &mut Vec<Container>, src: String, alt: String) {
-    let image = Block::Image { src, alt: alt.clone() };
+/// Each `<img>` in `html`, with the `<a href>` around it. `link` carries an `<a>` left open.
+fn html_images(html: &str, link: &mut Option<String>) -> Vec<Picture> {
+    let mut images = Vec::new();
+    // `to_ascii_lowercase` keeps every byte offset.
+    let lower = html.to_ascii_lowercase();
+    for (at, _) in lower.match_indices('<') {
+        let tag = html[at..].split('>').next().unwrap_or_default();
+        let name = lower[at + 1..].split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or_default();
+        match name {
+            "a" => *link = attribute(tag, "href"),
+            "/a" => *link = None,
+            "img" => {
+                if let Some(src) = attribute(tag, "src").filter(|s| !s.is_empty()) {
+                    images.push(Picture {
+                        src,
+                        alt: attribute(tag, "alt").unwrap_or_default(),
+                        link: link.clone(),
+                        width: attribute(tag, "width"),
+                        height: attribute(tag, "height"),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    images
+}
+
+/// An image of its own: the paragraph it was in is split around it. `joinable`: nothing but space
+/// since the last one, so this one goes beside it.
+fn push_image(stack: &mut Vec<Container>, picture: Picture, joinable: &mut bool) {
+    // A table cell is a paragraph inside the table.
+    let cell = stack.len() > 1 && matches!(stack[stack.len() - 2], Container::Table(_));
     match stack.last_mut() {
-        Some(Container::Paragraph(inlines)) => {
+        Some(Container::Paragraph(inlines)) if !cell => {
             let before = std::mem::take(inlines);
             stack.pop();
             if before.iter().any(|i| !i.text.trim().is_empty()) {
                 push_block(stack, Block::Paragraph(before));
+                *joinable = false;
             }
-            push_block(stack, image);
+            add_image(stack, picture, joinable);
             stack.push(Container::Paragraph(Vec::new()));
         }
-        Some(Container::Root(_) | Container::BlockQuote(_) | Container::Item { .. }) => push_block(stack, image),
+        Some(Container::Root(_) | Container::BlockQuote(_) | Container::Item { .. }) => add_image(stack, picture, joinable),
         // In a heading or a table cell only the text stands in for it.
-        _ => push_inline(stack, Inline { text: alt, bold: false, italic: false, code: false, link: None }),
+        _ => push_inline(stack, Inline { text: picture.alt, bold: false, italic: false, code: false, link: picture.link }),
     }
+}
+
+fn add_image(stack: &mut [Container], picture: Picture, joinable: &mut bool) {
+    let last = match stack.last_mut() {
+        Some(Container::Root(blocks) | Container::BlockQuote(blocks)) => blocks.last_mut(),
+        Some(Container::Item { blocks, loose_inlines }) if loose_inlines.iter().all(|i| i.text.trim().is_empty()) => {
+            loose_inlines.clear();
+            blocks.last_mut()
+        }
+        _ => None,
+    };
+    match last {
+        Some(Block::Images(row)) if *joinable => row.push(picture),
+        _ => push_block(stack, Block::Images(vec![picture])),
+    }
+    *joinable = true;
 }
 
 fn push_inline_to_vec(out: &mut Vec<Inline>, inline: Inline) {
@@ -163,6 +214,8 @@ fn parse_with(text: &str, document: bool) -> Vec<Block> {
     let mut html = String::new();
     // `(src, alt)` while inside a markdown image.
     let mut image: Option<(String, String)> = None;
+    let mut joinable = false;
+    let mut html_link: Option<String> = None;
     let options = if document { Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH } else { Options::empty() };
 
     for event in Parser::new_ext(text, options) {
@@ -172,8 +225,8 @@ fn parse_with(text: &str, document: bool) -> Vec<Block> {
                 Event::End(TagEnd::HtmlBlock) => {
                     in_html_block -= 1;
                     if document && in_html_block == 0 {
-                        for (src, alt) in img_tags(&std::mem::take(&mut html)) {
-                            push_image(&mut stack, src, alt);
+                        for picture in html_images(&std::mem::take(&mut html), &mut None) {
+                            push_image(&mut stack, picture, &mut joinable);
                         }
                     }
                 }
@@ -187,12 +240,20 @@ fn parse_with(text: &str, document: bool) -> Vec<Block> {
                 Event::Text(s) | Event::Code(s) => alt.push_str(&s),
                 Event::End(TagEnd::Image) => {
                     if let Some((src, alt)) = image.take() {
-                        push_image(&mut stack, src, alt);
+                        let picture = Picture { src, alt, link: links.last().cloned(), width: None, height: None };
+                        push_image(&mut stack, picture, &mut joinable);
                     }
                 }
                 _ => {}
             }
             continue;
+        }
+
+        // Another block ends the row of images; what is inside a paragraph doesn't.
+        if matches!(&event, Event::Rule)
+            || matches!(&event, Event::Start(tag) if !matches!(tag, Tag::Link { .. } | Tag::Image { .. } | Tag::Emphasis | Tag::Strong))
+        {
+            joinable = false;
         }
 
         match event {
@@ -259,7 +320,7 @@ fn parse_with(text: &str, document: bool) -> Vec<Block> {
             Event::End(tag) => match tag {
                 TagEnd::Paragraph => {
                     if let Some(Container::Paragraph(inlines)) = stack.pop()
-                        && !inlines.is_empty()
+                        && inlines.iter().any(|i| !i.text.trim().is_empty())
                     {
                         push_block(&mut stack, Block::Paragraph(inlines));
                     }
@@ -383,8 +444,9 @@ fn parse_with(text: &str, document: bool) -> Vec<Block> {
                 push_block(&mut stack, Block::Rule);
             }
             Event::Html(s) | Event::InlineHtml(s) if document => {
-                for (src, alt) in img_tags(&s) {
-                    push_image(&mut stack, src, alt);
+                for mut picture in html_images(&s, &mut html_link) {
+                    picture.link = picture.link.or_else(|| links.last().cloned());
+                    push_image(&mut stack, picture, &mut joinable);
                 }
             }
             _ => {}
@@ -415,6 +477,9 @@ struct RenderPalette {
     document: Option<HashMap<String, PathBuf>>,
     /// Numbers the clickable texts.
     links: Cell<usize>,
+    /// Set for the Features tab: `code` spans are chips (`extensionEditor.css`), headings the
+    /// browser's.
+    chips: bool,
 }
 
 impl RenderPalette {
@@ -427,11 +492,37 @@ impl RenderPalette {
             scale: ui_scale(cx),
             document: None,
             links: Cell::new(0),
+            chips: false,
         }
     }
 }
 
+/// `.extension-editor code`: 90% monospace on a rounded ground.
+pub(crate) fn code_chip(text: String, code_font: &EditorFont, size: f32, scale: f32) -> Div {
+    div()
+        .px(px(4. * scale))
+        .py(px(scale))
+        .rounded(px(4. * scale))
+        .bg(rgba(0x8080802b))
+        .font_family(code_font.font.family.clone())
+        .text_size(px(size * 0.9))
+        .child(text)
+}
+
+/// A line with chips in it: the plain text goes word by word so that it still wraps.
+fn render_chips(inlines: &[Inline], code_font: &EditorFont, p: &RenderPalette) -> AnyElement {
+    let size = BODY_FONT_SIZE * p.scale;
+    let parts = inlines.iter().flat_map(|span| match span.code {
+        true => vec![code_chip(span.text.clone(), code_font, size, p.scale)],
+        false => span.text.split_inclusive(' ').map(|word| div().child(word.to_string())).collect(),
+    });
+    div().flex().flex_wrap().items_center().children(parts).into_any_element()
+}
+
 fn render_inlines(inlines: &[Inline], base_bold: bool, code_font: &EditorFont, p: &RenderPalette) -> AnyElement {
+    if p.chips && inlines.iter().any(|i| i.code) {
+        return render_chips(inlines, code_font, p);
+    }
     let mut text = String::new();
     let mut runs = Vec::with_capacity(inlines.len());
     let ui_font = font("Segoe UI");
@@ -466,7 +557,7 @@ fn render_inlines(inlines: &[Inline], base_bold: bool, code_font: &EditorFont, p
     let mut at = 0;
     for span in inlines {
         let end = at + span.text.len();
-        if let Some(url) = span.link.as_ref().filter(|u| ["http://", "https://", "mailto:"].iter().any(|s| u.starts_with(s))) {
+        if let Some(url) = span.link.as_ref().filter(|u| openable(u)) {
             ranges.push(at..end);
             targets.push(url.clone());
         }
@@ -555,6 +646,44 @@ fn render_code_block(lang: Option<&str>, code: &str, code_font: &EditorFont, p: 
         .into_any_element()
 }
 
+/// A link a click may open.
+fn openable(url: &str) -> bool {
+    ["http://", "https://", "mailto:"].iter().any(|s| url.starts_with(s))
+}
+
+fn render_picture(picture: &Picture, p: &RenderPalette) -> AnyElement {
+    // An HTML length: pixels, or a percentage of the line.
+    let length = |value: &Option<String>| {
+        let value = value.as_deref()?.trim();
+        match value.strip_suffix('%') {
+            Some(percent) => percent.parse::<f32>().ok().map(|n| relative(n / 100.)),
+            None => value.trim_end_matches("px").parse::<f32>().ok().map(|n| px(n).into()),
+        }
+    };
+    let percent = picture.width.as_deref().is_some_and(|w| w.trim().ends_with('%'));
+    let shown = match p.document.as_ref().and_then(|images| images.get(&picture.src)) {
+        Some(path) => {
+            let mut image = img(path.clone()).max_w_full();
+            if let Some(width) = length(&picture.width) {
+                image = image.w(if percent { relative(1.) } else { width });
+            }
+            if let Some(height) = length(&picture.height) {
+                image = image.h(height);
+            }
+            let selector = format!("ext-image:{}", picture.src);
+            div().debug_selector(move || selector.clone()).max_w_full().child(image)
+        }
+        None => div().text_color(p.link).child(picture.alt.clone()),
+    };
+    let shown = match length(&picture.width).filter(|_| percent) {
+        Some(width) => shown.w(width),
+        None => shown,
+    };
+    let Some(url) = picture.link.clone().filter(|u| openable(u)) else { return shown.into_any_element() };
+    let n = p.links.replace(p.links.get() + 1);
+    shown.id(("md-image", n)).cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)).into_any_element()
+}
+
 fn render_blocks(blocks: &[Block], code_font: &EditorFont, p: &RenderPalette, cx: &App) -> AnyElement {
     let s = p.scale;
     // `DEFAULT_MARKDOWN_STYLES`: 14px on 22px lines, headings 2, 1.5 and 1.25 em.
@@ -578,6 +707,7 @@ fn render_blocks(blocks: &[Block], code_font: &EditorFont, p: &RenderPalette, cx
                     (true, 3) => 1.25,
                     (false, 1) => 1.35,
                     (false, 2) => 1.2,
+                    (false, 3) if p.chips => 1.17,
                     (false, 3) => 1.1,
                     _ => 1.0,
                 };
@@ -591,13 +721,15 @@ fn render_blocks(blocks: &[Block], code_font: &EditorFont, p: &RenderPalette, cx
                     .child(render_inlines(inlines, !document || *level > 3, code_font, p))
                     .into_any_element()
             }
-            Block::Image { src, alt } => match p.document.as_ref().and_then(|images| images.get(src)) {
-                Some(path) => {
-                    let selector = format!("ext-image:{src}");
-                    div().debug_selector(move || selector.clone()).child(img(path.clone()).max_w_full()).into_any_element()
-                }
-                None => div().text_size(px(body_size)).text_color(p.link).child(alt.clone()).into_any_element(),
-            },
+            Block::Images(row) => div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(4. * s))
+                .text_size(px(body_size))
+                .children(row.iter().map(|picture| render_picture(picture, p)))
+                .into_any_element(),
             Block::Table(rows) => div()
                 .w_full()
                 .flex()
@@ -723,7 +855,7 @@ fn estimate_blocks_height(blocks: &[Block], inner_w: f32, scale: f32, code_font:
                 estimate_blocks_height(inner, sub_w, scale, code_font)
             }
             Block::Rule => HR_HEIGHT + HR_MARGIN_TOP * scale,
-            Block::Image { .. } => body_lh,
+            Block::Images(_) => body_lh,
             Block::Table(rows) => rows.len() as f32 * body_lh,
         };
     }
@@ -740,6 +872,12 @@ pub fn render(text: &str, code_font: &EditorFont, cx: &App) -> AnyElement {
     let blocks = parse(text);
     let palette = RenderPalette::from_app(cx);
     render_blocks(&blocks, code_font, &palette, cx)
+}
+
+/// A Features tab entry written in markdown.
+pub(crate) fn render_feature(blocks: &[Block], code_font: &EditorFont, cx: &App) -> AnyElement {
+    let palette = RenderPalette { fg: color(cx, "editor.foreground"), chips: true, ..RenderPalette::from_app(cx) };
+    render_blocks(blocks, code_font, &palette, cx)
 }
 
 /// A readme or changelog, with `images` by their `src` as `parse_document` gives it.
@@ -819,12 +957,43 @@ fn main() { let x = 1; }
     fn a_document_keeps_images_and_tables() {
         let md = "a ![one](one.png) b\n\n<p><img alt='two' src=\"./two.png\"></p>\n\n| h |\n|---|\n| [c](https://example.com) |\n";
         let blocks = parse_document(md);
-        let image = |src: &str, alt: &str| Block::Image { src: src.into(), alt: alt.into() };
+        let image = |src: &str, alt: &str| {
+            Block::Images(vec![Picture { src: src.into(), alt: alt.into(), link: None, width: None, height: None }])
+        };
         assert_eq!(blocks[1], image("one.png", "one"));
         assert_eq!(blocks[3], image("./two.png", "two"));
         let Block::Table(rows) = &blocks[4] else { panic!("{blocks:?}") };
         assert_eq!(rows[1][0][0].link.as_deref(), Some("https://example.com"));
-        assert_eq!(parse(md).iter().filter(|b| matches!(b, Block::Image { .. } | Block::Table(_))).count(), 0);
+        assert_eq!(parse(md).iter().filter(|b| matches!(b, Block::Images(_) | Block::Table(_))).count(), 0);
+    }
+
+    #[test]
+    fn a_document_keeps_image_links_and_sizes_and_rows() {
+        let md = "[![a](a.png)](https://example.invalid/a) [![b](b.png)](https://example.invalid/b)\n\ntext\n\n<p align=\"center\">\n<a href=\"https://example.invalid/c?x=1&amp;y=2\"><img src=\"c.png\" width=\"128\" height='32'></a>\n<img data-width=\"9\" src=\"d.png\" width=\"50%\">\n</p>\n\n| h |\n|---|\n| ![cell](e.png) |\n";
+        let picture = |src: &str, alt: &str, link: Option<&str>, width: Option<&str>, height: Option<&str>| Picture {
+            src: src.into(),
+            alt: alt.into(),
+            link: link.map(str::to_string),
+            width: width.map(str::to_string),
+            height: height.map(str::to_string),
+        };
+        let blocks = parse_document(md);
+        assert_eq!(
+            blocks[0],
+            Block::Images(vec![
+                picture("a.png", "a", Some("https://example.invalid/a"), None, None),
+                picture("b.png", "b", Some("https://example.invalid/b"), None, None),
+            ])
+        );
+        assert_eq!(
+            blocks[2],
+            Block::Images(vec![
+                picture("c.png", "", Some("https://example.invalid/c?x=1&y=2"), Some("128"), Some("32")),
+                picture("d.png", "", None, Some("50%"), None),
+            ])
+        );
+        let Block::Table(rows) = &blocks[3] else { panic!("{blocks:?}") };
+        assert_eq!(rows[1][0][0].text, "cell", "a cell keeps the image's text");
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! The extension editor tab (`extensionEditor.ts`): header, actions, and the tabs below them.
 
+use super::features::{Feature, features, runtime_status};
 use super::list::Entry;
+use crate::app::UserSettingsJson;
 use super::{copy, installed_global, item, menu_of, themes, unavailable};
 use crate::app::Workbench;
 use crate::colors::color;
@@ -12,7 +14,6 @@ use crate::find_widget::tooltip_text;
 use crate::icons::icon;
 use crate::markdown::{self, Block};
 use crate::scale::ui_scale;
-use edoctsur_extensions::{Extension, contributions};
 use edoctsur_import::gallery::{self, Details, Fetch};
 use gpui::{
     AnyElement, App, AppContext, Context, Div, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -87,17 +88,10 @@ pub(crate) struct Header {
     pub(crate) verified: bool,
     pub(crate) installs: Option<String>,
     pub(crate) rating: Option<(f32, u32)>,
+    pub(crate) sponsor: Option<String>,
     pub(crate) description: String,
     /// Button labels in the order drawn.
     pub(crate) actions: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Feature {
-    pub(crate) label: &'static str,
-    pub(crate) headers: Vec<&'static str>,
-    pub(crate) rows: Vec<Vec<String>>,
-    pub(crate) markdown: String,
 }
 
 #[derive(Debug, Default)]
@@ -120,6 +114,8 @@ pub(crate) struct PageData {
     pub(crate) tabs: Vec<&'static str>,
     pub(crate) body: Body,
     pub(crate) info: Info,
+    /// The "Installation" rows that are links, and the folder each opens.
+    pub(crate) opens: Vec<(&'static str, PathBuf)>,
 }
 
 /// A readme or changelog, parsed once.
@@ -138,9 +134,13 @@ struct Loaded {
     changelog: Option<Document>,
     /// Image files by `src`.
     images: HashMap<String, PathBuf>,
+    /// The `src`s on the web, fetched once the page shows.
+    remote: Vec<String>,
     /// The folder's size and modification time.
     size: Option<u64>,
     modified: Option<SystemTime>,
+    /// The extension's global storage and its size, when it holds anything.
+    storage: Option<(PathBuf, u64)>,
 }
 
 /// One open editor, by extension id.
@@ -148,7 +148,7 @@ struct Loaded {
 pub(crate) struct Editor {
     tab: Tab,
     /// The feature picked in the Features tab.
-    feature: usize,
+    pub(super) feature: usize,
     /// The installed version `loaded` is of.
     of: Option<Option<String>>,
     loading: bool,
@@ -184,7 +184,7 @@ fn folder_size(dir: &Path) -> u64 {
 fn image_sources(blocks: &[Block], out: &mut Vec<String>) {
     for block in blocks {
         match block {
-            Block::Image { src, .. } => out.push(src.clone()),
+            Block::Images(row) => out.extend(row.iter().map(|picture| picture.src.clone())),
             Block::Quote(inner) => image_sources(inner, out),
             Block::List { items, .. } => items.iter().for_each(|item| image_sources(item, out)),
             _ => {}
@@ -193,7 +193,7 @@ fn image_sources(blocks: &[Block], out: &mut Vec<String>) {
 }
 
 /// Reads everything a page shows; run off the UI thread.
-fn load(id: &str, folder: Option<PathBuf>, ask: bool, cache: &Path, fetch: &Fetch<'_>) -> Loaded {
+fn load(id: &str, folder: Option<PathBuf>, storage: Option<PathBuf>, ask: bool, cache: &Path, fetch: &Fetch<'_>) -> Loaded {
     let details = ask.then(|| gallery::details(id, fetch).ok()).flatten();
     let text_of = |url: &Option<String>| url.as_ref().and_then(|u| Some((gallery::text_asset(u, fetch).ok()?, u.clone())));
     let document = |file: &str, url: fn(&Details) -> &Option<String>| {
@@ -213,10 +213,15 @@ fn load(id: &str, folder: Option<PathBuf>, ask: bool, cache: &Path, fetch: &Fetc
         None => details.as_ref().and_then(|d| serde_json::from_str(&text_of(&d.manifest)?.0).ok()),
     };
     let mut images = HashMap::new();
+    let mut remote = Vec::new();
     for document in [&readme, &changelog].into_iter().flatten() {
         let mut sources = Vec::new();
         image_sources(&document.blocks, &mut sources);
         for src in sources {
+            if src.starts_with("https://") {
+                remote.push(src);
+                continue;
+            }
             let found = document.base.image(&src).and_then(|at| match &document.base {
                 Base::Folder(_) => Some(PathBuf::from(at)).filter(|p| p.is_file()),
                 Base::Url(_) => gallery::image_path(&at, cache, fetch).ok(),
@@ -229,11 +234,17 @@ fn load(id: &str, folder: Option<PathBuf>, ask: bool, cache: &Path, fetch: &Fetc
     Loaded {
         size: folder.as_deref().map(folder_size),
         modified: folder.as_ref().and_then(|d| d.metadata().ok()?.modified().ok()),
+        storage: storage.map(|dir| (folder_size(&dir), dir)).filter(|(size, _)| *size > 0).map(|(size, dir)| (dir, size)),
         details,
         manifest,
         readme,
         changelog,
         images,
+        remote: {
+            remote.sort_unstable();
+            remote.dedup();
+            remote
+        },
     }
 }
 
@@ -264,144 +275,22 @@ fn published(timestamp: Option<&str>) -> Option<String> {
     Some(ago(seconds.max(0) as u64 * 1000))
 }
 
-/// `JSON.stringify(default ?? getDefaultValue(type), null, 2)`.
-fn default_of(schema: &Value) -> String {
-    let value = schema.get("default").cloned().unwrap_or_else(|| {
-        let kind = schema["type"].as_str().or_else(|| schema["type"][0].as_str());
-        match kind {
-            Some("boolean") => Value::Bool(false),
-            Some("integer" | "number") => 0.into(),
-            Some("string") => "".into(),
-            Some("array") => Value::Array(Vec::new()),
-            Some("object") => Value::Object(Default::default()),
-            _ => Value::Null,
-        }
-    });
-    serde_json::to_string_pretty(&value).unwrap_or_default()
-}
-
-fn table(label: &'static str, headers: &[&'static str], mut rows: Vec<Vec<String>>) -> Option<Feature> {
-    rows.sort_by(|a, b| a.first().cmp(&b.first()));
-    (!rows.is_empty()).then(|| Feature { label, headers: headers.to_vec(), rows, markdown: String::new() })
-}
-
-/// The Features tab's entries for what Contributions covers, by label.
-fn features(id: &str, manifest: &Value) -> Vec<Feature> {
-    let extension = Extension { id: id.to_string(), dir: PathBuf::new(), builtin: false, manifest: manifest.clone() };
-    let found = contributions(std::slice::from_ref(&extension));
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-
-    let settings = found.configuration.iter().flat_map(|c| &c.properties).map(|(key, schema)| {
-        let description = schema.get("markdownDescription").unwrap_or(&schema["description"]);
-        vec![key.clone(), text(description), default_of(schema)]
-    });
-    let overrides = found.configuration_defaults.iter().flat_map(|(key, value)| match key.strip_prefix('[') {
-        Some(_) => {
-            let languages = key.trim_matches(['[', ']']).split("][").collect::<Vec<_>>().join(", ");
-            let inner = value.as_object().into_iter().flatten();
-            inner.map(|(k, v)| vec![languages.clone(), k.clone(), serde_json::to_string_pretty(v).unwrap_or_default()]).collect()
-        }
-        None => vec![vec![String::new(), key.clone(), serde_json::to_string_pretty(value).unwrap_or_default()]],
-    });
-
-    // Keybindings of commands the extension doesn't declare are listed too, without a title.
-    let mut ids: Vec<(String, String)> = found.commands.iter().map(|c| (c.command.clone(), c.title.clone())).collect();
-    for binding in &found.keybindings {
-        if !ids.iter().any(|(id, _)| *id == binding.command) {
-            ids.push((binding.command.clone(), String::new()));
-        }
-    }
-    let commands = ids.into_iter().map(|(command, title)| {
-        let keys: Vec<String> = found.keybindings.iter().filter(|b| b.command == command).map(|b| crate::keymap::key_label(&b.key.to_ascii_lowercase().replace('+', "-"))).collect();
-        let mut contexts: Vec<&str> = found
-            .menus
-            .iter()
-            .filter(|(menu, items)| *menu != "commandPalette" && items.iter().any(|i| i.command == command))
-            .map(|(menu, _)| menu.as_str())
-            .collect();
-        contexts.sort_unstable();
-        let hidden = found
-            .menus
-            .get("commandPalette")
-            .is_some_and(|items| items.iter().any(|i| i.command == command && i.when.as_deref() == Some("false")));
-        if !hidden {
-            contexts.insert(0, "commandPalette");
-        }
-        vec![command, title, keys.join(", "), contexts.join(", ")]
-    });
-
-    let colors = found.colors.iter().map(|c| {
-        let contrast = c.high_contrast.clone().unwrap_or_default();
-        vec![c.id.clone(), c.description.clone(), c.dark.clone(), c.light.clone(), contrast]
-    });
-
-    let mut themes = String::new();
-    for (key, title) in [("themes", "Color Themes"), ("iconThemes", "File Icon Themes"), ("productIconThemes", "Product Icon Themes")] {
-        let listed = manifest["contributes"][key].as_array().into_iter().flatten();
-        let labels: String = listed.map(|t| format!("- {}\n", text(&t["label"]))).collect();
-        if !labels.is_empty() {
-            themes.push_str(&format!("### {title}\n\n{labels}\n"));
-        }
-    }
-
-    let snippets = manifest["contributes"]["snippets"].as_array();
-    let mark = |on: bool| if on { "\u{2714}\u{FE0E}" } else { "\u{2014}" }.to_string();
-    let languages = found.languages.iter().map(|l| {
-        let extensions = l.extensions.join(" ");
-        let grammar = mark(found.grammars.iter().any(|g| g.language.as_deref() == Some(&l.id)));
-        let snippet = mark(snippets.into_iter().flatten().any(|s| s["language"] == l.id.as_str()));
-        vec![l.id.clone(), l.aliases.first().cloned().unwrap_or_default(), extensions, grammar, snippet]
-    });
-
-    let mut out: Vec<Feature> = [
-        table("Colors", &["ID", "Description", "Dark Default", "Light Default", "High Contrast Default"], colors.collect()),
-        table("Commands", &["ID", "Title", "Keyboard Shortcuts", "Menu Contexts"], commands.collect()),
-        table("Programming Languages", &["ID", "Name", "File Extensions", "Grammar", "Snippets"], languages.collect()),
-        table("Settings", &["ID", "Description", "Default"], settings.collect()),
-        table("Settings Default Overrides", &["Languages", "Setting", "Override Value"], overrides.collect()),
-        (!themes.is_empty()).then(|| Feature { label: "Themes", markdown: themes, ..Feature::default() }),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    out.sort_by_key(|f| f.label);
-    out
-}
-
-/// Code-OSS "Runtime Status", for an extension the running host has.
-fn runtime_status(id: &str, manifest: &Value, cx: &App) -> Option<Feature> {
-    let host = cx.try_global::<ExtHostGlobal>()?.0.read(cx);
-    if !host.hosts(id) || (manifest["main"].is_null() && manifest["browser"].is_null()) {
-        return None;
-    }
-    let activation = match host.activation(id) {
-        None => "Not yet activated".to_string(),
-        Some(a) => match a.startup {
-            true => format!("Activated on Startup: `{}ms`", a.call),
-            false => format!("Activated by `{}` event: `{}ms`", a.event, a.call),
-        },
-    };
-    let mut markdown = format!("### Activation\n\n{activation}");
-    let errors = host.runtime_errors(id);
-    if !errors.is_empty() {
-        markdown.push_str(&format!("\n\n### Uncaught Errors ({})", errors.len()));
-        errors.iter().for_each(|e| markdown.push_str(&format!("\n\n{e}")));
-    }
-    Some(Feature { label: "Runtime Status", markdown, ..Feature::default() })
-}
-
 impl Workbench {
     /// Opens or shows the editor of `id`; a single click on a row opens it as a preview.
     pub(crate) fn open_extension(&mut self, id: &str, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
         let id = id.to_ascii_lowercase();
         let open = self.area.content.iter().find(|(_, c)| matches!(c, TabContent::Extension(of) if *of == id));
-        match open.map(|(&tab, _)| tab) {
+        let open = open.map(|(&tab, _)| tab);
+        let in_modal = open.is_none()
+            && cx.try_global::<UserSettingsJson>().and_then(|s| s.0.get("extensions.allowOpenInModalEditor")?.as_bool()) == Some(true);
+        match open {
             Some(tab) => {
                 if !preview {
                     self.area.model.pin(tab);
                 }
                 self.area.model.activate(tab);
             }
+            None if in_modal => {}
             None => {
                 let name = self.extension_entry(&id, cx).display_name;
                 let tab = self.area.model.open_custom_as(format!("Extension: {name}"), preview);
@@ -414,7 +303,12 @@ impl Workbench {
             editor.of = None;
         }
         self.load_extension_page(&id, cx);
-        self.tabs_changed(true, window, cx);
+        if in_modal {
+            let title = format!("Extension: {}", self.extension_entry(&id, cx).display_name);
+            self.open_modal(TabContent::Extension(id), title, window, cx);
+        } else {
+            self.tabs_changed(true, window, cx);
+        }
     }
 
     /// Loads a page's contents, again when another version has been installed.
@@ -426,6 +320,7 @@ impl Workbench {
         let folder = found.map(|e| e.dir.clone());
         let fetch = state.fetch();
         let cache = self.extensions.icon_cache.with_file_name("extension-images");
+        let storage = cx.try_global::<ExtHostGlobal>().filter(|_| folder.is_some()).map(|g| g.0.read(cx).global_storage(id));
         let Some(editor) = self.extensions.editors.get_mut(id) else { return };
         // Installing what was read from Open VSX changes nothing on the page.
         if editor.loading || editor.of.as_ref().is_some_and(|of| of.is_none() || *of == version) {
@@ -438,13 +333,16 @@ impl Workbench {
         if ask {
             self.fetch_listing(id.clone(), cx);
         }
+        let (images_fetch, images_cache) = (fetch.clone(), cache.clone());
         cx.spawn(async move |this, cx| {
             let wanted = id.clone();
-            let loaded = cx.background_spawn(async move { load(&wanted, folder, ask, &cache, &*fetch) }).await;
+            let loaded = cx.background_spawn(async move { load(&wanted, folder, storage, ask, &cache, &*fetch) }).await;
             let _ = this.update(cx, |wb, cx| {
                 let Some(editor) = wb.extensions.editors.get_mut(&id) else { return };
                 editor.loaded = loaded;
                 editor.loading = false;
+                let remote = std::mem::take(&mut editor.loaded.remote);
+                wb.fetch_web_images(&id, remote, images_fetch, images_cache, cx);
                 let title = format!("Extension: {}", wb.extension_entry(&id, cx).display_name);
                 let tabs: Vec<u64> = wb
                     .area
@@ -454,10 +352,32 @@ impl Workbench {
                     .map(|(&tab, _)| tab)
                     .collect();
                 tabs.into_iter().for_each(|tab| wb.area.model.set_title(tab, &title));
+                if let Some(modal) = wb.modal.as_mut().filter(|m| matches!(&m.content, TabContent::Extension(of) if *of == id)) {
+                    modal.title = title;
+                }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// A readme's badges and cards: each shows when it arrives, so a slow host holds nothing up.
+    fn fetch_web_images(&mut self, id: &str, srcs: Vec<String>, fetch: crate::extensions::Fetch, cache: PathBuf, cx: &mut Context<Self>) {
+        for src in srcs {
+            let (id, fetch, cache) = (id.to_string(), fetch.clone(), cache.clone());
+            cx.spawn(async move |this, cx| {
+                let url = src.clone();
+                let fetched = cx.background_spawn(async move { gallery::web_image_path(&url, &cache, &*fetch) }).await;
+                let Ok(path) = fetched else { return };
+                let _ = this.update(cx, |wb, cx| {
+                    if let Some(editor) = wb.extensions.editors.get_mut(&id) {
+                        editor.loaded.images.insert(src, path);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     /// The row data of `id`: the installed extension's, filled in with what Open VSX says.
@@ -645,12 +565,14 @@ impl Workbench {
         };
 
         let details = loaded.details.as_ref();
+        let web = |url: &String| url.starts_with("https://") || url.starts_with("http://");
         let header = Header {
             name: entry.display_name.clone(),
             publisher: entry.publisher_name.clone(),
             verified: entry.verified,
             installs: (entry.downloads > 0).then(|| thousands(entry.downloads)),
             rating: entry.rating.filter(|_| entry.reviews > 0).map(|r| ((r * 2.0).round() / 2.0, entry.reviews)),
+            sponsor: details.and_then(|d| d.sponsor.clone()).filter(web),
             description: entry.description.clone(),
             actions,
         };
@@ -658,6 +580,7 @@ impl Workbench {
         let listing = self.extensions.listings.get(id);
         let row = |name: &str, value: String| (name.to_string(), value);
         let mut info: Info = Vec::new();
+        let mut opens = Vec::new();
         if let Some(found) = found {
             let mut rows = vec![row("Identifier", id.to_string())];
             if !found.builtin {
@@ -666,11 +589,18 @@ impl Workbench {
             if let Some(at) = loaded.modified.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()) {
                 rows.push(row("Last Updated", ago(at.as_millis() as u64)));
             }
-            if details.is_none() && !found.builtin && !editor.loading {
-                rows.push(row("Source", if crate::extensions::is_vsix(id, cx) { "VSIX" } else { "Local" }.to_string()));
+            // Code-OSS names every install source but the gallery.
+            let vsix = crate::extensions::is_vsix(id, cx);
+            if !found.builtin && (vsix || details.is_none() && !editor.loading) {
+                rows.push(row("Source", if vsix { "VSIX" } else { "Local" }.to_string()));
             }
             if let Some(size) = loaded.size {
                 rows.push(row("Size", crate::editor_area::model::format_size(size)));
+                opens.push(("Size", found.dir.clone()));
+            }
+            if let Some((dir, size)) = &loaded.storage {
+                rows.push(row("Cache", crate::editor_area::model::format_size(*size)));
+                opens.push(("Cache", dir.clone()));
             }
             info.push(("Installation", rows));
         }
@@ -697,16 +627,15 @@ impl Workbench {
                 ("License", details.license_url.clone()),
                 ("Homepage", details.homepage.clone()),
             ];
-            let web = |url: &String| url.starts_with("https://") || url.starts_with("http://");
             info.push(("Resources", links.into_iter().filter_map(|(n, u)| Some(row(n, u.filter(web)?))).collect()));
         }
 
-        Some(PageData { header, tabs: tabs.into_iter().map(Tab::label).collect(), body, info })
+        Some(PageData { header, tabs: tabs.into_iter().map(Tab::label).collect(), body, info, opens })
     }
 }
 
 /// An element tests can find.
-fn part(selector: impl Into<SharedString>) -> Div {
+pub(super) fn part(selector: impl Into<SharedString>) -> Div {
     let selector: SharedString = selector.into();
     div().debug_selector(move || selector.to_string())
 }
@@ -739,11 +668,9 @@ impl Workbench {
                             .flex_1()
                             .min_h_0()
                             .flex()
-                            .child(self.render_extension_body(id, &page.body, cx))
+                            .child(self.render_extension_body(id, &page.body, width, cx))
                             // `.narrow-width`: no column under 500px.
-                            .when(width >= 500. && matches!(page.body, Body::Markdown { .. } | Body::Nothing(_) | Body::Loading), |d| {
-                                d.child(self.render_extension_info(id, &page.info, cx))
-                            }),
+                            .when(width >= 500., |d| d.child(self.render_extension_info(id, &page.info, &page.opens, cx))),
                     ),
             )
             .into_any_element()
@@ -796,6 +723,18 @@ impl Workbench {
                 }))
                 .child(div().ml(px(3. * s)).child(format!("({reviews})")))
         });
+        let sponsor = header.sponsor.clone().map(|url| {
+            separated(part("ext-editor-sponsor"))
+                .id("ext-editor-sponsor")
+                .flex()
+                .items_center()
+                .gap(px(3. * s))
+                .cursor_pointer()
+                .tooltip(tooltip_text(url.clone()))
+                .child(icon("heart-filled", 14. * s, link))
+                .child("Sponsor")
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        });
         let badge = |text: &'static str| div().ml(px(10. * s)).text_size(px(10. * s)).italic().child(text);
         let builtin = installed_global(cx).is_some_and(|i| i.read(cx).all().iter().any(|e| e.id == entry.id && e.builtin));
         let title = div()
@@ -842,10 +781,12 @@ impl Workbench {
                             .items_center()
                             .child(publisher)
                             .children(installs)
-                            .children(rating),
+                            .children(rating)
+                            .children(sponsor),
                     )
                     .child(part("ext-editor-description").mt(px(10. * s)).truncate().child(header.description.clone()))
-                    .child(div().mt(px(10. * s)).flex().flex_wrap().items_center().children(buttons))
+                    // `.monaco-action-bar .action-label` is 11px.
+                    .child(div().mt(px(10. * s)).text_size(px(11. * s)).flex().flex_wrap().items_center().children(buttons))
                     .children(status.map(|text| {
                         let tint = color(cx, "problemsWarningIcon.foreground");
                         div().mt(px(6. * s)).flex().gap(px(4. * s)).child(icon("warning", 16. * s, tint)).child(text)
@@ -881,7 +822,7 @@ impl Workbench {
         if let Some(checked) = checked {
             let border = color(cx, "checkbox.border");
             let mark = div()
-                .size(px(14. * s))
+                .size(px(18. * s))
                 .rounded(px(3. * s))
                 .border_1()
                 .border_color(border)
@@ -951,7 +892,6 @@ impl Workbench {
                 .px(px(10. * s))
                 .pb(px(8. * s))
                 .text_size(px(11. * s))
-                .font_weight(FontWeight::BOLD)
                 .cursor_pointer()
                 .text_color(color(cx, if active { "panelTitle.activeForeground" } else { "panelTitle.inactiveForeground" }))
                 .when(active, |d| d.border_b_1().border_color(color(cx, "panelTitle.activeBorder")))
@@ -965,10 +905,17 @@ impl Workbench {
         }))
     }
 
-    fn render_extension_body(&mut self, id: &str, body: &Body, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_extension_body(&mut self, id: &str, body: &Body, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let s = ui_scale(cx);
         let font = cx.try_global::<EditorFont>().cloned().unwrap_or_default();
-        let scroll = div().id(SharedString::from(format!("ext-editor-body:{id}"))).flex_1().min_w_0().h_full().overflow_y_scroll().p(px(20. * s));
+        let body_of = div().id(SharedString::from(format!("ext-editor-body:{id}"))).flex_1().min_w_0().h_full();
+        if let Body::Features(features) = body {
+            // What the side column leaves; its list and view scroll on their own.
+            let content = width * 0.95;
+            let room = if width >= 500. { content - (content * 0.25).max(175.) } else { content };
+            return body_of.child(self.render_extension_features(id, features, room, &font, cx));
+        }
+        let scroll = body_of.overflow_y_scroll().p(px(20. * s));
         let message = |text: &str| div().child(text.to_string()).into_any_element();
         let content = match body {
             Body::Loading => message("Loading..."),
@@ -981,66 +928,11 @@ impl Workbench {
                 });
                 found.unwrap_or_else(|| div().into_any_element())
             }
-            Body::Features(features) => self.render_extension_features(id, features, &font, cx),
+            // Returned above.
+            Body::Features(_) => div().into_any_element(),
             Body::Extensions(ids) => self.render_extension_list(ids, cx),
         };
         scroll.child(content)
-    }
-
-    fn render_extension_features(&mut self, id: &str, features: &[Feature], font: &EditorFont, cx: &mut Context<Self>) -> AnyElement {
-        let s = ui_scale(cx);
-        let picked = self.extensions.editors.get(id).map_or(0, |e| e.feature).min(features.len().saturating_sub(1));
-        let hover = color(cx, "list.hoverBackground");
-        let list = div().flex_none().w(px(200. * s)).flex().flex_col().children(features.iter().enumerate().map(|(i, feature)| {
-            let id = id.to_string();
-            part(format!("ext-feature:{}", feature.label))
-                .id(feature.label)
-                .h(px(22. * s))
-                .line_height(px(22. * s))
-                .pl(px(24. * s))
-                .truncate()
-                .cursor_pointer()
-                .map(|d| match i == picked {
-                    true => d.bg(color(cx, "list.activeSelectionBackground")).text_color(color(cx, "list.activeSelectionForeground")),
-                    false => d.hover(move |d| d.bg(hover)),
-                })
-                .child(feature.label)
-                .on_click(cx.listener(move |wb, _, _, cx| {
-                    if let Some(editor) = wb.extensions.editors.get_mut(&id) {
-                        editor.feature = i;
-                        cx.notify();
-                    }
-                }))
-        }));
-        let view = features.get(picked).map(|feature| {
-            let line = color(cx, "panelSection.border");
-            let cells = |values: Vec<String>, head: bool| {
-                div()
-                    .flex()
-                    .border_b_1()
-                    .border_color(line)
-                    .when(head, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .children(values.into_iter().map(|v| div().flex_1().min_w_0().px(px(10. * s)).py(px(4. * s)).child(v)))
-            };
-            let mut view = div()
-                .flex_1()
-                .min_w_0()
-                .pl(px(20. * s))
-                .flex()
-                .flex_col()
-                .child(div().text_size(px(26. * s)).font_weight(FontWeight::SEMIBOLD).pb(px(12. * s)).child(feature.label));
-            if !feature.headers.is_empty() {
-                view = view
-                    .child(cells(feature.headers.iter().map(|h| h.to_string()).collect(), true))
-                    .children(feature.rows.iter().map(|row| cells(row.clone(), false)));
-            }
-            if !feature.markdown.is_empty() {
-                let blocks = markdown::parse_document(&feature.markdown);
-                view = view.child(markdown::render_document(&blocks, HashMap::new(), font, cx));
-            }
-            view
-        });
-        div().flex().child(list).children(view).into_any_element()
     }
 
     /// The Dependencies and Extension Pack tabs: a click opens the extension.
@@ -1086,7 +978,7 @@ impl Workbench {
     }
 
     /// The right-hand column.
-    fn render_extension_info(&self, id: &str, info: &Info, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_extension_info(&self, id: &str, info: &Info, opens: &[(&'static str, PathBuf)], cx: &mut Context<Self>) -> Stateful<Div> {
         let s = ui_scale(cx);
         let link = color(cx, "textLink.foreground");
         let sections = info.iter().enumerate().map(|(n, (title, rows))| {
@@ -1103,6 +995,7 @@ impl Workbench {
                         .cursor_pointer()
                         .child(name.clone())
                         .on_click(cx.listener(move |wb, _, window, cx| {
+                            wb.close_modal(window, cx);
                             wb.show_extensions_view(window, cx);
                             wb.set_extensions_query(&query, cx);
                         }))
@@ -1122,13 +1015,31 @@ impl Workbench {
                         }))
                 })),
                 _ => div().flex().flex_col().text_size(px(12.6 * s)).children(rows.iter().enumerate().map(|(i, (name, value))| {
+                    // `<code>` in Code-OSS: the monospace font without the chip.
+                    let code = matches!(name.as_str(), "Identifier" | "Version");
+                    let folder = opens.iter().find(|(n, _)| n == name && *title == "Installation").map(|(_, dir)| dir.clone());
+                    let value_of = match folder {
+                        Some(folder) => {
+                            let shown = folder.display().to_string();
+                            part(format!("ext-info:{name}"))
+                                .id(SharedString::from(format!("ext-info:{name}")))
+                                .text_color(link)
+                                .cursor_pointer()
+                                .tooltip(tooltip_text(shown))
+                                .child(value.clone())
+                                .on_click(move |_, _, cx| cx.open_with_system(&folder))
+                                .into_any_element()
+                        }
+                        None => div().child(value.clone()).into_any_element(),
+                    };
+                    let cell = div().w(gpui::relative(0.6)).min_w_0().truncate().when(code, |d| d.font_family("Consolas")).child(value_of);
                     div()
                         .flex()
                         .px(px(5. * s))
                         .py(px(2. * s))
                         .when(i % 2 == 0, |d| d.bg(rgba(0x8282820a)))
                         .child(div().w(gpui::relative(0.4)).child(name.clone()))
-                        .child(div().w(gpui::relative(0.6)).min_w_0().truncate().child(value.clone()))
+                        .child(cell)
                 })),
             };
             div()
@@ -1139,7 +1050,7 @@ impl Workbench {
                 .child(div().text_size(px(16.8 * s)).pb(px(12. * s)).child(*title))
                 .child(body)
         });
-        div()
+        part("ext-editor-info")
             .id(SharedString::from(format!("ext-editor-info:{id}")))
             .flex_none()
             .w(gpui::relative(0.25))

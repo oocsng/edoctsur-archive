@@ -1,6 +1,8 @@
 //! Tests of the extension editor tab and the install commands.
 use super::editor::{Base, Body, PageData, Tab};
-use super::tests::{API, item};
+use super::tests::{API, item, two};
+use crate::app::UserSettingsJson;
+use crate::editor_area::TabContent;
 use crate::extensions::tests::{Fixture, code, manifest, put, setup, vsix};
 use gpui::{Modifiers, MouseButton, TestAppContext};
 use serde_json::{Value, json};
@@ -136,6 +138,26 @@ fn run_open(f: &mut Fixture, id: &str) {
     f.cx.run_until_parked();
 }
 
+#[gpui::test]
+fn readme_shows_https_images_as_links(cx: &mut TestAppContext) {
+    let badge = "https://img.example.invalid/badge?x=1";
+    let mut f = setup(cx, |user, _| {
+        put(user, "local", "1.0.0", json!({}));
+        let readme = format!("[![one]({badge})](https://example.invalid/one)\n![insecure](http://example.invalid/a.png)\n");
+        std::fs::write(user.join("acme.local-1.0.0/README.md"), readme).unwrap();
+    });
+    f.pages.lock().unwrap().insert(badge.to_string(), b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"/>".to_vec());
+    f.open_view();
+    // Its own image cache, set after the view: one left by an earlier run would be used.
+    let cache = f.dir.path().join("icons");
+    f.wb.update(f.cx, |wb, _| wb.extensions.icon_cache = cache);
+    run_open(&mut f, "acme.local");
+    assert_eq!(f.asked("img.example.invalid"), 1);
+    assert_eq!(f.asked("http://example.invalid"), 0, "only https is fetched");
+    f.click("ext-image:https://img.example.invalid/badge?x=1");
+    assert_eq!(f.cx.opened_url().as_deref(), Some("https://example.invalid/one"));
+}
+
 #[test]
 fn readme_images_never_leave_their_base() {
     let folder = Base::Folder(Path::new("/ext").to_path_buf());
@@ -164,6 +186,170 @@ fn features_tab_lists_contributions(cx: &mut TestAppContext) {
     assert_eq!(features[1].headers, ["ID", "Description", "Default"]);
     assert_eq!(features[1].rows, [["gamma.on", "", "false"], ["gamma.size", "How big.", "4"]]);
     assert!(f.shown("ext-feature:Commands") && f.shown("ext-feature:Settings"));
+}
+
+#[gpui::test]
+fn features_tab_lists_every_contribution_point(cx: &mut TestAppContext) {
+    let file = |path: &str| json!([{"path": path}]);
+    let mut f = setup(cx, |user, _| {
+        put(user, "all", "1.0.0", json!({
+            "activationEvents": ["onLanguage:x"],
+            "enabledApiProposals": ["someProposal"],
+            "contributes": {
+                "jsonValidation": [{"fileMatch": ["b.json", "a.json"], "url": "./s.json"}, {"fileMatch": "a", "url": "./a.json"}],
+                "viewsContainers": {"activitybar": [{"id": "box", "title": "Box", "icon": "i.svg"}]},
+                "views": {"box": [{"id": "z.view", "name": "Z"}, {"id": "a.view", "name": "A"}]},
+                "authentication": [{"id": "acme", "label": "Acme"}],
+                "chatParticipants": [{"name": "bot", "fullName": "Bot"}],
+                "chatPlugins": file("./plugin"),
+                "chatPromptFiles": file("./x.prompt.md"),
+                "chatInstructions": file("./x.instructions.md"),
+                "chatAgents": file("./x.agent.md"),
+                "chatSkills": file("./skill"),
+                "languageModelTools": [{"name": "t", "displayName": "T", "modelDescription": "Does."}],
+                "languageModelToolSets": [{"name": "s", "referenceName": "r", "tools": ["t"], "description": "Set."}],
+                "customEditors": [{"viewType": "v", "priority": "option", "selector": [{"filenamePattern": "*.x"}]}],
+                "debuggers": [{"type": "acme", "label": "Acme Debug"}],
+                "localizations": [{"languageId": "fr", "languageName": "French"}],
+                "mcpServerDefinitionProviders": [{"id": "m", "label": "M"}],
+                "notebooks": [{"type": "n", "displayName": "N"}],
+                "notebookRenderer": [{"id": "r", "displayName": "R", "mimeTypes": ["a/b", "c/d"]}],
+                "snippets": [{"language": "snips", "path": "./s.code-snippets"}],
+            },
+        }));
+    });
+    f.open_view();
+    run_open(&mut f, "acme.all");
+    f.click("ext-tab:Features");
+    let Body::Features(features) = page(&mut f, "acme.all").body else { panic!("no features") };
+    let labels: Vec<&str> = features.iter().map(|f| f.label).collect();
+    assert_eq!(labels, [
+        "Activation Events", "API Proposals", "Authentication", "Chat Agents", "Chat Instructions",
+        "Chat Participants", "Chat Plugins", "Chat Prompt Files", "Chat Skills", "Custom Editors", "Debuggers",
+        "JSON Validation", "Language Model Tool Sets", "Language Model Tools", "Language Packs", "MCP Servers",
+        "Notebook Renderers", "Notebooks", "Programming Languages", "View Containers", "Views",
+    ]);
+    let feature = |label: &str| features.iter().find(|f| f.label == label).unwrap();
+    assert_eq!(feature("Activation Events").markdown, "- `onLanguage:x`\n");
+    let json = feature("JSON Validation");
+    assert_eq!(json.headers, ["File Match", "Schema"]);
+    // Manifest order, as Code-OSS keeps it here.
+    assert_eq!(json.rows, [["b.json, a.json", "./s.json"], ["a", "./a.json"]]);
+    assert_eq!(json.code, [0]);
+    assert_eq!(feature("View Containers").rows, [["box", "Box", "activitybar"]]);
+    assert_eq!(feature("Views").rows, [["a.view", "A", "box"], ["z.view", "Z", "box"]]);
+    assert_eq!(feature("Custom Editors").rows, [["v", "option", "*.x"]]);
+    assert_eq!(feature("Chat Participants").rows, [["@bot", "Bot", "-", "-"]]);
+    assert_eq!(feature("Programming Languages").rows, [["snips", "snips", "", "\u{2014}", "\u{2714}\u{FE0E}"]]);
+}
+
+#[gpui::test]
+fn features_list_is_200_wide_and_drags(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |_, _| {});
+    gallery_gamma(&mut f, contributed());
+    f.open_view();
+    f.cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(900.)));
+    f.click("ext-row:acme.gamma");
+    f.click("ext-tab:Features");
+    assert_eq!(bounds(&mut f, "ext-feature-list").size.width, gpui::px(200.));
+    // `.features-list-wrapper` is padded 24px.
+    assert_eq!(bounds(&mut f, "ext-feature:Commands").left() - bounds(&mut f, "ext-feature-list").left(), gpui::px(24.));
+    let at = bounds(&mut f, "ext-feature-sash").center();
+    f.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    f.cx.simulate_mouse_move(at + gpui::point(gpui::px(50.), gpui::px(0.)), MouseButton::Left, Modifiers::none());
+    f.cx.simulate_mouse_up(at + gpui::point(gpui::px(50.), gpui::px(0.)), MouseButton::Left, Modifiers::none());
+    f.cx.run_until_parked();
+    assert_eq!(bounds(&mut f, "ext-feature-list").size.width, gpui::px(250.));
+}
+
+fn modal(f: &mut Fixture) -> Option<(String, bool)> {
+    f.wb.read_with(f.cx, |wb, _| wb.modal.as_ref().map(|m| (m.title.clone(), matches!(m.content, TabContent::Extension(_)))))
+}
+
+fn command(f: &mut Fixture, id: &str) {
+    let wb = f.wb.clone();
+    f.cx.update(|window, cx| wb.update(cx, |wb, cx| wb.run_command(id, window, cx)));
+    f.cx.run_until_parked();
+}
+
+fn drag(f: &mut Fixture, from: gpui::Point<gpui::Pixels>, dx: f32, dy: f32) {
+    let to = from + gpui::point(gpui::px(dx), gpui::px(dy));
+    f.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    f.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    f.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    f.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn running_extensions_open_in_a_modal(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |_, _| {});
+    f.cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(1000.)));
+    command(&mut f, "workbench.action.showRuntimeExtensions");
+    assert_eq!(modal(&mut f), Some(("Running Extensions".to_string(), false)));
+    assert!(f.wb.read_with(f.cx, |wb, _| !wb.area.content.values().any(|c| matches!(c, TabContent::RunningExtensions))));
+    // 80% of the window, and of the height below the title bar; centred.
+    let panel = bounds(&mut f, "modal-editor");
+    assert_eq!((panel.size.width, panel.size.height), (gpui::px(1280.), gpui::px(772.)));
+    assert_eq!((panel.left(), panel.top()), (gpui::px(160.), gpui::px(114.)));
+
+    // Only some workbench commands run behind it.
+    f.cx.simulate_keystrokes("ctrl-p");
+    f.cx.run_until_parked();
+    assert!(f.wb.read_with(f.cx, |wb, _| wb.quick.is_none()));
+    command(&mut f, "workbench.action.closeActiveEditor");
+    assert_eq!(modal(&mut f), None);
+
+    command(&mut f, "workbench.action.showRuntimeExtensions");
+    f.cx.simulate_keystrokes("escape");
+    f.cx.run_until_parked();
+    assert_eq!(modal(&mut f), None, "Escape closes");
+
+    command(&mut f, "workbench.action.showRuntimeExtensions");
+    f.cx.simulate_click(gpui::point(gpui::px(20.), gpui::px(500.)), Modifiers::none());
+    f.cx.run_until_parked();
+    assert_eq!(modal(&mut f), None, "a click beside it closes");
+
+    command(&mut f, "workbench.action.showRuntimeExtensions");
+    let header = bounds(&mut f, "modal-header").center();
+    drag(&mut f, header, 40., 10.);
+    assert_eq!(bounds(&mut f, "modal-editor").left(), gpui::px(200.));
+    let edge = bounds(&mut f, "modal-resize:1,0").center();
+    drag(&mut f, edge, -100., 0.);
+    assert_eq!(bounds(&mut f, "modal-editor").size.width, gpui::px(1180.));
+    f.click("modal-maximize");
+    let panel = bounds(&mut f, "modal-editor");
+    assert_eq!((panel.size.width, panel.left()), (gpui::px(1584.), gpui::px(8.)));
+    f.click("modal-maximize");
+    assert_eq!(bounds(&mut f, "modal-editor").size.width, gpui::px(1180.));
+    f.click("modal-close");
+    assert_eq!(modal(&mut f), None);
+
+    f.cx.simulate_keystrokes("ctrl-p");
+    f.cx.run_until_parked();
+    assert!(f.wb.read_with(f.cx, |wb, _| wb.quick.is_some()), "the key works with no modal");
+    f.cx.simulate_keystrokes("escape");
+
+    command(&mut f, "workbench.action.showRuntimeExtensions");
+    f.click("modal-move");
+    assert_eq!(modal(&mut f), None);
+    assert!(f.wb.read_with(f.cx, |wb, _| wb.area.content.values().any(|c| matches!(c, TabContent::RunningExtensions))));
+}
+
+#[gpui::test]
+fn the_details_editor_opens_in_a_modal_when_set(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    f.open_view();
+    f.wb.update(f.cx, |_, cx| {
+        cx.set_global(UserSettingsJson(json!({"extensions.allowOpenInModalEditor": true}).as_object().cloned().unwrap()));
+    });
+    f.click("ext-row:acme.alpha");
+    assert!(modal(&mut f).is_some_and(|(title, extension)| extension && title.starts_with("Extension: ")));
+    assert!(f.wb.read_with(f.cx, |wb, _| !wb.area.content.values().any(|c| matches!(c, TabContent::Extension(_)))));
+    f.click("ext-tab:Features");
+    let body = page(&mut f, "acme.alpha").body;
+    assert!(matches!(body, Body::Nothing("No features contributed.")), "the page works in the modal: {body:?}");
+    f.click("modal-move");
+    assert!(f.wb.read_with(f.cx, |wb, _| wb.area.content.values().any(|c| matches!(c, TabContent::Extension(_)))));
 }
 
 #[gpui::test]
@@ -272,6 +458,77 @@ fn show_and_update_commands(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn header_buttons_are_small_and_share_a_row(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |_, _| {});
+    gallery_gamma(&mut f, json!({}));
+    f.open_view();
+    f.click("ext-row:acme.gamma");
+    f.click("ext-action:Install");
+    let disable = bounds(&mut f, "ext-action:Disable");
+    // 11px labels (`actionbar.css`), not the editor's 14px.
+    assert!(disable.size.width < gpui::px(62.), "{disable:?}");
+    for other in ["ext-action:Uninstall", "ext-action:Auto Update"] {
+        assert_eq!(bounds(&mut f, other).top(), disable.top(), "{other}");
+    }
+}
+
+#[gpui::test]
+fn every_tab_keeps_the_side_column(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |_, _| {});
+    gallery_gamma(&mut f, contributed());
+    f.open_view();
+    f.click("ext-row:acme.gamma");
+    f.click("ext-tab:Features");
+    assert!(f.shown("ext-editor-info") && f.shown("ext-feature:Commands"));
+}
+
+#[gpui::test]
+fn sponsor_link_follows_the_rating(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |_, _| {});
+    gallery_gamma(&mut f, json!({}));
+    let mut gamma = item("gamma");
+    gamma["sponsorLink"] = json!("https://example.invalid/sponsor");
+    f.page(format!("{API}/acme/gamma"), gamma);
+    f.open_view();
+    f.click("ext-row:acme.gamma");
+    assert_eq!(page(&mut f, "acme.gamma").header.sponsor.as_deref(), Some("https://example.invalid/sponsor"));
+    let (rating, sponsor) = (bounds(&mut f, "ext-editor-rating"), bounds(&mut f, "ext-editor-sponsor"));
+    assert!(rating.right() < sponsor.left());
+    f.click("ext-editor-sponsor");
+    assert_eq!(f.cx.opened_url().as_deref(), Some("https://example.invalid/sponsor"));
+}
+
+#[gpui::test]
+fn installation_rows_name_the_source_and_open_folders(cx: &mut TestAppContext) {
+    let mut f = setup(cx, |_, data| {
+        std::fs::create_dir_all(data.join("globalStorage/acme.gamma")).unwrap();
+        std::fs::write(data.join("globalStorage/acme.gamma/words.bin"), vec![0u8; 2048]).unwrap();
+    });
+    gallery_gamma(&mut f, json!({}));
+    let file = f.dir.path().join("gamma.vsix");
+    std::fs::write(&file, vsix(&[("extension/package.json", &manifest("gamma", "1.0.0", json!({})))])).unwrap();
+    f.wb.update(f.cx, |wb, _| wb.extensions.vsix_picked = vec![file]);
+    run(&mut f, "workbench.extensions.action.installVSIX");
+    run_open(&mut f, "acme.gamma");
+
+    let info = page(&mut f, "acme.gamma").info;
+    let (title, rows) = &info[0];
+    assert_eq!(*title, "Installation");
+    let value = |name: &str| rows.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
+    // Code-OSS names the install source even when the gallery knows the extension.
+    assert_eq!(value("Source"), Some("VSIX"));
+    assert_eq!(value("Cache"), Some("2.00KB"));
+    let names: Vec<&str> = rows.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Identifier", "Version", "Last Updated", "Source", "Size", "Cache"]);
+
+    f.click("ext-info:Size");
+    let folder = f.cx.opened_path().expect("the extension folder is opened");
+    assert!(folder.starts_with(f.user_dir()), "{folder:?}");
+    f.click("ext-info:Cache");
+    assert_eq!(f.cx.opened_path(), Some(f.dir.path().join("data/globalStorage/acme.gamma")));
+}
+
 #[test]
 fn tabs_default_to_details() {
     assert_eq!(Tab::default(), Tab::Details);
@@ -356,7 +613,7 @@ fn running_extensions_lists_activated_by_time(cx: &mut TestAppContext) {
     f.activated("acme.alpha", 1, 2);
     f.activated("acme.beta", 10, 20);
     run(&mut f, "workbench.action.showRuntimeExtensions");
-    assert_eq!(active_title(&mut f).as_deref(), Some("Running Extensions"));
+    assert_eq!(modal(&mut f), Some(("Running Extensions".to_string(), false)));
 
     let listed = |f: &mut Fixture| f.wb.read_with(f.cx, |wb, cx| wb.running_extensions(cx));
     let rows = listed(&mut f);

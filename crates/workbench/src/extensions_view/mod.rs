@@ -1,5 +1,6 @@
 //! The Extensions side bar view: what its panes list and what its buttons and menus do.
 pub(crate) mod editor;
+pub(crate) mod features;
 pub(crate) mod running;
 #[cfg(test)]
 mod editor_tests;
@@ -70,6 +71,9 @@ pub struct ExtensionsViewState {
     results: Results,
     /// Open extension editors, by id.
     editors: HashMap<String, editor::Editor>,
+    /// The Features tab's list, unscaled: as dragged, and the most the tab last had room for.
+    pub(crate) feature_list_width: f32,
+    pub(crate) feature_list_max: f32,
     /// The "Install Extension by ID..." box, while it is the one open.
     pub(crate) id_input: Option<EntityId>,
     /// `(display name, namespace)` of the publisher last clicked, for `publisher:"name"`.
@@ -127,6 +131,8 @@ impl ExtensionsViewState {
             debounce: None,
             results: Results::default(),
             editors: HashMap::new(),
+            feature_list_width: features::LIST_WIDTH,
+            feature_list_max: features::LIST_WIDTH,
             id_input: None,
             publisher_clicked: None,
             recommended: (None, Vec::new()),
@@ -361,6 +367,7 @@ impl Workbench {
 
     /// Code-OSS `openSearch(\`publisher:"…"\`)`, what the publisher's name does in the editor.
     pub(crate) fn search_publisher(&mut self, name: &str, namespace: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_modal(window, cx);
         self.extensions.publisher_clicked = Some((name.to_string(), namespace.to_string()));
         self.show_extensions_view(window, cx);
         self.set_extensions_query(&format!("publisher:\"{name}\""), cx);
@@ -667,8 +674,9 @@ impl Workbench {
 
     /// Keeps the pages that still have a tab.
     pub(crate) fn drop_closed_extension_pages(&mut self) {
-        let content = &self.area.content;
-        self.extensions.editors.retain(|id, _| content.values().any(|c| matches!(c, TabContent::Extension(of) if of == id)));
+        let shown = self.area.content.values().chain(self.modal.as_ref().map(|m| &m.content));
+        let shown: Vec<&TabContent> = shown.collect();
+        self.extensions.editors.retain(|id, _| shown.iter().any(|c| matches!(c, TabContent::Extension(of) if of == id)));
     }
 
     /// "Install Extension by ID...".

@@ -122,6 +122,12 @@
   },
   {
    "query": "font",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -368,6 +374,12 @@
   },
   {
    "query": "font size",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font size",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -609,6 +621,12 @@
   {
    "query": "find",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "find",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -860,6 +878,12 @@
   },
   {
    "query": "loop",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1106,6 +1130,12 @@
   },
   {
    "query": "seed",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 4,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1352,6 +1382,12 @@
   },
   {
    "query": "search",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1598,6 +1634,12 @@
   },
   {
    "query": "exclude",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "exclude",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -1844,6 +1886,12 @@
   },
   {
    "query": "theme",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme",
    "key": "workbench.colorTheme",
    "matchType": 192,
    "keyMatchScore": 0
@@ -2085,6 +2133,12 @@
   {
    "query": "color theme",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "color theme",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2336,6 +2390,12 @@
   },
   {
    "query": "delay",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "delay",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -2577,6 +2637,12 @@
   {
    "query": "format on save",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format on save",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -2828,6 +2894,12 @@
   },
   {
    "query": "ignore",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "ignore",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3074,6 +3146,12 @@
   },
   {
    "query": "suggest",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "suggest",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3315,6 +3393,12 @@
   {
    "query": "history",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "history",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -3566,6 +3650,12 @@
   },
   {
    "query": "editor.fontSize",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor.fontSize",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -3812,6 +3902,12 @@
   },
   {
    "query": "fontsize",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "fontsize",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4058,6 +4154,12 @@
   },
   {
    "query": "quick",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4304,6 +4406,12 @@
   },
   {
    "query": "semantic",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "semantic",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -4545,6 +4653,12 @@
   {
    "query": "max",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "max",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -4796,6 +4910,12 @@
   },
   {
    "query": "xyz",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "xyz",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5037,6 +5157,12 @@
   {
    "query": "smart",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "smart",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -5288,6 +5414,12 @@
   },
   {
    "query": "on",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 64,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "on",
    "key": "workbench.colorTheme",
    "matchType": 4,
    "keyMatchScore": 0
@@ -5534,6 +5666,12 @@
   },
   {
    "query": "selection",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "selection",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -5780,6 +5918,12 @@
   },
   {
    "query": "word sep",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "word sep",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6021,6 +6165,12 @@
   {
    "query": "files",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "files",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -6272,6 +6422,12 @@
   },
   {
    "query": "search exclude",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search exclude",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6518,6 +6674,12 @@
   },
   {
    "query": "seed search",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "seed search",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -6764,6 +6926,12 @@
   },
   {
    "query": "loop font",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "loop font",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7010,6 +7178,12 @@
   },
   {
    "query": "font find",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "font find",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7251,6 +7425,12 @@
   {
    "query": "search delay",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "search delay",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -7502,6 +7682,12 @@
   },
   {
    "query": "quick delay",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "quick delay",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -7743,6 +7929,12 @@
   {
    "query": "format file",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "format file",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },
@@ -7994,6 +8186,12 @@
   },
   {
    "query": "editor find",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "editor find",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -8240,6 +8438,12 @@
   },
   {
    "query": "size font",
+   "key": "extensions.allowOpenInModalEditor",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "size font",
    "key": "workbench.colorTheme",
    "matchType": 0,
    "keyMatchScore": 0
@@ -8481,6 +8685,12 @@
   {
    "query": "theme icon color",
    "key": "extensions.autoCheckUpdates",
+   "matchType": 0,
+   "keyMatchScore": 0
+  },
+  {
+   "query": "theme icon color",
+   "key": "extensions.allowOpenInModalEditor",
    "matchType": 0,
    "keyMatchScore": 0
   },

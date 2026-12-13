@@ -233,6 +233,10 @@ impl Workbench {
 
     /// The tab list changed: drop what no tab shows any more and hand focus to the active tab if asked.
     pub(crate) fn tabs_changed(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Opening an editor closes the modal one (`editorGroupFinder.ts`), unless focus stays.
+        if focus {
+            self.modal = None;
+        }
         let model = &self.area.model;
         let mut removed_views: Vec<gpui::Entity<EditorView>> = Vec::new();
         let mut removed_settings: Vec<gpui::Entity<SettingsEditor>> = Vec::new();

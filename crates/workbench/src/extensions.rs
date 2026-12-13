@@ -1526,14 +1526,17 @@ pub(crate) mod tests {
     #[gpui::test]
     fn a_change_while_the_host_starts_is_sent_once_it_is_ready(cx: &mut TestAppContext) {
         let mut f = setup(cx, |user_dir, _| put(user_dir, "a", "1.0.0", code()));
-        f.eh.update(f.cx, |s, cx| s.fire("*", cx));
+        f.eh.update(f.cx, |s, cx| {
+            s.fire("*", cx);
+            s.fire("onLanguage:x", cx);
+        });
         f.set_enabled("acme.a", false);
         f.ready();
         let calls = f.calls();
         let at = |method: &str| calls.iter().position(|(m, _)| m == method);
         let delta = at("$deltaExtensions").expect("delta");
         assert_eq!(ids(&calls[delta].1[0]["toRemove"]), ["acme.a"]);
-        assert!(delta < at("$activateByEvent").expect("replay"), "removed before `*` is replayed");
+        assert!(delta < at("$activateByEvent").expect("replay"), "removed before the events are replayed");
     }
 
     #[gpui::test]

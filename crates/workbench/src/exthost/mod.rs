@@ -268,6 +268,11 @@ impl ExtHostService {
         }
     }
 
+    /// Where extension `id` keeps its global storage.
+    pub(crate) fn global_storage(&self, id: &str) -> PathBuf {
+        self.data_dir.join("globalStorage").join(id.to_lowercase())
+    }
+
     #[cfg(test)]
     pub fn with_data_dir(mut self, dir: PathBuf) -> Self {
         let ws_dir = self
@@ -928,8 +933,9 @@ impl ExtHostService {
         );
         // 4. What changed while the host was starting, so that nothing removed gets activated.
         self.sync_extensions(cx);
-        // 5. The activation events so far, in order
-        for ev in &self.requested {
+        // 5. The activation events so far, in order. `*` is left to the host, which activates it
+        // itself (`autoStart`) as a startup activation; asking first would win that race.
+        for ev in self.requested.iter().filter(|e| *e != "*") {
             self.send_activate_by_event(ev, cx);
         }
         // Forward any pre-existing non-exthost diagnostics (e.g. from LSP servers).
@@ -959,6 +965,16 @@ impl ExtHostService {
     }
 
     fn send_activate_by_event(&self, event: &str, cx: &App) {
+        // Code-OSS activates `workspaceContains:` matches with `startup: true`, which
+        // `$activateByEvent` can't say.
+        if event.starts_with("workspaceContains:") {
+            for id in activation::matching(&code_extensions(cx), event) {
+                let extension = json!({"value": id, "_lower": id.to_lowercase()});
+                let reason = json!({"startup": true, "extensionId": extension, "activationEvent": event});
+                self.call_detached("ExtHostExtensionService", "$activate", vec![extension, reason], cx);
+            }
+            return;
+        }
         self.call_detached(
             "ExtHostExtensionService",
             "$activateByEvent",
@@ -1278,10 +1294,13 @@ mod tests {
         });
 
         let folder = PathBuf::from("C:/fixture/demo");
-        let exts = vec![code_ext("acme.eager", &["*"])];
+        let exts = vec![code_ext("acme.eager", &["*"]), code_ext("acme.Has", &["workspaceContains:marker.txt"])];
         let (eh, _, _, vcx) = setup(cx, exts, Some(folder.clone()), svc);
 
-        eh.update(vcx, |s, cx| s.fire("*", cx));
+        eh.update(vcx, |s, cx| {
+            s.fire("*", cx);
+            s.fire("workspaceContains:marker.txt", cx);
+        });
         vcx.run_until_parked();
         fakes.borrow()[0].send_event(HostEvent::Ready);
         vcx.run_until_parked();
@@ -1309,9 +1328,13 @@ mod tests {
         assert_eq!(calls[2].0, "ExtHostDocumentsAndEditors");
         assert_eq!(calls[2].1, "$acceptDocumentsAndEditorsDelta");
 
+        // `*` is the host's own (`autoStart`), and `workspaceContains:` is a startup activation
+        // there; `$activateByEvent` would report both as `startup: false`.
         assert_eq!(calls[3].0, "ExtHostExtensionService");
-        assert_eq!(calls[3].1, "$activateByEvent");
-        assert_eq!(calls[3].2, vec![json!("*"), json!(0)]);
+        assert_eq!(calls[3].1, "$activate");
+        let id = json!({"value": "acme.Has", "_lower": "acme.has"});
+        let reason = json!({"startup": true, "extensionId": id, "activationEvent": "workspaceContains:marker.txt"});
+        assert_eq!(calls[3].2, vec![id, reason]);
     }
 
     #[gpui::test]

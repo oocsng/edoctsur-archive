@@ -141,7 +141,7 @@ fn settings_pinned_off(f: &mut Fixture) {
     });
 }
 
-fn two(user: &Path, _: &Path) {
+pub(super) fn two(user: &Path, _: &Path) {
     put(user, "alpha", "1.0.0", json!({}));
     put(user, "beta", "1.0.0", json!({}));
 }
