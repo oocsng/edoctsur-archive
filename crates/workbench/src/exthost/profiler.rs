@@ -984,6 +984,14 @@ mod tests {
                 ("acme.alpha".to_string(), Some("Profile: 1.50ms".to_string())),
             ]
         );
+        // Code-OSS shows the profile actions in the editor title, not in the modal editor's title.
+        assert!(vcx.debug_bounds("running-action-save-profile").is_none());
+        wb.update_in(vcx, |wb, window, cx| {
+            if wb.modal.is_some() {
+                wb.move_modal_to_editor(window, cx);
+            }
+        });
+        vcx.run_until_parked();
         assert!(vcx.debug_bounds("running-action-save-profile").is_some());
         assert!(vcx.debug_bounds("running-profile:acme.beta").is_some());
 

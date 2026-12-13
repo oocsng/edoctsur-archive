@@ -116,7 +116,7 @@ impl Workbench {
     }
 
     /// "Open Modal Editor in Main Window".
-    fn move_modal_to_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_modal_to_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(modal) = self.modal.take() else { return };
         let tab = self.area.model.open_custom(modal.title);
         self.area.content.insert(tab, modal.content);
@@ -160,7 +160,6 @@ impl Workbench {
         let s = ui_scale(cx);
         let modal = self.modal.as_ref()?;
         let at = place(modal, view, s);
-        let is_running = matches!(modal.content, TabContent::RunningExtensions);
         let (maximized, focus, title) = (modal.maximized, modal.focus.clone(), modal.title.clone());
         let body = match &modal.content {
             TabContent::Extension(id) => {
@@ -171,11 +170,6 @@ impl Workbench {
         };
         let fg = color(cx, "titleBar.activeForeground");
         let hover = color(cx, "toolbar.hoverBackground");
-        let running_actions = if is_running {
-            self.render_running_extensions_title_actions(s, fg, hover, cx)
-        } else {
-            Vec::new()
-        };
         let button = |id: &'static str, name: &str, label: &'static str| {
             div()
                 .id(id)
@@ -219,7 +213,6 @@ impl Workbench {
             }))
             .child(icon("extensions", 16. * s, fg))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12. * s)).font_weight(FontWeight::SEMIBOLD).child(title))
-            .children(running_actions)
             .child(button("modal-move", "open-in-product", "Open Modal Editor in Main Window").on_click(
                 cx.listener(|wb, _, window, cx| wb.move_modal_to_editor(window, cx)),
             ))
