@@ -23,7 +23,7 @@ use crate::notifications::Severity;
 use crate::quick_input::{QuickAction, QuickItem};
 use crate::text_input::{TextInput, TextInputEvent};
 use edoctsur_extensions::Extension;
-use edoctsur_import::gallery::{self, Sort};
+use edoctsur_import::gallery;
 use edoctsur_import::{ExtAction, Listing, classify};
 use gpui::{
     EntityId,     App, AppContext, ClipboardItem, Context, Entity, Focusable, Pixels, Point, Subscription, Task,
@@ -72,10 +72,16 @@ impl ExtensionNotification {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum GalleryAsk {
+    Search(list::GalleryQuery),
+    Ids(Vec<String>),
+}
+
 /// The Open VSX results behind the Marketplace and Popular panes.
 #[derive(Default)]
 struct Results {
-    asked: Option<(String, Sort)>,
+    asked: Option<GalleryAsk>,
     entries: Vec<Entry>,
     total: u32,
     offset: u32,
@@ -282,16 +288,26 @@ impl Workbench {
             self.extensions.recommended = (self.folder.clone(), recommendations(self.folder.as_ref()));
         }
         let user: Vec<String> = installed.read(cx).all().iter().filter(|e| !e.builtin).map(|e| e.id.clone()).collect();
+        let all_local: HashSet<String> = installed.read(cx).all().iter().map(|e| e.id.clone()).collect();
         let query = self.extensions.query.clone();
         let panes = list::panes(&query, !user.is_empty());
-        let recommended = list::text_of(&query).is_empty() || query.contains("@recommended");
-        if panes.iter().any(|p| p.lists_gallery())
-            && !query.contains("@recommended")
-            && list::id_filters(&query).is_empty()
-            && self.extensions.results.asked.as_ref() != Some(&list::gallery_query(&query))
-        {
-            self.extensions.results = Results { asked: Some(list::gallery_query(&query)), ..Results::default() };
-            self.fetch_results(cx);
+        let ids = list::extract_ids(&query);
+        let rec_kind = list::recommended_query(&query);
+        let is_recommended = rec_kind.is_some() || query.trim().eq_ignore_ascii_case("@recommended");
+        let recommended = list::text_of(&query).is_empty() || is_recommended;
+        if !ids.is_empty() {
+            let ask = GalleryAsk::Ids(ids.clone());
+            if self.extensions.results.asked.as_ref() != Some(&ask) {
+                self.extensions.results = Results { asked: Some(ask), ..Results::default() };
+                let missing: Vec<String> = ids.into_iter().filter(|id| !all_local.contains(id)).collect();
+                self.fetch_by_ids(missing, cx);
+            }
+        } else if panes.iter().any(|p| p.lists_gallery()) && !is_recommended {
+            let ask = GalleryAsk::Search(list::gallery_query(&query));
+            if self.extensions.results.asked.as_ref() != Some(&ask) {
+                self.extensions.results = Results { asked: Some(ask), ..Results::default() };
+                self.fetch_results(cx);
+            }
         }
         // Only Open VSX knows which installed ones are deprecated.
         if panes.contains(&Pane::Deprecated) {
@@ -341,14 +357,15 @@ impl Workbench {
     /// The next page of the current search.
     fn fetch_results(&mut self, cx: &mut Context<Self>) {
         let Some(installed) = installed_global(cx) else { return };
-        let Some((text, sort)) = self.extensions.results.asked.clone() else { return };
+        let Some(GalleryAsk::Search(gq)) = self.extensions.results.asked.clone() else { return };
         let fetch = installed.read(cx).fetch();
         let offset = self.extensions.results.offset;
         // Open VSX can't search by publisher, so its namespace is searched and the rest dropped.
         // shortcut: only one page of that search; page through `/api/{namespace}` if it isn't enough.
         let publisher = list::publisher_filter(&self.extensions.query).map(|name| self.publisher_id(name, cx));
-        let text = publisher.clone().unwrap_or(text);
-        let category = list::split_category(&self.extensions.query).1;
+        let text = publisher.clone().unwrap_or_else(|| gq.search_text());
+        let category = gq.category;
+        let sort = gq.sort;
         let by_name = list::split_sort(&self.extensions.query).1.as_deref() == Some("name");
         self.extensions.results.loading = true;
         self.extensions.results.task = Some(cx.spawn(async move |this, cx| {
@@ -379,6 +396,40 @@ impl Workbench {
                     }
                     Err(error) => results.error = Some(error),
                 }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Code-OSS `queryByIds`: fetches exact gallery metadata for IDs not installed locally.
+    fn fetch_by_ids(&mut self, missing: Vec<String>, cx: &mut Context<Self>) {
+        if missing.is_empty() {
+            return;
+        }
+        let Some(installed) = installed_global(cx) else { return };
+        let fetch = installed.read(cx).fetch();
+        self.extensions.results.loading = true;
+        self.extensions.results.task = Some(cx.spawn(async move |this, cx| {
+            let fetched = cx
+                .background_spawn(async move {
+                    let mut entries = Vec::new();
+                    let mut last_err = None;
+                    for id in missing {
+                        match gallery::details(&id, &*fetch) {
+                            Ok(details) => entries.push(Entry::gallery(details.ext)),
+                            Err(e) if e.contains("404") => {}
+                            Err(e) => last_err = Some(e),
+                        }
+                    }
+                    (entries, last_err)
+                })
+                .await;
+            let _ = this.update(cx, |wb, cx| {
+                let results = &mut wb.extensions.results;
+                results.loading = false;
+                let (entries, last_err) = fetched;
+                results.entries = entries;
+                results.error = if results.entries.is_empty() { last_err } else { None };
                 cx.notify();
             });
         }));
@@ -591,12 +642,20 @@ impl Workbench {
         let query = self.extensions.query.as_str();
         let text = list::text_of(query);
         let (value, sort) = list::split_sort(query);
-        let (rest, category) = list::split_category(&value);
+        let (rest, included_cats, excluded_cats) = list::split_categories(&value);
+        let has_category = !included_cats.is_empty() || !excluded_cats.is_empty();
         let in_category = |e: &Extension| {
-            category.as_ref().is_none_or(|wanted| {
-                let own = e.manifest["categories"].as_array().into_iter().flatten();
-                own.filter_map(|c| c.as_str()).any(|c| c.eq_ignore_ascii_case(wanted))
-            })
+            if !has_category {
+                return true;
+            }
+            let own: Vec<&str> = e.manifest["categories"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect();
+            if own.is_empty() {
+                return included_cats.iter().any(|c| c.eq_ignore_ascii_case("none"));
+            }
+            if excluded_cats.iter().any(|ex| own.iter().any(|c| c.eq_ignore_ascii_case(ex))) {
+                return false;
+            }
+            included_cats.is_empty() || included_cats.iter().any(|inc| own.iter().any(|c| c.eq_ignore_ascii_case(inc)))
         };
         let names = publisher_names(cx);
         let outdated: HashSet<&str> = state.outdated().iter().map(|m| m.id.as_str()).collect();
@@ -644,37 +703,68 @@ impl Workbench {
         };
         let ids = &self.extensions.recommended.1;
         let recommended = || ids.iter().filter_map(|id| self.recommendation(id, &user));
+        let query_ids = list::extract_ids(query);
+        let rec_kind = list::recommended_query(query);
+        let feature_id = list::contribute_feature(query);
+        let ws_unsup = list::workspace_unsupported(query);
         let results = &self.extensions.results;
         let mut shown = list::panes(query, !user.is_empty());
-        if rest.is_empty() && category.is_none() {
+        if rest.is_empty() && !has_category {
             let toggled = title::toggled_views(cx);
             if !user.is_empty() {
                 shown.extend([Pane::Enabled, Pane::Disabled]);
             }
             shown.retain(|pane| title::view_shown(pane.title(), &toggled));
         }
+        let single = shown.len() == 1;
         shown
             .into_iter()
             .map(|pane| {
                 let mut message = None;
                 let mut entries = match pane {
+                    Pane::Installed if feature_id.is_some() => {
+                        let fid = feature_id.unwrap();
+                        let mut found: Vec<Entry> = state
+                            .all()
+                            .iter()
+                            .filter(|e| features::has_feature(e, fid))
+                            .map(Entry::installed)
+                            .collect();
+                        found.sort_by_cached_key(|e| e.display_name.to_lowercase());
+                        found
+                    }
                     Pane::Installed => rows(&|_| true),
                     Pane::Enabled => rows(&|e| state.is_enabled(&e.id, cx)),
                     Pane::Disabled => rows(&|e| !state.is_enabled(&e.id, cx)),
                     Pane::Updates => rows(&|e| outdated.contains(e.id.as_str())),
                     Pane::RecentlyUpdated => {
                         let mut found = rows(&|e| recent.contains_key(&e.id) && !outdated.contains(e.id.as_str()));
-                        found.sort_by_key(|e| std::cmp::Reverse(recent.get(&e.id).copied()));
+                        if sort.is_none() {
+                            found.sort_by_key(|e| std::cmp::Reverse(recent.get(&e.id).copied()));
+                        }
                         found
                     }
                     Pane::Features => builtins(&|c| !c.contains(&"Themes") && !c.contains(&"Programming Languages")),
                     Pane::Themes => builtins(&|c| c.contains(&"Themes")),
                     Pane::Languages => builtins(&|c| c.contains(&"Programming Languages")),
-                    Pane::Builtin => builtins(&|_| true),
+                    Pane::Builtin => {
+                        let lower = query.to_ascii_lowercase();
+                        let only_enabled = lower.split_whitespace().any(|w| w == "@enabled");
+                        let only_disabled = lower.split_whitespace().any(|w| w == "@disabled");
+                        let mut found: Vec<Entry> = state
+                            .all()
+                            .iter()
+                            .filter(|e| e.builtin && in_category(e))
+                            .filter(|e| (!only_enabled || state.is_enabled(&e.id, cx)) && (!only_disabled || !state.is_enabled(&e.id, cx)))
+                            .map(Entry::installed)
+                            .filter(|e| e.matches(&text))
+                            .collect();
+                        found.sort_by_cached_key(|e| e.display_name.to_lowercase());
+                        found
+                    }
                     Pane::Recommended => recommended().filter(|r| !user.iter().any(|e| e.id == r.id)).collect(),
                     Pane::WorkspaceRecommendations => recommended().collect(),
                     Pane::OtherRecommendations => Vec::new(),
-                    Pane::Deprecated => rows(&|e| self.extensions.details.get(&e.id).is_some_and(|d| d.deprecated)),
                     Pane::RestartRequired => {
                         let mut found: Vec<Entry> = state
                             .all()
@@ -686,18 +776,50 @@ impl Workbench {
                         found.sort_by_cached_key(|e| e.display_name.to_lowercase());
                         found
                     }
-                    Pane::Marketplace if !list::id_filters(query).is_empty() => {
-                        let wanted = list::id_filters(query);
-                        state
-                            .all()
+                    Pane::UntrustedUnsupported | Pane::UntrustedPartial => {
+                        let want_limited = pane == Pane::UntrustedPartial;
+                        match ws_unsup.as_ref() {
+                            Some((kind, name_filter))
+                                if (*kind == list::WorkspaceUnsupported::All)
+                                    || (!want_limited && *kind == list::WorkspaceUnsupported::Untrusted)
+                                    || (want_limited && *kind == list::WorkspaceUnsupported::UntrustedPartial) =>
+                            {
+                                let all = state.all();
+                                let mut found: Vec<Entry> = all
+                                    .iter()
+                                    .filter(|e| state.is_enabled(&e.id, cx))
+                                    .filter(|e| untrusted_matches(e, all, want_limited))
+                                    .map(Entry::installed)
+                                    .filter(|e| name_filter.is_empty() || e.name.to_lowercase().contains(name_filter) || e.display_name.to_lowercase().contains(name_filter))
+                                    .collect();
+                                found.sort_by_cached_key(|e| e.display_name.to_lowercase());
+                                found
+                            }
+                            _ => Vec::new(),
+                        }
+                    }
+                    Pane::Deprecated => rows(&|e| self.extensions.details.get(&e.id).is_some_and(|d| d.deprecated)),
+                    Pane::Marketplace if !query_ids.is_empty() => {
+                        let all = state.all();
+                        query_ids
                             .iter()
-                            .filter(|e| wanted.contains(&e.id))
-                            .map(Entry::installed)
+                            .filter_map(|id| {
+                                all.iter()
+                                    .find(|e| e.id == *id)
+                                    .map(Entry::installed)
+                                    .or_else(|| results.entries.iter().find(|e| e.id == *id).cloned())
+                            })
                             .collect()
                     }
-                    Pane::Marketplace if query.contains("@recommended") => {
-                        recommended().filter(|r| r.matches(&text)).collect()
-                    }
+                    Pane::Marketplace if rec_kind.is_some() => match rec_kind.as_ref().unwrap() {
+                        list::RecommendedKind::Workspace => recommended().collect(),
+                        list::RecommendedKind::All => recommended().filter(|r| !user.iter().any(|e| e.id == r.id)).take(8).collect(),
+                        list::RecommendedKind::Search(filter) => recommended().filter(|r| r.matches(filter)).collect(),
+                        list::RecommendedKind::Keymaps
+                        | list::RecommendedKind::Languages
+                        | list::RecommendedKind::Remotes
+                        | list::RecommendedKind::Exe(_) => Vec::new(),
+                    },
                     Pane::Popular | Pane::Marketplace => results.entries.clone(),
                 };
                 if let (true, Some(error)) = (pane.lists_gallery(), &results.error) {
@@ -714,7 +836,7 @@ impl Workbench {
                         entries = local;
                     }
                     message = Some((severity, text_shown));
-                } else if entries.is_empty() && !pane.hides_when_empty() && !(pane.lists_gallery() && results.loading) {
+                } else if entries.is_empty() && (single || !pane.hides_when_empty()) && !(pane.lists_gallery() && results.loading) {
                     message = Some((Severity::Info, "No extensions found.".to_string()));
                 }
                 for entry in &mut entries {
@@ -1174,6 +1296,7 @@ impl Workbench {
         let menu = menu_of(
             vec![
                 vec![
+                    set("Featured", "@featured "),
                     set("Most Popular", "@popular "),
                     set("Recommended", "@recommended "),
                     set("Recently Published", "@recentlyPublished "),
@@ -1185,6 +1308,7 @@ impl Workbench {
                     set("Built-in", "@builtin "),
                     set("Enabled", "@enabled "),
                     set("Disabled", "@disabled "),
+                    set("Workspace Unsupported", "@workspaceUnsupported"),
                 ],
                 vec![MenuEntry::Submenu { label: "Sort By".into(), entries: sorts }],
             ],
@@ -1192,4 +1316,42 @@ impl Workbench {
         );
         self.show_context_menu(menu, cx);
     }
+}
+
+/// Code-OSS `ExtensionManifestPropertiesService.getExtensionUntrustedWorkspaceSupportType`.
+fn untrusted_support(ext: &Extension) -> Option<bool> {
+    if !ext.manifest["main"].is_string() {
+        return Some(true);
+    }
+    match &ext.manifest["capabilities"]["untrustedWorkspaces"]["supported"] {
+        serde_json::Value::Bool(b) => Some(*b),
+        serde_json::Value::String(s) if s == "limited" => None,
+        _ => Some(false),
+    }
+}
+
+/// Code-OSS `hasRestrictedSupportType`: `limited` vs `false` (including transitive dependencies).
+fn untrusted_matches(ext: &Extension, all: &[Extension], want_limited: bool) -> bool {
+    let own = untrusted_support(ext);
+    if want_limited {
+        return own.is_none();
+    }
+    if own == Some(false) {
+        return true;
+    }
+    let mut stack: Vec<&str> = ext.manifest["extensionDependencies"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+    let mut seen = HashSet::new();
+    while let Some(dep_id) = stack.pop() {
+        let dep_lower = dep_id.to_ascii_lowercase();
+        if !seen.insert(dep_lower.clone()) {
+            continue;
+        }
+        if let Some(dep) = all.iter().find(|e| e.id == dep_lower) {
+            if untrusted_support(dep) == Some(false) {
+                return true;
+            }
+            stack.extend(dep.manifest["extensionDependencies"].as_array().into_iter().flatten().filter_map(|v| v.as_str()));
+        }
+    }
+    false
 }
