@@ -75,7 +75,7 @@ impl ExtensionNotification {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum GalleryAsk {
-    Search(list::GalleryQuery),
+    Search(gallery::QueryParams),
     Ids(Vec<String>),
 }
 
@@ -131,6 +131,10 @@ pub struct ExtensionsViewState {
     pub(crate) before_preview: Option<serde_json::Map<String, serde_json::Value>>,
     selected: Option<(Pane, String)>,
     scroll: HashMap<Pane, UniformListScrollHandle>,
+    /// Installed list order captured on view query; held across enable/disable until re-query.
+    installed_order: Vec<String>,
+    /// Extension host generation when `installed_order` was captured.
+    installed_order_gen: u64,
     loaded: bool,
     _installed_changed: Option<Subscription>,
     _typed: Subscription,
@@ -180,6 +184,8 @@ impl ExtensionsViewState {
             before_preview: None,
             selected: None,
             scroll: HashMap::new(),
+            installed_order: Vec::new(),
+            installed_order_gen: 0,
             loaded: false,
             _installed_changed: changed,
             _typed: typed,
@@ -351,6 +357,7 @@ impl Workbench {
     pub(crate) fn search_extensions(&mut self, cx: &mut Context<Self>) {
         self.extensions.query = self.extensions.input.read(cx).text().trim().to_string();
         self.extensions.results = Results::default();
+        self.extensions.installed_order.clear();
         self.load_extensions_view(cx);
         cx.notify();
     }
@@ -358,20 +365,20 @@ impl Workbench {
     /// The next page of the current search.
     fn fetch_results(&mut self, cx: &mut Context<Self>) {
         let Some(installed) = installed_global(cx) else { return };
-        let Some(GalleryAsk::Search(gq)) = self.extensions.results.asked.clone() else { return };
-        let fetch = installed.read(cx).fetch();
+        let Some(GalleryAsk::Search(mut params)) = self.extensions.results.asked.clone() else { return };
+        let post = installed.read(cx).post();
         let offset = self.extensions.results.offset;
+        let page_number = offset / PAGE + 1;
         // Open VSX can't search by publisher, so its namespace is searched and the rest dropped.
         // shortcut: only one page of that search; page through `/api/{namespace}` if it isn't enough.
         let publisher = list::publisher_filter(&self.extensions.query).map(|name| self.publisher_id(name, cx));
-        let text = publisher.clone().unwrap_or_else(|| gq.search_text());
-        let category = gq.category;
-        let sort = gq.sort;
-        let by_name = list::split_sort(&self.extensions.query).1.as_deref() == Some("name");
+        if let Some(namespace) = &publisher {
+            params.text = namespace.clone();
+        }
         self.extensions.results.loading = true;
         self.extensions.results.task = Some(cx.spawn(async move |this, cx| {
             let page = cx
-                .background_spawn(async move { gallery::search(&text, category.as_deref(), sort, offset, PAGE, &*fetch) })
+                .background_spawn(async move { gallery::query(&params, page_number, PAGE, &*post) })
                 .await;
             let _ = this.update(cx, |wb, cx| {
                 let results = &mut wb.extensions.results;
@@ -390,9 +397,6 @@ impl Workbench {
                                 results.entries.push(entry);
                             }
                         }
-                        if by_name {
-                            results.entries.sort_by_key(|e| e.display_name.to_lowercase());
-                        }
                         results.error = None;
                     }
                     Err(error) => results.error = Some(error),
@@ -408,29 +412,25 @@ impl Workbench {
             return;
         }
         let Some(installed) = installed_global(cx) else { return };
-        let fetch = installed.read(cx).fetch();
+        let post = installed.read(cx).post();
         self.extensions.results.loading = true;
         self.extensions.results.task = Some(cx.spawn(async move |this, cx| {
             let fetched = cx
-                .background_spawn(async move {
-                    let mut entries = Vec::new();
-                    let mut last_err = None;
-                    for id in missing {
-                        match gallery::details(&id, &*fetch) {
-                            Ok(details) => entries.push(Entry::gallery(details.ext)),
-                            Err(e) if e.contains("404") => {}
-                            Err(e) => last_err = Some(e),
-                        }
-                    }
-                    (entries, last_err)
-                })
+                .background_spawn(async move { gallery::by_ids(&missing, &*post) })
                 .await;
             let _ = this.update(cx, |wb, cx| {
                 let results = &mut wb.extensions.results;
                 results.loading = false;
-                let (entries, last_err) = fetched;
-                results.entries = entries;
-                results.error = if results.entries.is_empty() { last_err } else { None };
+                match fetched {
+                    Ok(found) => {
+                        results.entries = found.into_iter().map(Entry::gallery).collect();
+                        results.error = None;
+                    }
+                    Err(error) => {
+                        results.entries.clear();
+                        results.error = Some(error);
+                    }
+                }
                 cx.notify();
             });
         }));
@@ -720,24 +720,53 @@ impl Workbench {
         let outdated: HashSet<&str> = state.outdated().iter().map(|m| m.id.as_str()).collect();
         let recent = state.recently_updated(cx);
         let mut user: Vec<&Extension> = state.all().iter().filter(|e| !e.builtin).collect();
-        // Updates first, then what waits for a restart, then the enabled ones.
-        user.sort_by_cached_key(|e| {
-            let name = Entry::installed(e).display_name.to_lowercase();
-            let listing = self.extensions.listings.get(&e.id);
-            let by = match sort.as_deref() {
-                Some("name") => (false, false, false, false, 0),
-                Some("installs") => (false, false, false, false, u64::MAX - listing.map_or(0, |l| l.downloads)),
-                Some("rating") => (false, false, false, false, 100 - (listing.and_then(|l| l.rating).unwrap_or(0.0) * 10.0) as u64),
-                _ => (
-                    state.enablement_state(&e.id, cx) != EnablementState::DisabledByInvalidExtension,
-                    !(outdated.contains(e.id.as_str()) && state.is_enabled(&e.id, cx)),
-                    !state.needs_restart(&e.id, cx),
-                    !state.is_enabled(&e.id, cx),
-                    0,
-                ),
-            };
-            (by, name)
-        });
+        if let Some(sort_key) = sort.as_deref() {
+            user.sort_by_cached_key(|e| {
+                let name = Entry::installed(e).display_name.to_lowercase();
+                let listing = self.extensions.listings.get(&e.id);
+                let by = match sort_key {
+                    "name" => 0,
+                    "installs" => u64::MAX - listing.map_or(0, |l| l.downloads),
+                    "rating" => 100 - (listing.and_then(|l| l.rating).unwrap_or(0.0) * 10.0) as u64,
+                    _ => 0,
+                };
+                (by, name)
+            });
+        } else {
+            // Code-OSS `extensionsViews.ts`: default installed order is computed on query
+            // (search change, refresh, install/uninstall, exthost restart), not on enable/disable.
+            let exthost_gen = cx
+                .try_global::<crate::exthost::ExtHostGlobal>()
+                .map_or(0, |g| g.0.read(cx).generation());
+            let set_changed = user.len() != self.extensions.installed_order.len()
+                || !user.iter().all(|e| self.extensions.installed_order.contains(&e.id));
+            if self.extensions.installed_order.is_empty()
+                || self.extensions.installed_order_gen != exthost_gen
+                || set_changed
+            {
+                user.sort_by_cached_key(|e| {
+                    let name = Entry::installed(e).display_name.to_lowercase();
+                    let by = (
+                        state.enablement_state(&e.id, cx) != EnablementState::DisabledByInvalidExtension,
+                        !(outdated.contains(e.id.as_str()) && state.is_enabled(&e.id, cx)),
+                        !state.needs_restart(&e.id, cx),
+                        !state.is_enabled(&e.id, cx),
+                    );
+                    (by, name)
+                });
+                self.extensions.installed_order = user.iter().map(|e| e.id.clone()).collect();
+                self.extensions.installed_order_gen = exthost_gen;
+            } else {
+                let rank: HashMap<&str, usize> = self
+                    .extensions
+                    .installed_order
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| (id.as_str(), i))
+                    .collect();
+                user.sort_by_key(|e| rank.get(e.id.as_str()).copied().unwrap_or(usize::MAX));
+            }
+        }
         let rows = |keep: &dyn Fn(&Extension) -> bool| -> Vec<Entry> {
             user.iter()
                 .filter(|e| keep(e) && in_category(e))

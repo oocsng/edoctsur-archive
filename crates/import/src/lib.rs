@@ -11,7 +11,10 @@ mod zed;
 use serde_json::Value;
 use std::path::PathBuf;
 
-pub use openvsx::{ExtAction, Listing, Meta, classify, http_get, install_meta, installed, latest, listing};
+pub use openvsx::{
+    ExtAction, Listing, Meta, classify, http_get, http_get_limited, http_post, install_meta,
+    installed, latest, listing,
+};
 pub use source::{Found, Source, detect};
 pub use vscode::read_vscode;
 pub use zed::read_zed;

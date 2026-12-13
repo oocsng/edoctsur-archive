@@ -7,17 +7,62 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const API: &str = "https://open-vsx.org/api";
-const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const EXTENSION_QUERY_URL: &str = "https://open-vsx.org/vscode/gallery/extensionquery";
+pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ICON_BYTES: usize = 1024 * 1024;
 
-pub type Fetch<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
+// Code-OSS `extensionGalleryManifestService.ts` filterType / flag values.
+const FILTER_TAG: u32 = 1;
+const FILTER_CATEGORY: u32 = 5;
+const FILTER_EXTENSION_NAME: u32 = 7;
+const FILTER_TARGET: u32 = 8;
+const FILTER_FEATURED: u32 = 9;
+const FILTER_SEARCH_TEXT: u32 = 10;
+const FILTER_EXCLUDE_WITH_FLAGS: u32 = 12;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `IncludeLatestVersionOnly | IncludeAssetUri | IncludeCategoryAndTags | IncludeFiles |
+/// IncludeStatistics | IncludeVersionProperties | ExcludeNonValidated`.
+const QUERY_FLAGS: u32 = 0x200 | 0x80 | 0x4 | 0x2 | 0x100 | 0x10 | 0x20;
+const FLAG_UNPUBLISHED: &str = "4096";
+const ASSET_ICON: &str = "Microsoft.VisualStudio.Services.Icons.Default";
+
+pub type Fetch<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
+pub type FetchLimited<'a> = dyn Fn(&str, u64) -> Result<Vec<u8>, String> + 'a;
+pub type Post<'a> = dyn Fn(&str, &[u8]) -> Result<Vec<u8>, String> + 'a;
+
+/// Matches Code-OSS `SortBy` (`extensionGalleryManifestService.ts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
+    #[default]
     Relevance,
-    Downloads,
-    Rating,
     Updated,
+    Title,
+    Downloads,
+    PublishedDate,
+    Rating,
+}
+
+impl Sort {
+    pub fn as_gallery_code(self) -> u32 {
+        match self {
+            Sort::Relevance => 0,
+            Sort::Updated => 1,
+            Sort::Title => 2,
+            Sort::Downloads => 4,
+            Sort::PublishedDate => 10,
+            Sort::Rating => 12,
+        }
+    }
+}
+
+/// Criteria for a Code-OSS `extensionquery` search (`extensionGalleryService.ts:query`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QueryParams {
+    pub categories: Vec<String>,
+    pub tags: Vec<String>,
+    pub featured: bool,
+    pub text: String,
+    pub sort: Sort,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,36 +107,148 @@ pub struct Details {
     pub pre_release: bool,
 }
 
-/// One page of results and the total number of matches, when the gallery reports it.
-pub fn search(
-    query: &str,
-    category: Option<&str>,
-    sort: Sort,
-    offset: u32,
-    size: u32,
-    fetch: &Fetch<'_>,
+/// One page of results via Code-OSS's `extensionquery` protocol (`extensionGalleryService.ts`).
+pub fn query(
+    params: &QueryParams,
+    page_number: u32,
+    page_size: u32,
+    post: &Post<'_>,
 ) -> Result<(Vec<GalleryExt>, Option<u32>), String> {
-    let sort = match sort {
-        Sort::Relevance => "relevance",
-        Sort::Downloads => "downloadCount",
-        Sort::Rating => "rating",
-        Sort::Updated => "timestamp",
-    };
-    let mut url = format!(
-        "{API}/-/search?query={}&size={size}&offset={offset}&sortBy={sort}&sortOrder=desc",
-        percent_encode(query)
-    );
-    if let Some(category) = category {
-        url += &format!("&category={}", percent_encode(category));
+    let mut criteria = Vec::new();
+    for category in &params.categories {
+        criteria.push(serde_json::json!({"filterType": FILTER_CATEGORY, "value": category}));
     }
-    let page = json(&url, fetch)?;
-    let items = page["extensions"]
+    for tag in &params.tags {
+        criteria.push(serde_json::json!({"filterType": FILTER_TAG, "value": tag}));
+    }
+    if params.featured {
+        criteria.push(serde_json::json!({"filterType": FILTER_FEATURED}));
+    }
+    let text: String = params.text.trim().chars().take(200).collect();
+    if !text.is_empty() {
+        criteria.push(serde_json::json!({"filterType": FILTER_SEARCH_TEXT, "value": text}));
+    }
+    post_extension_query(criteria, page_number, page_size, params.sort, post)
+}
+
+/// Exact extension lookup by `publisher.name` ids (`extensionGalleryService.ts:getExtensionsUsingQueryApi`).
+pub fn by_ids(ids: &[String], post: &Post<'_>) -> Result<Vec<GalleryExt>, String> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let criteria: Vec<Value> = ids
+        .iter()
+        .map(|id| serde_json::json!({"filterType": FILTER_EXTENSION_NAME, "value": id}))
+        .collect();
+    let (items, _) = post_extension_query(criteria, 1, ids.len() as u32, Sort::Relevance, post)?;
+    Ok(items)
+}
+
+fn post_extension_query(
+    mut criteria: Vec<Value>,
+    page_number: u32,
+    page_size: u32,
+    sort: Sort,
+    post: &Post<'_>,
+) -> Result<(Vec<GalleryExt>, Option<u32>), String> {
+    criteria.push(serde_json::json!({"filterType": FILTER_TARGET, "value": "Microsoft.VisualStudio.Code"}));
+    criteria.push(serde_json::json!({"filterType": FILTER_EXCLUDE_WITH_FLAGS, "value": FLAG_UNPUBLISHED}));
+    let body = serde_json::json!({
+        "filters": [{
+            "criteria": criteria,
+            "pageNumber": page_number,
+            "pageSize": page_size,
+            "sortBy": sort.as_gallery_code(),
+            "sortOrder": 0,
+        }],
+        "assetTypes": [],
+        "flags": QUERY_FLAGS,
+    });
+    let raw = post(EXTENSION_QUERY_URL, body.to_string().as_bytes())?;
+    parse_gallery_response(&raw)
+}
+
+fn parse_gallery_response(raw: &[u8]) -> Result<(Vec<GalleryExt>, Option<u32>), String> {
+    let page: Value =
+        serde_json::from_slice(raw).map_err(|e| format!("Invalid Open VSX metadata: {e}"))?;
+    let first = page["results"]
+        .as_array()
+        .and_then(|r| r.first())
+        .ok_or("Invalid Open VSX metadata: no results.")?;
+    let items = first["extensions"]
         .as_array()
         .ok_or("Invalid Open VSX metadata: no extensions.")?;
-    let total = page["totalSize"]
-        .as_u64()
+    let total = first["resultMetadata"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["metadataType"].as_str() == Some("ResultCount"))
+        .and_then(|m| m["metadataItems"].as_array())
+        .into_iter()
+        .flatten()
+        .find(|i| i["name"].as_str() == Some("TotalCount"))
+        .and_then(|i| i["count"].as_u64())
         .and_then(|n| u32::try_from(n).ok());
-    Ok((items.iter().filter_map(parse_ext).collect(), total))
+    Ok((items.iter().filter_map(parse_gallery_ext).collect(), total))
+}
+
+fn parse_gallery_ext(item: &Value) -> Option<GalleryExt> {
+    let publisher = string(&item["publisher"]["publisherName"])?;
+    let name = string(&item["extensionName"])?;
+    let versions = item["versions"].as_array()?;
+    let version = versions
+        .iter()
+        .find(|v| v["targetPlatform"].as_str() == Some("win32-x64"))
+        .or_else(|| {
+            versions.iter().find(|v| {
+                v["targetPlatform"]
+                    .as_str()
+                    .is_none_or(|tp| tp.is_empty() || tp.eq_ignore_ascii_case("universal"))
+            })
+        })
+        .or_else(|| versions.first())?;
+    let version_str = string(&version["version"])?;
+    let icon = version["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|f| f["assetType"].as_str() == Some(ASSET_ICON))
+        .and_then(|f| {
+            string(&f["source"]).or_else(|| {
+                string(&version["assetUri"]).map(|base| format!("{base}/{ASSET_ICON}"))
+            })
+        });
+    let stat = |key: &str| -> Option<f64> {
+        item["statistics"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| s["statisticName"].as_str() == Some(key))
+            .and_then(|s| s["value"].as_f64())
+    };
+    let downloads = stat("install").map_or(0, |v| v.max(0.0) as u64);
+    let reviews = stat("ratingcount").map_or(0, |v| v.max(0.0) as u32);
+    let rating = stat("averagerating")
+        .filter(|&v| v > 0.0 || reviews > 0)
+        .map(|v| v as f32);
+    let deprecated = item["flags"].as_str().is_some_and(|f| {
+        f.split(|c: char| c == ',' || c.is_whitespace())
+            .any(|t| t.eq_ignore_ascii_case("deprecated"))
+    });
+    Some(GalleryExt {
+        id: format!("{publisher}.{name}"),
+        display_name: string(&item["displayName"]).unwrap_or(name),
+        description: string(&item["shortDescription"]).unwrap_or_default(),
+        version: version_str,
+        publisher_name: string(&item["publisher"]["displayName"]).unwrap_or_else(|| publisher.clone()),
+        publisher,
+        verified: item["publisher"]["isDomainVerified"] == true,
+        downloads,
+        rating,
+        reviews,
+        icon,
+        deprecated,
+    })
 }
 
 pub fn details(id: &str, fetch: &Fetch<'_>) -> Result<Details, String> {
@@ -145,21 +302,25 @@ pub fn text_asset(url: &str, fetch: &Fetch<'_>) -> Result<String, String> {
 }
 
 /// A readme or changelog image, cached in `dir` on first use.
-pub fn image_path(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
-    cached_image(url, dir, &|url| asset(url, fetch))
-}
-
-/// The same for an image a readme names on the web (a badge, a sponsor card): any host, https only.
-pub fn web_image_path(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
-    if !url.starts_with("https://") {
-        return Err(format!("Not an https URL: {url}"));
+pub fn image_path(url: &str, dir: &Path, fetch: &FetchLimited<'_>) -> Result<PathBuf, String> {
+    if !url
+        .strip_prefix(API)
+        .is_some_and(|rest| rest.starts_with('/'))
+    {
+        return Err(format!("Not an Open VSX URL: {url}"));
     }
-    // shortcut: the 8 MiB limit is checked after the download, so only `fetch`'s own limit bounds
-    // what a host can send; give `fetch` a size limit if that matters.
     cached_image(url, dir, fetch)
 }
 
-fn cached_image(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, String> {
+/// The same for an image a readme names on the web (a badge, a sponsor card): any host, https only.
+pub fn web_image_path(url: &str, dir: &Path, fetch: &FetchLimited<'_>) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err(format!("Not an https URL: {url}"));
+    }
+    cached_image(url, dir, fetch)
+}
+
+fn cached_image(url: &str, dir: &Path, fetch: &FetchLimited<'_>) -> Result<PathBuf, String> {
     let extension = url
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -172,7 +333,7 @@ fn cached_image(url: &str, dir: &Path, fetch: &Fetch<'_>) -> Result<PathBuf, Str
     if path.is_file() {
         return Ok(path);
     }
-    let bytes = fetch(url)?;
+    let bytes = fetch(url, MAX_IMAGE_BYTES as u64)?;
     if bytes.len() > MAX_IMAGE_BYTES {
         return Err("The image is larger than 8 MiB.".into());
     }
@@ -407,16 +568,24 @@ mod tests {
         }
     }
 
-    const SEARCH: &str = r#"{"offset":0,"totalSize":320,"extensions":[
-        {"averageRating":4.5,"deprecated":false,"description":"Makes indentation easier to read",
-         "displayName":"indent-rainbow","downloadCount":664821,"name":"indent-rainbow",
-         "namespace":"fixture-pub","reviewCount":1,"timestamp":"2026-12-02T03:39:34.679178Z",
-         "verified":true,"version":"8.4.0",
-         "files":{"download":"https://open-vsx.org/api/fixture-pub/indent-rainbow/8.4.0/file/a.vsix",
-                  "icon":"https://open-vsx.org/api/fixture-pub/indent-rainbow/8.4.0/file/icon.png"}},
-        {"name":"bare","namespace":"Other-Pub","version":"0.0.1","deprecated":true,"files":{}},
-        {"name":"no-version","namespace":"fixture-pub"}
-    ]}"#;
+    const GALLERY_RESPONSE: &str = r#"{"results":[{
+        "extensions":[
+            {"extensionId":"uuid-1","extensionName":"indent-rainbow","displayName":"indent-rainbow",
+             "shortDescription":"Makes indentation easier to read","flags":"validated, public",
+             "publisher":{"publisherName":"fixture-pub","displayName":"Fixture Publisher","isDomainVerified":true},
+             "versions":[{"version":"8.4.0","assetUri":"https://open-vsx.org/api/fixture-pub/indent-rainbow/8.4.0",
+                          "files":[{"assetType":"Microsoft.VisualStudio.Services.Icons.Default",
+                                    "source":"https://open-vsx.org/api/fixture-pub/indent-rainbow/8.4.0/file/icon.png"}]}],
+             "statistics":[{"statisticName":"install","value":664821.0},
+                           {"statisticName":"averagerating","value":4.5},
+                           {"statisticName":"ratingcount","value":1.0}]},
+            {"extensionName":"bare","flags":"deprecated",
+             "publisher":{"publisherName":"Other-Pub","displayName":""},
+             "versions":[{"version":"0.0.1","files":[]}],"statistics":[]},
+            {"extensionName":"no-version","publisher":{"publisherName":"fixture-pub"},"versions":[]}
+        ],
+        "resultMetadata":[{"metadataType":"ResultCount","metadataItems":[{"name":"TotalCount","count":320}]}]
+    }]}"#;
 
     const DETAILS: &str = r#"{"namespace":"fixture-pub","name":"pack","version":"1.2.0",
         "displayName":"Fixture Pack","description":"A pack","downloadCount":10,"reviewCount":0,
@@ -437,19 +606,44 @@ mod tests {
                  "license":"https://open-vsx.org/api/fixture-pub/pack/1.2.0/file/LICENSE.txt"}}"#;
 
     #[test]
-    fn search_parses_items() {
+    fn gallery_query_request_and_response_shape() {
         let asked = RefCell::new(Vec::new());
-        let (items, total) = search("a b&c#\u{e9}", None, Sort::Downloads, 20, 10, &|url| {
-            asked.borrow_mut().push(url.to_string());
-            Ok(SEARCH.into())
+        let params = QueryParams {
+            categories: vec!["Themes".into()],
+            tags: vec!["csv".into()],
+            featured: true,
+            text: "a b&c#\u{e9}".into(),
+            sort: Sort::Downloads,
+        };
+        let (items, total) = query(&params, 2, 10, &|url, body| {
+            let parsed: Value = serde_json::from_slice(body).unwrap();
+            asked.borrow_mut().push((url.to_string(), parsed));
+            Ok(GALLERY_RESPONSE.into())
         })
         .unwrap();
+        let calls = asked.into_inner();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, EXTENSION_QUERY_URL);
         assert_eq!(
-            asked.into_inner(),
-            [
-                "https://open-vsx.org/api/-/search?query=a%20b%26c%23%C3%A9&size=10&offset=20\
-              &sortBy=downloadCount&sortOrder=desc"
-            ]
+            calls[0].1,
+            serde_json::json!({
+                "filters": [{
+                    "criteria": [
+                        {"filterType": 5, "value": "Themes"},
+                        {"filterType": 1, "value": "csv"},
+                        {"filterType": 9},
+                        {"filterType": 10, "value": "a b&c#\u{e9}"},
+                        {"filterType": 8, "value": "Microsoft.VisualStudio.Code"},
+                        {"filterType": 12, "value": "4096"},
+                    ],
+                    "pageNumber": 2,
+                    "pageSize": 10,
+                    "sortBy": 4,
+                    "sortOrder": 0,
+                }],
+                "assetTypes": [],
+                "flags": 950,
+            })
         );
         assert_eq!(total, Some(320));
         assert_eq!(items.len(), 2);
@@ -461,7 +655,7 @@ mod tests {
                 description: "Makes indentation easier to read".into(),
                 version: "8.4.0".into(),
                 publisher: "fixture-pub".into(),
-                publisher_name: "fixture-pub".into(),
+                publisher_name: "Fixture Publisher".into(),
                 verified: true,
                 downloads: 664821,
                 rating: Some(4.5),
@@ -476,14 +670,68 @@ mod tests {
         let bare = &items[1];
         assert_eq!(bare.id, "Other-Pub.bare");
         assert_eq!(bare.display_name, "bare");
+        assert_eq!(bare.publisher_name, "Other-Pub");
         assert_eq!((bare.rating, bare.reviews, bare.downloads), (None, 0, 0));
         assert_eq!((bare.icon.as_deref(), bare.deprecated), (None, true));
 
-        let none = serve(&[(
-            "https://open-vsx.org/api/-/search?query=&size=5&offset=0&sortBy=relevance&sortOrder=desc",
-            r#"{"extensions":[]}"#,
-        )]);
-        assert_eq!(search("", None, Sort::Relevance, 0, 5, &none), Ok((vec![], None)));
+        let empty = |_: &str, _: &[u8]| Ok(br#"{"results":[{"extensions":[]}]}"#.to_vec());
+        assert_eq!(query(&QueryParams::default(), 1, 5, &empty), Ok((vec![], None)));
+    }
+
+    #[test]
+    fn gallery_by_ids_uses_extension_name_filter() {
+        let asked = RefCell::new(Vec::new());
+        let ids = vec!["fixture-pub.indent-rainbow".to_string(), "other-pub.bare".to_string()];
+        let items = by_ids(&ids, &|url, body| {
+            let parsed: Value = serde_json::from_slice(body).unwrap();
+            asked.borrow_mut().push((url.to_string(), parsed));
+            Ok(GALLERY_RESPONSE.into())
+        })
+        .unwrap();
+        assert_eq!(items.len(), 2);
+        let calls = asked.into_inner();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, EXTENSION_QUERY_URL);
+        assert_eq!(
+            calls[0].1,
+            serde_json::json!({
+                "filters": [{
+                    "criteria": [
+                        {"filterType": 7, "value": "fixture-pub.indent-rainbow"},
+                        {"filterType": 7, "value": "other-pub.bare"},
+                        {"filterType": 8, "value": "Microsoft.VisualStudio.Code"},
+                        {"filterType": 12, "value": "4096"},
+                    ],
+                    "pageNumber": 1,
+                    "pageSize": 2,
+                    "sortBy": 0,
+                    "sortOrder": 0,
+                }],
+                "assetTypes": [],
+                "flags": 950,
+            })
+        );
+        assert_eq!(by_ids(&[], &|_, _| panic!("should not post")).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn image_path_passes_8_mib_cap_to_fetcher() {
+        let dir = tempdir().unwrap();
+        let seen_limit = Cell::new(0u64);
+        let url = "https://example.invalid/pic.png";
+        let path = web_image_path(url, dir.path(), &|_, limit| {
+            seen_limit.set(limit);
+            Ok(b"png".to_vec())
+        })
+        .unwrap();
+        assert_eq!(seen_limit.get(), MAX_IMAGE_BYTES as u64);
+        assert_eq!(fs::read(path).unwrap(), b"png");
+
+        // Rejects non-https and oversize without caching.
+        let dir2 = tempdir().unwrap();
+        assert!(web_image_path("http://example.invalid/a.png", dir2.path(), &|_, _| panic!()).is_err());
+        assert!(web_image_path(url, dir2.path(), &|_, _| Err("too big".into())).is_err());
+        assert_eq!(fs::read_dir(dir2.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -678,8 +926,9 @@ mod tests {
     #[test]
     fn network_error_is_err_not_panic() {
         let down = |_: &str| -> Result<Vec<u8>, String> { Err("connection reset".into()) };
+        let down_post = |_: &str, _: &[u8]| -> Result<Vec<u8>, String> { Err("connection reset".into()) };
         assert_eq!(
-            search("x", None, Sort::Rating, 0, 5, &down),
+            query(&QueryParams { text: "x".into(), sort: Sort::Rating, ..QueryParams::default() }, 1, 5, &down_post),
             Err("connection reset".into())
         );
         assert_eq!(details("a.b", &down), Err("connection reset".into()));
@@ -692,7 +941,8 @@ mod tests {
         // A proxy's error page, or an error object, is not a result.
         for body in ["<html>", r#"{"error":"down"}"#] {
             let fetch = |_: &str| Ok(body.as_bytes().to_vec());
-            assert!(search("x", None, Sort::Updated, 0, 5, &fetch).is_err(), "{body}");
+            let post = |_: &str, _: &[u8]| Ok(body.as_bytes().to_vec());
+            assert!(query(&QueryParams { text: "x".into(), sort: Sort::Updated, ..QueryParams::default() }, 1, 5, &post).is_err(), "{body}");
             assert!(details("a.b", &fetch).is_err(), "{body}");
         }
     }
@@ -702,19 +952,33 @@ mod tests {
     fn live_channels_and_category() {
         assert_eq!(channels("eamodio.gitlens", &crate::http_get), Ok((true, true)));
         assert_eq!(channels("esbenp.prettier-vscode", &crate::http_get), Ok((true, false)));
-        let (items, _) = search("", Some("Programming Languages"), Sort::Downloads, 0, 3, &crate::http_get).unwrap();
+        let (items, _) = query(
+            &QueryParams { categories: vec!["Programming Languages".into()], sort: Sort::Downloads, ..QueryParams::default() },
+            1,
+            3,
+            &crate::http_post,
+        ).unwrap();
         assert_eq!(items.len(), 3);
         let replaced = deprecation("msjsdiag.debugger-for-chrome", &crate::http_get).unwrap().unwrap().1;
         assert_eq!(replaced, Some(("JavaScript Debugger".into(), "ms-vscode.js-debug".into())));
-        let (items, _) = search("ms-vscode.js-debug", None, Sort::Relevance, 0, 5, &crate::http_get).unwrap();
+        let (items, _) = query(
+            &QueryParams { text: "ms-vscode.js-debug".into(), sort: Sort::Relevance, ..QueryParams::default() },
+            1,
+            5,
+            &crate::http_post,
+        ).unwrap();
         assert!(items.iter().any(|e| e.id.eq_ignore_ascii_case("ms-vscode.js-debug")), "Open {{name}} finds it");
     }
 
     #[test]
     #[ignore = "network"]
     fn live_search_indent_rainbow() {
-        let (items, total) =
-            search("indent rainbow", None, Sort::Relevance, 0, 5, &crate::http_get).unwrap();
+        let (items, total) = query(
+            &QueryParams { text: "indent rainbow".into(), sort: Sort::Relevance, ..QueryParams::default() },
+            1,
+            5,
+            &crate::http_post,
+        ).unwrap();
         assert!(total.is_some_and(|n| n > 0));
         let hit = items
             .iter()

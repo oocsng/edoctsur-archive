@@ -4,7 +4,7 @@ use crate::install::{Installed, extract, live_folders};
 use edoctsur_extensions::CODE_OSS_VERSION;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::Path;
 use std::time::Duration;
 
@@ -61,6 +61,11 @@ pub fn installed(ext_dir: &Path, id: &str) -> bool {
 
 /// Performs an HTTP GET with a 30 s timeout and a generic User-Agent.
 pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    http_get_limited(url, MAX_VSIX_BYTES)
+}
+
+/// Performs an HTTP GET, rejecting responses over `max_bytes` before or while reading the body.
+pub fn http_get_limited(url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .user_agent("edoctsur")
@@ -70,6 +75,47 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
         ureq::Error::StatusCode(code) => format!("HTTP {code}"),
         other => other.to_string(),
     })?;
+    if let Some(len) = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        && len > max_bytes
+    {
+        return Err(format!("Response exceeds limit of {max_bytes} bytes."));
+    }
+    let mut reader = resp.body_mut().as_reader().take(max_bytes.saturating_add(1));
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = reader.read(&mut chunk).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.len() as u64 > max_bytes {
+            return Err(format!("Response exceeds limit of {max_bytes} bytes."));
+        }
+    }
+    Ok(buf)
+}
+
+/// Performs an HTTP POST for the Code-OSS gallery query endpoint.
+pub fn http_post(url: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .user_agent("edoctsur")
+        .build();
+    let agent: ureq::Agent = config.into();
+    let mut resp = agent
+        .post(url)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json;api-version=3.0-preview.1")
+        .send(body)
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(code) => format!("HTTP {code}"),
+            other => other.to_string(),
+        })?;
     resp.body_mut()
         .with_config()
         .limit(MAX_VSIX_BYTES)
@@ -870,5 +916,83 @@ pub(crate) mod tests {
         });
         assert!(res.is_err());
         assert_eq!(fs::read_dir(&ext_dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn http_get_limited_rejects_oversize_content_length_before_reading_body() {
+        use std::io::BufRead;
+        use std::net::TcpListener;
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body_written = Arc::new(AtomicUsize::new(0));
+        let sent = body_written.clone();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                line.clear();
+            }
+            // Advertise 20 MiB Content-Length and pause briefly before attempting body write.
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 20971520\r\nConnection: close\r\n\r\n");
+            let _ = stream.flush();
+            // Client should close before we send 20 MiB.
+            let chunk = vec![b'x'; 65536];
+            for _ in 0..320 {
+                match stream.write(&chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        sent.fetch_add(n, Ordering::Relaxed);
+                    }
+                }
+            }
+        });
+
+        let url = format!("http://{addr}/big.png");
+        let err = http_get_limited(&url, 1024).unwrap_err();
+        assert!(err.contains("1024"), "{err}");
+        let _ = server.join();
+        assert!(body_written.load(Ordering::Relaxed) < 20_971_520);
+    }
+
+    #[test]
+    fn http_get_limited_stops_streaming_past_cap_without_content_length() {
+        use std::io::BufRead;
+        use std::net::TcpListener;
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body_written = Arc::new(AtomicUsize::new(0));
+        let sent = body_written.clone();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+            let chunk = vec![b'a'; 16384];
+            // Attempt to stream 16 MiB without Content-Length.
+            for _ in 0..1024 {
+                match stream.write(&chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        sent.fetch_add(n, Ordering::Relaxed);
+                    }
+                }
+            }
+        });
+
+        let url = format!("http://{addr}/stream.png");
+        let err = http_get_limited(&url, 4096).unwrap_err();
+        assert!(err.contains("4096"), "{err}");
+        let _ = server.join();
+        assert!(body_written.load(Ordering::Relaxed) < 16 * 1024 * 1024);
     }
 }

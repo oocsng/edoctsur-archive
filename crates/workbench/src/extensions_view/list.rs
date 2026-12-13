@@ -1,6 +1,6 @@
 //! What the panes list: query parsing, rows and number formats. No UI.
 use edoctsur_extensions::Extension;
-use edoctsur_import::gallery::{GalleryExt, Sort};
+use edoctsur_import::gallery::{GalleryExt, QueryParams, Sort};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -476,36 +476,14 @@ pub(crate) fn panes(query: &str, has_user_extensions: bool) -> Vec<Pane> {
     }
 }
 
-/// Parsed gallery search criteria matching Code-OSS `ExtensionGalleryService.query`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GalleryQuery {
-    pub(crate) text: String,
-    pub(crate) category: Option<String>,
-    pub(crate) tags: Vec<String>,
-    pub(crate) featured: bool,
-    pub(crate) sort: Sort,
-}
-
-impl GalleryQuery {
-    /// Text sent to Open VSX `/-/search?query=...`: free text plus extracted tags.
-    pub(crate) fn search_text(&self) -> String {
-        let mut parts = Vec::new();
-        if !self.text.is_empty() {
-            parts.push(self.text.as_str());
-        }
-        for tag in &self.tags {
-            parts.push(tag.as_str());
-        }
-        parts.join(" ")
-    }
-}
-
 /// What to ask Open VSX for a Marketplace or Popular pane.
-pub(crate) fn gallery_query(query: &str) -> GalleryQuery {
+/// Matches Code-OSS `extensionsViewlet.ts:875-879`, `extensionsViews.ts:246-252,310-320`,
+/// and `extensionGalleryService.ts:1168-1205`.
+pub(crate) fn gallery_query(query: &str) -> QueryParams {
     let (value, by) = split_sort(query);
     let popular = has(&value, "@popular");
     let recently_published = has(&value, "@recentlyPublished");
-    // Code-OSS `normalizedQuery`: `@ext:` -> `ext:`.
+    // Code-OSS `extensionsViewlet.ts`: `@ext:` -> `ext:`, strip `@popular`/`@recentlyPublished`.
     let normalized: String = value
         .split_whitespace()
         .filter(|w| !["@popular", "@recentlypublished", "@recommended"].contains(&w.to_ascii_lowercase().as_str()))
@@ -518,6 +496,7 @@ pub(crate) fn gallery_query(query: &str) -> GalleryQuery {
         })
         .collect::<Vec<_>>()
         .join(" ");
+    let had_text = !normalized.is_empty();
     let (rest, categories, _) = split_categories(&normalized);
     let (rest, tags) = extract_keyed(&rest, "tag");
     let mut featured = false;
@@ -535,19 +514,19 @@ pub(crate) fn gallery_query(query: &str) -> GalleryQuery {
         .join(" ");
     // Code-OSS `extensionGalleryService.ts`: cap search text at 200 chars.
     let text: String = text.chars().take(200).collect();
+    let default_sort = if had_text { Sort::Relevance } else { Sort::Downloads };
     let sort = match by.as_deref() {
         Some("installs") => Sort::Downloads,
         Some("rating") => Sort::Rating,
-        Some("publisheddate" | "updatedate") => Sort::Updated,
-        // shortcut: Open VSX has no name order (the page is sorted here) and no published date
-        // (`timestamp` is the newest version's), so those two sorts differ from Code-OSS.
-        Some("name") => Sort::Relevance,
+        Some("name") => Sort::Title,
+        Some("publisheddate") => Sort::PublishedDate,
+        // `updateDate` is `LocalSortBy.UpdateDate` in Code-OSS (`extensionsViews.ts:319`).
+        Some("updatedate") => default_sort,
         _ if popular => Sort::Downloads,
-        _ if recently_published => Sort::Updated,
-        _ if text.is_empty() && tags.is_empty() => Sort::Downloads,
-        _ => Sort::Relevance,
+        _ if recently_published => Sort::PublishedDate,
+        _ => default_sort,
     };
-    GalleryQuery { text, category: categories.into_iter().next(), tags, featured, sort }
+    QueryParams { categories, tags, featured, text, sort }
 }
 
 /// Code-OSS `InstallCountWidget`, small.

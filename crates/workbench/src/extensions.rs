@@ -80,6 +80,8 @@ pub(crate) fn init(builtin_dir: PathBuf, user_dir: Option<PathBuf>, fetch: Fetch
 
 /// How Open VSX is reached; tests serve pages instead.
 pub type Fetch = Arc<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync>;
+pub type FetchLimited = Arc<dyn Fn(&str, u64) -> Result<Vec<u8>, String> + Send + Sync>;
+pub type Post = Arc<dyn Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;
 
 pub struct InstalledExtensions {
     builtin_dir: PathBuf,
@@ -89,6 +91,8 @@ pub struct InstalledExtensions {
     /// What the last check found newer on Open VSX.
     outdated: Vec<Meta>,
     fetch: Fetch,
+    fetch_limited: FetchLimited,
+    post: Post,
     checks: Option<Task<()>>,
     /// Ids being installed from Open VSX.
     installing: HashSet<String>,
@@ -102,6 +106,8 @@ impl InstalledExtensions {
             all: Vec::new(),
             outdated: Vec::new(),
             fetch,
+            fetch_limited: Arc::new(edoctsur_import::http_get_limited),
+            post: Arc::new(edoctsur_import::http_post),
             checks: None,
             installing: HashSet::new(),
         };
@@ -140,6 +146,16 @@ impl InstalledExtensions {
     /// How Open VSX is reached, for the gallery views.
     pub(crate) fn fetch(&self) -> Fetch {
         self.fetch.clone()
+    }
+
+    /// Size-capped HTTP GET, for README images.
+    pub(crate) fn fetch_limited(&self) -> FetchLimited {
+        self.fetch_limited.clone()
+    }
+
+    /// HTTP POST, for Code-OSS's `extensionquery` gallery endpoint.
+    pub(crate) fn post(&self) -> Post {
+        self.post.clone()
     }
 
     /// Whether `id` follows the pre-release channel.
@@ -186,6 +202,16 @@ impl InstalledExtensions {
     #[cfg(test)]
     pub(crate) fn set_fetch(&mut self, fetch: Fetch) {
         self.fetch = fetch;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fetch_limited(&mut self, fetch: FetchLimited) {
+        self.fetch_limited = fetch;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_post(&mut self, post: Post) {
+        self.post = post;
     }
 
     pub fn needs_restart(&self, id: &str, cx: &App) -> bool {
@@ -1679,6 +1705,7 @@ pub(crate) mod tests {
         pub(crate) host: Rc<RefCell<Host>>,
         pub(crate) pages: Pages,
         pub(crate) asked: Arc<Mutex<Vec<String>>>,
+        pub(crate) posted: Arc<Mutex<Vec<(String, Value)>>>,
         pub(crate) cx: &'a mut VisualTestContext,
     }
 
@@ -1748,10 +1775,27 @@ pub(crate) mod tests {
         });
         let pages: Pages = Default::default();
         let asked: Arc<Mutex<Vec<String>>> = Default::default();
+        let posted: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
         let (served, log) = (pages.clone(), asked.clone());
         let fetch: Fetch = Arc::new(move |url: &str| {
             log.lock().unwrap().push(url.to_string());
             served.lock().unwrap().get(url).cloned().ok_or_else(|| "HTTP 404".to_string())
+        });
+        let (served_lim, log_lim) = (pages.clone(), asked.clone());
+        let fetch_limited: FetchLimited = Arc::new(move |url: &str, max_bytes: u64| {
+            log_lim.lock().unwrap().push(url.to_string());
+            let bytes = served_lim.lock().unwrap().get(url).cloned().ok_or_else(|| "HTTP 404".to_string())?;
+            if bytes.len() as u64 > max_bytes {
+                return Err(format!("Response exceeds limit of {max_bytes} bytes."));
+            }
+            Ok(bytes)
+        });
+        let (served_post, post_log) = (pages.clone(), posted.clone());
+        let post: Post = Arc::new(move |url: &str, body: &[u8]| {
+            let parsed: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+            post_log.lock().unwrap().push((url.to_string(), parsed.clone()));
+            let key = format!("POST {url} {parsed}");
+            served_post.lock().unwrap().get(&key).cloned().ok_or_else(|| "HTTP 404".to_string())
         });
         let builtin = crate::resources::resources_dir().join("extensions");
         let installed = cx.update(|cx| {
@@ -1762,7 +1806,12 @@ pub(crate) mod tests {
             let channels = cx.new(|_| OutputChannels::new());
             cx.set_global(OutputChannelsGlobal(channels));
             cx.set_global(ExtHostGlobal(eh.clone()));
-            let installed = cx.new(|cx| InstalledExtensions::new(builtin, Some(user_dir), fetch, cx));
+            let installed = cx.new(|cx| {
+                let mut s = InstalledExtensions::new(builtin, Some(user_dir), fetch, cx);
+                s.set_fetch_limited(fetch_limited);
+                s.set_post(post);
+                s
+            });
             cx.set_global(InstalledGlobal(installed.clone()));
             installed
         });
@@ -1770,7 +1819,7 @@ pub(crate) mod tests {
         let handle = vcx.update(|window, _| window.window_handle());
         eh.update(vcx, |s, _| s.attach_workbench(handle, wb.downgrade(), None));
         vcx.run_until_parked();
-        Fixture { dir, eh, installed, wb, host, pages, asked, cx: vcx }
+        Fixture { dir, eh, installed, wb, host, pages, asked, posted, cx: vcx }
     }
 
     impl Fixture<'_> {

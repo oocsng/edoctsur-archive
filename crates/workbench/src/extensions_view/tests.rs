@@ -11,8 +11,65 @@ use std::time::Duration;
 
 pub(super) const API: &str = "https://open-vsx.org/api";
 
-pub(super) fn search_url(query: &str, sort: &str) -> String {
-    format!("{API}/-/search?query={query}&size=50&offset=0&sortBy={sort}&sortOrder=desc")
+pub(super) fn gallery_request(mut criteria: Vec<Value>, page_number: u32, page_size: u32, sort_by: u32) -> Value {
+    criteria.push(json!({"filterType": 8, "value": "Microsoft.VisualStudio.Code"}));
+    criteria.push(json!({"filterType": 12, "value": "4096"}));
+    json!({
+        "filters": [{
+            "criteria": criteria,
+            "pageNumber": page_number,
+            "pageSize": page_size,
+            "sortBy": sort_by,
+            "sortOrder": 0,
+        }],
+        "assetTypes": [],
+        "flags": 950,
+    })
+}
+
+pub(super) fn gallery_item(name: &str) -> Value {
+    json!({
+        "extensionName": name,
+        "displayName": format!("Ext {name}"),
+        "shortDescription": "Does things.",
+        "flags": "validated, public",
+        "publisher": {"publisherName": "acme", "displayName": "acme", "isDomainVerified": true},
+        "versions": [{"version": "1.0.0", "files": []}],
+        "statistics": [
+            {"statisticName": "install", "value": 1234567.0},
+            {"statisticName": "averagerating", "value": 4.3},
+            {"statisticName": "ratingcount", "value": 9.0},
+        ]
+    })
+}
+
+pub(super) fn gallery_response(total: usize, items: Vec<Value>) -> Value {
+    json!({
+        "results": [{
+            "extensions": items,
+            "resultMetadata": [{
+                "metadataType": "ResultCount",
+                "metadataItems": [{"name": "TotalCount", "count": total}],
+            }]
+        }]
+    })
+}
+
+pub(super) fn search_request(query: &str, sort: &str) -> Value {
+    let sort_by = match sort {
+        "relevance" => 0,
+        "timestamp" => 1,
+        "title" => 2,
+        "downloadCount" => 4,
+        "publishedDate" => 10,
+        "rating" => 12,
+        other => panic!("unexpected sort {other}"),
+    };
+    let mut criteria = Vec::new();
+    if !query.is_empty() {
+        criteria.push(json!({"filterType": 10, "value": query}));
+    }
+    gallery_request(criteria, 1, 50, sort_by)
 }
 
 pub(super) fn item(name: &str) -> Value {
@@ -25,9 +82,28 @@ impl Fixture<'_> {
         self.pages.lock().unwrap().insert(url, body.to_string().into_bytes());
     }
 
+    pub(super) fn gallery_page(&self, req: &Value, body: Value) {
+        let key = format!("POST {} {req}", edoctsur_import::gallery::EXTENSION_QUERY_URL);
+        self.pages.lock().unwrap().insert(key, body.to_string().into_bytes());
+    }
+
+    pub(super) fn posted_total(&self) -> usize {
+        self.posted.lock().unwrap().len()
+    }
+
+    pub(super) fn posted_matching(&self, req: &Value) -> usize {
+        self.posted
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(url, body)| url == edoctsur_import::gallery::EXTENSION_QUERY_URL && body == req)
+            .count()
+    }
+
     pub(super) fn results(&self, query: &str, sort: &str, names: &[&str]) {
-        let items: Vec<Value> = names.iter().map(|n| item(n)).collect();
-        self.page(search_url(query, sort), json!({"totalSize": items.len(), "offset": 0, "extensions": items}));
+        let items: Vec<Value> = names.iter().map(|n| gallery_item(n)).collect();
+        let req = search_request(query, sort);
+        self.gallery_page(&req, gallery_response(items.len(), items));
     }
 
     /// What the v2 query answers for `acme.<name>`: `(version, pre_release)`, newest first.
@@ -266,13 +342,20 @@ fn at_filters(cx: &mut TestAppContext) {
     assert_eq!(f.rows(), [("Workspace Recommendations", vec!["acme.gamma".to_string()]), ("Other Recommendations", vec![])]);
     f.query("@updates");
     assert_eq!(f.rows(), [("Available Updates", vec![]), ("Recently Updated", vec![])]);
-    assert_eq!(f.asked("/-/search"), 0, "local queries never reach the gallery");
+    assert_eq!(f.posted_total(), 0, "local queries never reach the gallery");
 
-    for (query, sort) in [("x @sort:installs", "downloadCount"), ("x @sort:rating", "rating"), ("x @sort:name", "relevance"), ("@popular", "downloadCount"), ("@recentlyPublished", "timestamp")] {
+    for (query, sort) in [
+        ("x @sort:installs", "downloadCount"),
+        ("x @sort:rating", "rating"),
+        ("x @sort:name", "title"),
+        ("x @sort:publishedDate", "publishedDate"),
+        ("@popular", "downloadCount"),
+        ("@recentlyPublished", "publishedDate"),
+    ] {
         let text = if query.starts_with('x') { "x" } else { "" };
         f.results(text, sort, &["x"]);
         f.query(query);
-        assert_eq!(f.asked(&search_url(text, sort)), 1, "{query}");
+        assert_eq!(f.posted_matching(&search_request(text, sort)), 1, "{query}");
         assert_eq!(f.rows(), [("Marketplace", vec!["acme.x".to_string()])], "{query}");
         f.query("");
     }
@@ -286,10 +369,10 @@ fn typing_searches_gallery_debounced(cx: &mut TestAppContext) {
     f.cx.simulate_input("indent");
     f.cx.executor().advance_clock(Duration::from_millis(499));
     f.cx.run_until_parked();
-    assert_eq!(f.asked("/-/search"), 0);
+    assert_eq!(f.posted_total(), 0);
     f.cx.executor().advance_clock(Duration::from_millis(1));
     f.cx.run_until_parked();
-    assert_eq!(f.asked("/-/search"), 1, "one request for all six keystrokes");
+    assert_eq!(f.posted_total(), 1, "one request for all six keystrokes");
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.indent".to_string()])]);
     assert!(f.shown("ext-row:acme.indent") && !f.shown("ext-row:acme.alpha"));
 }
@@ -549,7 +632,10 @@ fn offline_error_row(cx: &mut TestAppContext) {
     assert_eq!(message(&mut f), "Error while fetching extensions. HTTP 404");
     assert!(f.shown("ext-message:Marketplace"));
     // No network at all.
-    f.installed.update(f.cx, |s, _| s.set_fetch(Arc::new(|_: &str| Err("io: host not found".into()))));
+    f.installed.update(f.cx, |s, _| {
+        s.set_fetch(Arc::new(|_: &str| Err("io: host not found".into())));
+        s.set_post(Arc::new(|_: &str, _: &[u8]| Err("io: host not found".into())));
+    });
     f.query("qqq");
     assert_eq!(message(&mut f), "Unable to search the Marketplace when offline, please check your network connection.");
     f.query("alph");
@@ -599,20 +685,21 @@ fn uninstalling_a_dependency_asks_first(cx: &mut TestAppContext) {
 #[gpui::test]
 fn scrolling_to_the_end_fetches_the_next_page(cx: &mut TestAppContext) {
     let mut f = setup(cx, two);
-    let items = |from: usize, to: usize| (from..to).map(|i| item(&format!("p{i}"))).collect::<Vec<_>>();
-    f.page(search_url("many", "relevance"), json!({"totalSize": 51, "extensions": items(0, 50)}));
-    let second = search_url("many", "relevance").replace("offset=0", "offset=50");
-    f.page(second.clone(), json!({"totalSize": 51, "extensions": items(50, 51)}));
+    let items = |from: usize, to: usize| (from..to).map(|i| gallery_item(&format!("p{i}"))).collect::<Vec<_>>();
+    let first = gallery_request(vec![json!({"filterType": 10, "value": "many"})], 1, 50, 0);
+    let second = gallery_request(vec![json!({"filterType": 10, "value": "many"})], 2, 50, 0);
+    f.gallery_page(&first, gallery_response(51, items(0, 50)));
+    f.gallery_page(&second, gallery_response(51, items(50, 51)));
     f.open_view();
     f.query("many");
     assert_eq!(f.rows()[0].1.len(), 50);
-    assert_eq!(f.asked(&second), 0);
+    assert_eq!(f.posted_matching(&second), 0);
     f.wb.update(f.cx, |wb, cx| {
         wb.extensions.scroll_to(super::list::Pane::Marketplace, 49);
         cx.notify();
     });
     f.cx.run_until_parked();
-    assert_eq!(f.asked(&second), 1);
+    assert_eq!(f.posted_matching(&second), 1);
     assert_eq!(f.rows()[0].1.len(), 51);
 }
 
@@ -870,8 +957,10 @@ fn category_filter_asks_open_vsx_and_filters_installed(cx: &mut TestAppContext) 
     f.open_view();
     f.query("@installed @category:\"programming languages\"");
     assert_eq!(f.ids(), ["acme.speak"]);
-    f.page(format!("{}&category=Themes", search_url("", "downloadCount")), json!({"totalSize": 1, "extensions": [item("one")]}));
+    let themes_req = gallery_request(vec![json!({"filterType": 5, "value": "Themes"})], 1, 50, 0);
+    f.gallery_page(&themes_req, gallery_response(1, vec![gallery_item("one")]));
     f.query("@category:themes");
+    assert_eq!(f.posted_matching(&themes_req), 1);
     assert_eq!(f.ids(), ["acme.one"]);
     f.click("ext-filter");
     f.choose_sub("Category", "Snippets");
@@ -1167,27 +1256,29 @@ fn suggestions_include_new_filters() {
 #[gpui::test]
 fn id_filter_lists_exact_local_and_gallery_extensions(cx: &mut TestAppContext) {
     let mut f = setup(cx, two);
-    f.details("remote", false, false, json!({}));
+    let remote_req = gallery_request(vec![json!({"filterType": 7, "value": "acme.remote"})], 1, 1, 0);
+    let missing_req = gallery_request(vec![json!({"filterType": 7, "value": "acme.missing"})], 1, 1, 0);
+    f.gallery_page(&remote_req, gallery_response(1, vec![gallery_item("remote")]));
+    f.gallery_page(&missing_req, gallery_response(0, vec![]));
     f.open_view();
 
     f.query("@id:acme.alpha");
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.alpha".to_string()])]);
-    assert_eq!(f.asked("/-/search"), 0);
+    assert_eq!(f.posted_total(), 0);
     assert_eq!(f.asked("/acme/alpha"), 0);
 
     f.query("@id:acme.remote");
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.remote".to_string()])]);
-    assert_eq!(f.asked("/-/search"), 0);
-    assert!(f.asked("/acme/remote") >= 1);
+    assert_eq!(f.posted_matching(&remote_req), 1);
 
     f.query("unrelated text @id:acme.alpha @id:ACME.ALPHA @id:acme.remote");
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.alpha".to_string(), "acme.remote".to_string()])]);
-    assert_eq!(f.asked("/-/search"), 0);
+    assert_eq!(f.posted_matching(&remote_req), 2);
 
     f.query("@id:acme.missing");
     assert_eq!(f.rows(), [("Marketplace", vec![])]);
     assert_eq!(f.panes()[0].message.as_ref().map(|m| m.1.as_str()), Some("No extensions found."));
-    assert_eq!(f.asked("/-/search"), 0);
+    assert_eq!(f.posted_matching(&missing_req), 1);
 }
 
 #[gpui::test]
@@ -1286,26 +1377,35 @@ fn recommended_variants_and_exe_filter(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tag_ext_and_featured_gallery_criteria(cx: &mut TestAppContext) {
     let mut f = setup(cx, two);
-    f.results("rust", "relevance", &["rs"]);
-    f.results("lint%20data%20science", "relevance", &["ds"]);
-    f.results("", "downloadCount", &["feat"]);
-    f.results("ext%3Apy", "relevance", &["py"]);
+    let tag_rust = gallery_request(vec![json!({"filterType": 1, "value": "rust"})], 1, 50, 0);
+    let tag_and_text = gallery_request(
+        vec![json!({"filterType": 1, "value": "data science"}), json!({"filterType": 10, "value": "lint"})],
+        1,
+        50,
+        0,
+    );
+    let featured = gallery_request(vec![json!({"filterType": 9})], 1, 50, 0);
+    let ext_py = gallery_request(vec![json!({"filterType": 10, "value": "ext:py"})], 1, 50, 0);
+    f.gallery_page(&tag_rust, gallery_response(1, vec![gallery_item("rs")]));
+    f.gallery_page(&tag_and_text, gallery_response(1, vec![gallery_item("ds")]));
+    f.gallery_page(&featured, gallery_response(1, vec![gallery_item("feat")]));
+    f.gallery_page(&ext_py, gallery_response(1, vec![gallery_item("py")]));
     f.open_view();
 
     f.query("@tag:rust");
-    assert_eq!(f.asked(&search_url("rust", "relevance")), 1);
+    assert_eq!(f.posted_matching(&tag_rust), 1);
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.rs".to_string()])]);
 
     f.query("lint @tag:\"data science\"");
-    assert_eq!(f.asked(&search_url("lint%20data%20science", "relevance")), 1);
+    assert_eq!(f.posted_matching(&tag_and_text), 1);
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.ds".to_string()])]);
 
     f.query("@featured");
-    assert_eq!(f.asked(&search_url("", "downloadCount")), 1);
+    assert_eq!(f.posted_matching(&featured), 1);
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.feat".to_string()])]);
 
     f.query("@ext:py");
-    assert_eq!(f.asked(&search_url("ext%3Apy", "relevance")), 1);
+    assert_eq!(f.posted_matching(&ext_py), 1);
     assert_eq!(f.rows(), [("Marketplace", vec!["acme.py".to_string()])]);
 }
 
@@ -1644,4 +1744,38 @@ fn allowlist_status_link_opens_settings_at_extensions_allowed(cx: &mut TestAppCo
         _ => panic!("Settings editor did not open on allowlist link click"),
     });
     assert_eq!(results, ["extensions.allowed"]);
+}
+
+#[gpui::test]
+fn installed_order_holds_across_enable_disable_until_requery(cx: &mut TestAppContext) {
+    let mut f = setup(cx, two);
+    f.open_view();
+    let alpha = || "acme.alpha".to_string();
+    let beta = || "acme.beta".to_string();
+    assert_eq!(f.rows()[0], ("Installed", vec![alpha(), beta()]));
+
+    // Disabling does not re-sort the Installed list immediately.
+    f.set_enabled("acme.alpha", false);
+    assert_eq!(f.rows()[0], ("Installed", vec![alpha(), beta()]));
+
+    // Refresh re-queries and re-sorts: enabled first.
+    f.click("ext-refresh");
+    assert_eq!(f.rows()[0], ("Installed", vec![beta(), alpha()]));
+
+    // Re-enabling keeps the current order until the view re-queries.
+    f.set_enabled("acme.alpha", true);
+    assert_eq!(f.rows()[0], ("Installed", vec![beta(), alpha()]));
+
+    // Search change re-queries and re-sorts alphabetically.
+    f.query("@installed");
+    assert_eq!(f.rows()[0], ("Installed", vec![alpha(), beta()]));
+
+    // Disabling again holds order until extension host restarts.
+    f.set_enabled("acme.alpha", false);
+    assert_eq!(f.rows()[0], ("Installed", vec![alpha(), beta()]));
+    f.wb.update_in(f.cx, |wb, window, cx| {
+        wb.run_command("workbench.action.restartExtensionHost", window, cx);
+    });
+    f.cx.run_until_parked();
+    assert_eq!(f.rows()[0], ("Installed", vec![beta(), alpha()]));
 }

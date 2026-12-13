@@ -713,6 +713,10 @@ impl ExtHostService {
         );
     }
 
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.stop_current();
         self.clear_ext_diagnostics(cx);

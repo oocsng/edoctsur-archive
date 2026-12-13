@@ -15,7 +15,7 @@ use crate::find_widget::tooltip_text;
 use crate::icons::icon;
 use crate::markdown::{self, Block};
 use crate::scale::ui_scale;
-use edoctsur_import::gallery::{self, Details, Fetch};
+use edoctsur_import::gallery::{self, Details, Fetch, FetchLimited};
 use gpui::{
     AnyElement, App, AppContext, Context, Div, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Point, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, img, prelude::FluentBuilder, px, rgba,
@@ -194,7 +194,15 @@ fn image_sources(blocks: &[Block], out: &mut Vec<String>) {
 }
 
 /// Reads everything a page shows; run off the UI thread.
-fn load(id: &str, folder: Option<PathBuf>, storage: Option<PathBuf>, ask: bool, cache: &Path, fetch: &Fetch<'_>) -> Loaded {
+fn load(
+    id: &str,
+    folder: Option<PathBuf>,
+    storage: Option<PathBuf>,
+    ask: bool,
+    cache: &Path,
+    fetch: &Fetch<'_>,
+    fetch_limited: &FetchLimited<'_>,
+) -> Loaded {
     let details = ask.then(|| gallery::details(id, fetch).ok()).flatten();
     let text_of = |url: &Option<String>| url.as_ref().and_then(|u| Some((gallery::text_asset(u, fetch).ok()?, u.clone())));
     let document = |file: &str, url: fn(&Details) -> &Option<String>| {
@@ -225,7 +233,7 @@ fn load(id: &str, folder: Option<PathBuf>, storage: Option<PathBuf>, ask: bool, 
             }
             let found = document.base.image(&src).and_then(|at| match &document.base {
                 Base::Folder(_) => Some(PathBuf::from(at)).filter(|p| p.is_file()),
-                Base::Url(_) => gallery::image_path(&at, cache, fetch).ok(),
+                Base::Url(_) => gallery::image_path(&at, cache, fetch_limited).ok(),
             });
             if let Some(path) = found {
                 images.insert(src, path);
@@ -320,6 +328,7 @@ impl Workbench {
         let version = found.map(|e| Entry::installed(e).version);
         let folder = found.map(|e| e.dir.clone());
         let fetch = state.fetch();
+        let fetch_limited = state.fetch_limited();
         let cache = self.extensions.icon_cache.with_file_name("extension-images");
         let storage = cx.try_global::<ExtHostGlobal>().filter(|_| folder.is_some()).map(|g| g.0.read(cx).global_storage(id));
         let Some(editor) = self.extensions.editors.get_mut(id) else { return };
@@ -334,10 +343,12 @@ impl Workbench {
         if ask {
             self.fetch_listing(id.clone(), cx);
         }
-        let (images_fetch, images_cache) = (fetch.clone(), cache.clone());
+        let (images_fetch, images_cache) = (fetch_limited.clone(), cache.clone());
         cx.spawn(async move |this, cx| {
             let wanted = id.clone();
-            let loaded = cx.background_spawn(async move { load(&wanted, folder, storage, ask, &cache, &*fetch) }).await;
+            let loaded = cx
+                .background_spawn(async move { load(&wanted, folder, storage, ask, &cache, &*fetch, &*fetch_limited) })
+                .await;
             let _ = this.update(cx, |wb, cx| {
                 let Some(editor) = wb.extensions.editors.get_mut(&id) else { return };
                 editor.loaded = loaded;
@@ -363,7 +374,7 @@ impl Workbench {
     }
 
     /// A readme's badges and cards: each shows when it arrives, so a slow host holds nothing up.
-    fn fetch_web_images(&mut self, id: &str, srcs: Vec<String>, fetch: crate::extensions::Fetch, cache: PathBuf, cx: &mut Context<Self>) {
+    fn fetch_web_images(&mut self, id: &str, srcs: Vec<String>, fetch: crate::extensions::FetchLimited, cache: PathBuf, cx: &mut Context<Self>) {
         for src in srcs {
             let (id, fetch, cache) = (id.to_string(), fetch.clone(), cache.clone());
             cx.spawn(async move |this, cx| {

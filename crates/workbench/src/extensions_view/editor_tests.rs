@@ -20,7 +20,7 @@ fn gallery_gamma(f: &mut Fixture, contributes: Value) {
     gamma["categories"] = json!(["Other"]);
     gamma["repository"] = json!("https://example.invalid/gamma.git");
     f.page(format!("{API}/acme/gamma"), gamma.clone());
-    f.page(super::tests::search_url("", "downloadCount"), json!({"totalSize": 1, "offset": 0, "extensions": [gamma]}));
+    f.results("", "downloadCount", &["gamma"]);
     f.versions("gamma", &[("1.0.0", false)]);
     let package = manifest("gamma", "1.0.0", json!({"contributes": contributes}));
     let mut pages = f.pages.lock().unwrap();
