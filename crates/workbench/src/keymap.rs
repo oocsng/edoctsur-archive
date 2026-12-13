@@ -177,6 +177,10 @@ pub const KEYMAP: &[(&str, &str)] = &[
     ("alt-shift-f", "editor.action.formatDocument"),
     ("ctrl-.", "editor.action.quickFix"),
     ("f2", "editor.action.rename"),
+    ("alt-f8", "editor.action.marker.next"),
+    ("alt-shift-f8", "editor.action.marker.prev"),
+    ("f8", "editor.action.marker.nextInFiles"),
+    ("shift-f8", "editor.action.marker.prevInFiles"),
     ("f12", "editor.action.revealDefinition"),
     ("ctrl-f12", "editor.action.goToImplementation"),
     ("shift-f12", "editor.action.goToReferences"),
@@ -483,6 +487,7 @@ mod tests {
                 || *id == "editor.action.triggerParameterHints"
                 || *id == "editor.action.quickFix"
                 || *id == "editor.action.rename"
+                || id.starts_with("editor.action.marker.")
                 || crate::references::GotoKind::from_command(id).is_some()
                 || crate::find_widget::is_find_command(id);
             assert!(handled_elsewhere || editor_command(id, 10).is_some(), "{k} -> {id}");

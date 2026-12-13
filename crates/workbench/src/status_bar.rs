@@ -2,7 +2,8 @@ use crate::app::{StatusInfo, Workbench, at};
 use crate::colors::{color, color_or, hsla, rgba_or};
 use crate::exthost::ExtHostGlobal;
 use crate::exthost::status::{
-    ERROR_BG_KEY, ExtStatusEntry, LanguageStatusItem, WARNING_BG_KEY, execute_status_command,
+    ERROR_BG_KEY, ExtStatusEntry, LanguageStatusItem, WARNING_BG_KEY, execute_status_command, pinned_language_statuses,
+    toggle_pinned_language_status,
 };
 use crate::find_widget::tooltip_text;
 use crate::icons::{icon, render_codicon_text};
@@ -160,6 +161,7 @@ impl Workbench {
             .map(hsla)
             .unwrap_or_else(|| gpui::hsla(0.0, 0.0, 0.0, 0.36));
 
+        let pinned = pinned_language_statuses(cx);
         let rows: Vec<AnyElement> = items
             .iter()
             .enumerate()
@@ -209,6 +211,25 @@ impl Workbench {
                                 )
                                 .child(title),
                         )
+                    })
+                    .child({
+                        let id = st.id.clone();
+                        let pinned = pinned.contains(&id);
+                        div()
+                            .id(("language-status-pin", idx))
+                            .debug_selector(move || format!("language-status-pin:{idx}"))
+                            .flex_none()
+                            .cursor_pointer()
+                            .tooltip(tooltip_text(if pinned { "Remove from Status Bar" } else { "Add to Status Bar" }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    toggle_pinned_language_status(&id, cx);
+                                    cx.notify();
+                                }),
+                            )
+                            .child(icon(if pinned { "pinned" } else { "pin" }, 14.0 * s, fg))
                     })
                     .into_any_element()
             })
@@ -300,8 +321,16 @@ impl Workbench {
         let mut right_rest = right;
         let language_mode = right_rest.pop();
         let lang_statuses = self.active_language_statuses(cx);
+        // Pinned items get their own entry right of the mode (`languageStatus.ts`), which also shows their progress.
+        let pinned_els: Vec<AnyElement> = self
+            .pinned_language_entries(cx)
+            .iter()
+            .map(|e| render_ext_entry(e, s, fg, hover_bg, hover_fg, cx))
+            .collect();
         let lang_status_el = (!lang_statuses.is_empty()).then(|| {
             let ic = language_status_icon(&lang_statuses);
+            let pinned = pinned_language_statuses(cx);
+            let busy = lang_statuses.iter().any(|i| i.busy && !pinned.contains(&i.id));
             let hover_popup = self
                 .language_status_hover
                 .then(|| self.render_language_status_hover(&lang_statuses, s, cx));
@@ -326,7 +355,14 @@ impl Workbench {
                             this.language_status_hover = true;
                             cx.notify();
                         }))
-                        .child(icon(ic, 14.0 * s, fg)),
+                        .child(if busy {
+                            div()
+                                .debug_selector(|| "language-status-busy".into())
+                                .child(render_codicon_text("language-status", "$(loading~spin)", 14.0 * s, fg))
+                                .into_any_element()
+                        } else {
+                            icon(ic, 14.0 * s, fg).into_any_element()
+                        }),
                 )
                 .children(hover_popup)
         });
@@ -396,6 +432,7 @@ impl Workbench {
                     .children(right_rest.into_iter().map(|t| item(s, hover_bg, hover_fg).child(t)))
                     .children(lang_status_el)
                     .children(language_mode.map(|t| item(s, hover_bg, hover_fg).child(t)))
+                    .children(pinned_els)
                     .children(ext_right_after)
                     .child(
                         edge_item(s, hover_bg, hover_fg)

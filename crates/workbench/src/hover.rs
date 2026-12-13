@@ -1,12 +1,17 @@
 //! Editor hover widget: diagnostics and LSP `textDocument/hover` rendered with Markdown.
+use crate::code_actions::QuickFixes;
 use crate::colors::color;
 use crate::editor_view::{EditorFont, EditorView, scrollbar_width};
+use crate::lsp::LanguageServersGlobal;
 use crate::markdown;
+use crate::marker_nav::{MarkerRequest, range_of, severity_rank};
 use crate::scale::ui_scale;
+use crate::title_bar::shortcut_text;
 use edoctsur_text::Position;
+use std::time::Duration;
 use gpui::{StyledText, TextRun, 
-    AnyElement, App, Bounds, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, Point, StatefulInteractiveElement, Styled, Task, canvas, div, px,
+    AnyElement, App, Bounds, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Pixels, Point, StatefulInteractiveElement, Styled, Task, Window, canvas, div, px,
 };
 use lsp_types::{
     Diagnostic, Hover, HoverContents, HoverProviderCapability, MarkedString, MarkupKind,
@@ -34,6 +39,12 @@ const HOVER_MIN_MAX_HEIGHT: f32 = 250.0;
 
 const HOVER_BODY_FONT_SIZE: f32 = 13.0;
 const HOVER_GAP: f32 = 2.0;
+// source: .cache/code-oss/src/vs/base/browser/ui/hover/hoverWidget.css (.hover-row.status-bar)
+const STATUS_ROW_FONT_SIZE: f32 = 12.0;
+const STATUS_ROW_LINE_HEIGHT: f32 = 22.0;
+const STATUS_ROW_ACTION_GAP: f32 = 16.0;
+// source: markerHoverParticipant.ts
+const QUICK_FIX_CHECK_DELAY_MS: u64 = 200;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HoverAnchor {
@@ -122,6 +133,26 @@ pub(crate) fn extract_hover_contents(hover: &Hover) -> Vec<HoverContent> {
     }
 }
 
+/// The marker the status row acts on, and what the search for its quick fixes has found.
+struct MarkerStatus {
+    diag: Diagnostic,
+    fix: QuickFix,
+}
+
+enum QuickFix {
+    Pending,
+    Checking,
+    None,
+    Ready(QuickFixes),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum StatusItem {
+    ViewProblem,
+    QuickFix,
+    Message,
+}
+
 struct ActiveHover {
     anchor: HoverAnchor,
     diagnostics: Vec<HoverDiagnostic>,
@@ -129,11 +160,14 @@ struct ActiveHover {
 }
 
 impl ActiveHover {
-    fn estimated_height(&self, scale: f32, inner_w: f32, code_font: &EditorFont) -> f32 {
+    fn estimated_height(&self, status: bool, scale: f32, inner_w: f32, code_font: &EditorFont) -> f32 {
         let body_size = HOVER_BODY_FONT_SIZE * scale;
         let body_lh = body_size * HOVER_LINE_HEIGHT_EM;
         let char_w = (body_size * 0.55).max(1.0);
         let mut h = HOVER_BORDER_WIDTH * 2.0;
+        if status {
+            h += STATUS_ROW_LINE_HEIGHT * scale + HOVER_RULE_HEIGHT;
+        }
 
         if !self.diagnostics.is_empty() {
             h += HOVER_PAD_Y * 2.0 * scale;
@@ -173,6 +207,80 @@ impl ActiveHover {
     }
 }
 
+impl EditorView {
+    /// The texts of the marker status row, left to right.
+    #[cfg(test)]
+    pub(crate) fn hover_status_labels(&self, cx: &App) -> Vec<String> {
+        self.hover.status_items(cx).into_iter().map(|(_, label)| label).collect()
+    }
+
+    /// Starts the status row for the most severe marker at `position`, and the search for its quick fixes.
+    pub(crate) fn hover_status_start(&mut self, position: Position, cx: &mut Context<Self>) {
+        let Some(diag) = self.path.as_deref().and_then(|path| {
+            let lsp = cx.try_global::<LanguageServersGlobal>()?;
+            lsp.0.read(cx).diagnostics().at(path, position).into_iter().min_by_key(|d| severity_rank(d)).cloned()
+        }) else {
+            return;
+        };
+        let (start, end) = range_of(&diag);
+        let range = edoctsur_text::Range {
+            start: Position { line: start.0, column: start.1 },
+            end: Position { line: end.0, column: end.1 },
+        };
+        let request = self.request_quick_fixes(range, cx);
+        // A marker known to have none says so at once, and only changes if one turns up.
+        let known_none = self.hover.without_fixes.as_ref() == Some(&diag);
+        let fix = if request.is_none() || known_none { QuickFix::None } else { QuickFix::Pending };
+        self.hover.status = Some(MarkerStatus { diag, fix });
+        let Some(request) = request else { return };
+        let generation = self.hover.generation();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(QUICK_FIX_CHECK_DELAY_MS)).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.hover.generation == generation
+                    && let Some(status) = v.hover.status.as_mut()
+                    && matches!(status.fix, QuickFix::Pending)
+                {
+                    status.fix = QuickFix::Checking;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let fixes = request.await;
+            let _ = this.update(cx, |v, cx| {
+                let current = v.hover.generation == generation;
+                let Some(status) = v.hover.status.as_mut().filter(|_| current) else { return fixes.release(cx) };
+                if fixes.is_empty() {
+                    status.fix = QuickFix::None;
+                    v.hover.without_fixes = Some(status.diag.clone());
+                } else {
+                    status.fix = QuickFix::Ready(fixes);
+                    v.hover.without_fixes = None;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn hover_view_problem(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(diag) = self.hover.status.as_ref().map(|s| s.diag.clone()) else { return };
+        self.hover.hide(cx);
+        window.focus(&self.focus_handle(cx), cx);
+        cx.emit(MarkerRequest::ShowAt(Box::new(diag)));
+    }
+
+    fn hover_quick_fix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(MarkerStatus { diag, fix: QuickFix::Ready(fixes) }) = self.hover.status.take() else { return };
+        self.hover.hide(cx);
+        window.focus(&self.focus_handle(cx), cx);
+        let (start, _) = range_of(&diag);
+        self.open_quick_fixes(fixes, Position { line: start.0, column: start.1 }, cx);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct HoverState {
     generation: u64,
@@ -180,6 +288,9 @@ pub(crate) struct HoverState {
     active: Option<ActiveHover>,
     widget_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     task: Option<Task<()>>,
+    status: Option<MarkerStatus>,
+    /// The last marker that had no quick fixes (Code-OSS `recentMarkerCodeActionsInfo`).
+    without_fixes: Option<Diagnostic>,
 }
 
 impl HoverState {
@@ -203,7 +314,33 @@ impl HoverState {
         self.pending_anchor.as_ref().is_some_and(|a| a.same_span(anchor))
     }
 
+    fn drop_status(&mut self, cx: &mut App) {
+        if let Some(MarkerStatus { fix: QuickFix::Ready(fixes), .. }) = self.status.take() {
+            fixes.release(cx);
+        }
+    }
+
+    fn status_items(&self, cx: &App) -> Vec<(StatusItem, String)> {
+        let Some(status) = self.status.as_ref().filter(|_| self.active.is_some()) else { return Vec::new() };
+        let label = |text: &str, command: &str| {
+            let keys = shortcut_text(command, cx);
+            if keys.is_empty() { text.to_string() } else { format!("{text} ({keys})") }
+        };
+        let mut items = Vec::new();
+        if severity_rank(&status.diag) < 3 {
+            items.push((StatusItem::ViewProblem, label("View Problem", "editor.action.marker.next")));
+        }
+        items.push(match status.fix {
+            QuickFix::Pending => (StatusItem::Message, "\u{a0}".into()),
+            QuickFix::Checking => (StatusItem::Message, "Checking for quick fixes...".into()),
+            QuickFix::None => (StatusItem::Message, "No quick fixes available".into()),
+            QuickFix::Ready(_) => (StatusItem::QuickFix, label("Quick Fix...", "editor.action.quickFix")),
+        });
+        items
+    }
+
     pub(crate) fn start_pending(&mut self, anchor: HoverAnchor, cx: &mut Context<EditorView>) -> u64 {
+        self.drop_status(cx);
         self.generation = self.generation.wrapping_add(1);
         self.task = None;
         self.pending_anchor = Some(anchor);
@@ -234,6 +371,7 @@ impl HoverState {
     }
 
     pub(crate) fn hide(&mut self, cx: &mut Context<EditorView>) {
+        self.drop_status(cx);
         self.generation = self.generation.wrapping_add(1);
         self.task = None;
         self.pending_anchor = None;
@@ -278,6 +416,7 @@ impl HoverState {
         &self,
         editor_bounds: Bounds<Pixels>,
         code_font: &EditorFont,
+        view: Entity<EditorView>,
         cx: &App,
     ) -> Option<AnyElement> {
         let active = self.active.as_ref()?;
@@ -295,7 +434,8 @@ impl HoverState {
         let space_above = (active.anchor.top - gap).max(0.0);
         let space_below = (editor_h - (active.anchor.top + active.anchor.line_height) - gap).max(0.0);
         let inner_w = (max_w - HOVER_PAD_X * 2.0 * scale - HOVER_BORDER_WIDTH * 2.0).max(80.0);
-        let est_h = active.estimated_height(scale, inner_w, code_font).min(max_h_cap);
+        let status = self.status_items(cx);
+        let est_h = active.estimated_height(!status.is_empty(), scale, inner_w, code_font).min(max_h_cap);
         let place_above = if space_above < 24.0 * scale && space_below > space_above {
             false
         } else {
@@ -383,7 +523,50 @@ impl HoverState {
             );
         }
 
+        if !status.is_empty() {
+            let link = color(cx, "textLink.foreground");
+            let actions: Vec<AnyElement> = status
+                .into_iter()
+                .enumerate()
+                .map(|(idx, (item, label))| {
+                    let row = div().id(("hover-action", idx)).flex_none().mr(px(STATUS_ROW_ACTION_GAP * scale)).child(label);
+                    if item == StatusItem::Message {
+                        return row.into_any_element();
+                    }
+                    let selector = if item == StatusItem::ViewProblem { "hover-view-problem" } else { "hover-quick-fix" };
+                    let view = view.clone();
+                    row.debug_selector(move || selector.into())
+                        .cursor_pointer()
+                        .text_color(link)
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            cx.stop_propagation();
+                            view.update(cx, |v, cx| match item {
+                                StatusItem::ViewProblem => v.hover_view_problem(window, cx),
+                                _ => v.hover_quick_fix(window, cx),
+                            });
+                        })
+                        .into_any_element()
+                })
+                .collect();
+            sections.push(
+                div()
+                    .w_full()
+                    .flex()
+                    .px(px(HOVER_PAD_X * scale))
+                    .text_size(px(STATUS_ROW_FONT_SIZE * scale))
+                    .line_height(px(STATUS_ROW_LINE_HEIGHT * scale))
+                    .whitespace_nowrap()
+                    .border_t(px(HOVER_RULE_HEIGHT))
+                    .border_color(border.opacity(0.5))
+                    .bg(color(cx, "editorHoverWidget.statusBarBackground"))
+                    .children(actions)
+                    .into_any_element(),
+            );
+        }
+
         let bounds_cell = Rc::clone(&self.widget_bounds);
+        // The gap to the word belongs to the hover, so the pointer can travel to its links.
+        let slack = px(gap + HOVER_BORDER_WIDTH);
         let mut container = div()
             .id("editor-hover")
             .debug_selector(|| "editor-hover".into())
@@ -405,7 +588,7 @@ impl HoverState {
             .flex_col()
             .children(sections)
             .child(
-                canvas(|_, _, _| (), move |bounds, (), _, _| bounds_cell.set(Some(bounds)))
+                canvas(|_, _, _| (), move |bounds: Bounds<Pixels>, (), _, _| bounds_cell.set(Some(bounds.dilate(slack))))
                     .absolute()
                     .inset_0(),
             );
@@ -658,6 +841,163 @@ mod tests {
 
         let diag_msgs = view.read_with(vcx, |v, _| v.hover_diagnostic_messages());
         assert_eq!(diag_msgs, vec!["cannot find value `bad_var`"]);
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    const ONE_PROBLEM: &str = "\n\n\n\n\nlet bad_var = 1;\n";
+
+    /// A server that reports one error on `bad_var`, then plays `steps`.
+    fn one_problem_script(dir: &std::path::Path, file: &std::path::Path, caps: serde_json::Value, steps: Vec<serde_json::Value>) -> (edoctsur_lsp::servers::ServerCommand, std::path::PathBuf) {
+        let mut all = vec![
+            json!({"expect": "initialize"}),
+            json!({"reply": {"capabilities": caps}}),
+            json!({"expect": "initialized"}),
+            json!({"expect": "textDocument/didOpen"}),
+            json!({"send": {"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {
+                "uri": path_to_uri(file).as_str(),
+                "diagnostics": [{"range": {"start": {"line": 5, "character": 4}, "end": {"line": 5, "character": 11}},
+                    "severity": 1, "message": "cannot find value `bad_var`"}]
+            }}}),
+        ];
+        all.extend(steps);
+        all.extend([json!({"expect": "shutdown"}), json!({"reply": null}), json!({"expect": "exit"}), json!({"exit": 0})]);
+        write_script(dir, "hover_status.json", serde_json::Value::Array(all))
+    }
+
+    fn rest_on(view: &gpui::Entity<EditorView>, vcx: &mut gpui::VisualTestContext, line: u32, col: u32) -> Pixels {
+        let (pt, word_top) = word_point(view, vcx, line, col);
+        vcx.simulate_mouse_move(pt, None, Modifiers::none());
+        vcx.background_executor.advance_clock(Duration::from_millis(300));
+        vcx.run_until_parked();
+        word_top
+    }
+
+    fn click(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+        let bounds = vcx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} not rendered"));
+        vcx.simulate_click(bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+    }
+
+    fn labels(view: &gpui::Entity<EditorView>, vcx: &mut gpui::VisualTestContext) -> Vec<String> {
+        view.read_with(vcx, |v, cx| v.hover_status_labels(cx))
+    }
+
+    #[gpui::test]
+    fn marker_hover_view_problem_opens_the_zone(cx: &mut TestAppContext) {
+        use crate::app::Workbench;
+        cx.background_executor.allow_parking();
+        with_syntax(cx);
+        cx.update(|cx| cx.set_global(crate::scale::UiScale(1.0)));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        fs::write(&file, ONE_PROBLEM).unwrap();
+        let (cmd, log) = one_problem_script(dir.path(), &file, json!({}), vec![]);
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+        let (wb, vcx) = cx.add_window_view(|window, cx| {
+            let mut wb = Workbench::new(Some(dir.path().to_path_buf()), window, cx);
+            wb.open_path(file.clone(), false, window, cx);
+            wb
+        });
+        wait_until_vcx(vcx, |vcx| {
+            count_method(&log, "textDocument/didOpen") == 1 && servers.read_with(vcx, |s, _| s.diagnostics().for_path(&file).len() == 1)
+        });
+        vcx.run_until_parked();
+        let view = wb.read_with(vcx, |w, _| w.area.active_view().unwrap().clone());
+
+        let word_top = rest_on(&view, vcx, 5, 6);
+        assert_eq!(labels(&view, vcx), ["View Problem (Alt+F8)", "No quick fixes available"]);
+
+        // The gap between the word and the hover belongs to the hover, so its links can be reached.
+        let hover = vcx.debug_bounds("editor-hover").unwrap();
+        vcx.simulate_mouse_move(point(hover.center().x, word_top - px(1.0)), None, Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("editor-hover").is_some(), "moving into the gap keeps the hover");
+
+        click(vcx, "hover-view-problem");
+        assert!(vcx.debug_bounds("editor-hover").is_none());
+        assert!(vcx.debug_bounds("marker-zone").is_some());
+        assert_eq!(view.read_with(vcx, |v, _| v.marker_zone_title()).map(|t| t.1).as_deref(), Some("1 of 1 problem"));
+        assert_eq!(view.read_with(vcx, |v, _| v.state.primary().head), edoctsur_text::Position { line: 5, column: 4 });
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn marker_hover_quick_fix_opens_the_menu_for_the_marker(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        with_syntax(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        fs::write(&file, ONE_PROBLEM).unwrap();
+        let (cmd, log) = one_problem_script(dir.path(), &file, json!({"codeActionProvider": true}), vec![
+            json!({"expect": "textDocument/codeAction"}),
+            json!({"reply": []}),
+            json!({"expect": "textDocument/codeAction"}),
+            json!({"reply": [
+                {"title": "Declare it", "kind": "quickfix"},
+                {"title": "Extract function", "kind": "refactor.extract"}
+            ]}),
+        ]);
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+        wait_until_vcx(vcx, |vcx| {
+            count_method(&log, "textDocument/didOpen") == 1 && servers.read_with(vcx, |s, _| s.diagnostics().for_path(&file).len() == 1)
+        });
+        // The light bulb asks first, for the cursor's line.
+        vcx.run_until_parked();
+        vcx.background_executor.advance_clock(Duration::from_millis(250));
+        wait_until_vcx(vcx, |_| count_method(&log, "textDocument/codeAction") == 1);
+
+        rest_on(&view, vcx, 5, 6);
+        wait_until_vcx(vcx, |vcx| labels(&view, vcx).iter().any(|l| l == "Quick Fix... (Ctrl+.)"));
+        assert_eq!(labels(&view, vcx), ["View Problem (Alt+F8)", "Quick Fix... (Ctrl+.)"]);
+        let asked = read_log(&log).into_iter().filter(|m| m["method"] == "textDocument/codeAction").nth(1).unwrap();
+        assert_eq!(asked["params"]["range"], json!({"start": {"line": 5, "character": 4}, "end": {"line": 5, "character": 11}}));
+        assert_eq!(asked["params"]["context"]["only"], json!(["quickfix"]));
+        assert_eq!(asked["params"]["context"]["diagnostics"][0]["message"], "cannot find value `bad_var`");
+
+        click(vcx, "hover-quick-fix");
+        assert!(vcx.debug_bounds("editor-hover").is_none());
+        let menu = vcx.debug_bounds("code-actions-widget").expect("code action menu");
+        assert!(vcx.debug_bounds("code-action-row:0").is_some());
+        assert!(vcx.debug_bounds("code-action-row:1").is_none(), "only quick fixes");
+        let line5 = view.read_with(vcx, |v, _| v.editor_bounds().origin.y + px(5.0 * v.font_line_height()));
+        assert!(menu.top() >= line5, "the menu opens at the marker, not at the cursor on line 0");
+
+        let fut = servers.update(vcx, |s, _| s.shutdown());
+        futures::executor::block_on(fut);
+    }
+
+    #[gpui::test]
+    fn marker_hover_says_it_is_checking_while_the_server_is_slow(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
+        with_syntax(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rs");
+        fs::write(&file, ONE_PROBLEM).unwrap();
+        let (cmd, log) = one_problem_script(dir.path(), &file, json!({"codeActionProvider": true}), vec![
+            json!({"expect": "textDocument/codeAction"}),
+        ]);
+        let servers = cx.new(|_| LanguageServers::new_with(Box::new(move |_| Some(cmd.clone())), json!({})));
+        cx.update(|cx| cx.set_global(LanguageServersGlobal(servers.clone())));
+        let buffer = edoctsur_text::load(&file).unwrap();
+        let (view, vcx) = cx.add_window_view(|_, cx| EditorView::new(EditorState::new(buffer), Some(file.clone()), cx));
+        wait_until_vcx(vcx, |vcx| {
+            count_method(&log, "textDocument/didOpen") == 1 && servers.read_with(vcx, |s, _| s.diagnostics().for_path(&file).len() == 1)
+        });
+        vcx.run_until_parked();
+
+        rest_on(&view, vcx, 5, 6);
+        assert_eq!(labels(&view, vcx), ["View Problem (Alt+F8)", "\u{a0}"]);
+        vcx.background_executor.advance_clock(Duration::from_millis(200));
+        vcx.run_until_parked();
+        assert_eq!(labels(&view, vcx), ["View Problem (Alt+F8)", "Checking for quick fixes..."]);
 
         let fut = servers.update(vcx, |s, _| s.shutdown());
         futures::executor::block_on(fut);

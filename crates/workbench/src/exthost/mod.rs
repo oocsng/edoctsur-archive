@@ -275,13 +275,18 @@ impl ExtHostService {
 
     #[cfg(test)]
     pub fn with_data_dir(mut self, dir: PathBuf) -> Self {
+        self.set_data_dir(dir);
+        self
+    }
+
+    #[cfg(test)]
+    pub fn set_data_dir(&mut self, dir: PathBuf) {
         let ws_dir = self
             .folder
             .as_deref()
             .map(|f| dir.join("workspaceStorage").join(workspace_id(f)));
         self.storage = storage::ExtensionStorage::new(dir.join("globalStorage"), ws_dir);
         self.data_dir = dir;
-        self
     }
 
     pub fn attach_workbench(

@@ -12,6 +12,9 @@ use crate::exthost::ExtHostGlobal;
 use crate::exthost::router::Routed;
 use crate::notifications::Severity;
 
+/// Code-OSS `languageStatus.ts` storage key: ids pinned to the status bar.
+pub(crate) const PINNED_LANGUAGE_STATUS_KEY: &str = "languageStatus.dedicated";
+
 pub const ERROR_BG_KEY: &str = "statusBarItem.errorBackground";
 pub const WARNING_BG_KEY: &str = "statusBarItem.warningBackground";
 
@@ -38,11 +41,14 @@ pub struct LanguageStatusItem {
     pub source: String,
     pub selector: Value,
     pub label: String,
+    /// The label's `shortValue`, else the label: what a pinned entry shows.
+    pub short_label: String,
     pub detail: String,
     pub severity: Severity,
     pub busy: bool,
     /// `(title, command_id, arguments)`
     pub command: Option<(String, String, Vec<Value>)>,
+    pub command_tooltip: Option<String>,
 }
 
 #[derive(Default)]
@@ -335,6 +341,62 @@ pub fn handle_status_bar(req: &Request, cx: &mut App) -> Routed {
     }
 }
 
+/// The ids of the language status items pinned to the status bar.
+pub(crate) fn pinned_language_statuses(cx: &App) -> Vec<String> {
+    cx.try_global::<ExtHostGlobal>()
+        .and_then(|g| g.0.read(cx).storage().initialize(true, PINNED_LANGUAGE_STATUS_KEY))
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+pub(crate) fn toggle_pinned_language_status(id: &str, cx: &mut App) {
+    let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) else { return };
+    let mut ids = pinned_language_statuses(cx);
+    match ids.iter().position(|i| i == id) {
+        Some(at) => {
+            ids.remove(at);
+        }
+        None => ids.push(id.to_owned()),
+    }
+    eh.update(cx, |svc, cx| {
+        if ids.is_empty() {
+            svc.storage_mut().remove_value(true, PINNED_LANGUAGE_STATUS_KEY);
+        } else {
+            svc.storage_mut().set_value(true, PINNED_LANGUAGE_STATUS_KEY.to_owned(), ids.into());
+        }
+        svc.flush_storage();
+        cx.notify();
+    });
+}
+
+impl Workbench {
+    /// Status bar entries for the pinned language status items of the active editor (`languageStatus.ts`).
+    pub(crate) fn pinned_language_entries(&self, cx: &App) -> Vec<ExtStatusEntry> {
+        let pinned = pinned_language_statuses(cx);
+        self.active_language_statuses(cx)
+            .into_iter()
+            .filter(|s| pinned.contains(&s.id))
+            .map(|s| ExtStatusEntry {
+                ext_id: None,
+                name: format!("{} (Language Status)", s.name),
+                text: if s.busy { format!("{}\u{a0}\u{a0}$(loading~spin)", s.short_label) } else { s.short_label },
+                tooltip: s.command_tooltip.or_else(|| (!s.detail.is_empty()).then_some(s.detail)),
+                command: s.command.map(|(_, id, args)| (id, args)),
+                color: None,
+                background: match s.severity {
+                    Severity::Error => Some(ERROR_BG_KEY.to_owned()),
+                    Severity::Warning => Some(WARNING_BG_KEY.to_owned()),
+                    Severity::Info => None,
+                },
+                align_left: false,
+                priority: 100.1,
+                order: 0,
+                id: s.id,
+            })
+            .collect()
+    }
+}
+
 pub fn handle_language_status(req: &Request, cx: &mut App) -> Routed {
     let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) else {
         return Routed::Now(Ok(Reply::Empty));
@@ -376,6 +438,13 @@ pub fn handle_language_status(req: &Request, cx: &mut App) -> Routed {
                     .to_owned(),
                 _ => String::new(),
             };
+            let short_label = obj
+                .get("label")
+                .and_then(|l| l.get("shortValue"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| label.clone(), ToOwned::to_owned);
+            let command_tooltip = parse_tooltip(obj.get("command").and_then(|c| c.get("tooltip")));
             let detail = obj
                 .get("detail")
                 .and_then(Value::as_str)
@@ -402,10 +471,12 @@ pub fn handle_language_status(req: &Request, cx: &mut App) -> Routed {
                     source,
                     selector,
                     label,
+                    short_label,
                     detail,
                     severity,
                     busy,
                     command,
+                    command_tooltip,
                 });
                 cx.notify();
             });
@@ -704,6 +775,64 @@ mod tests {
                 ("e.hex".into(), None),
             ]
         );
+    }
+
+    #[gpui::test]
+    fn language_status_pin_adds_a_status_bar_entry_and_is_remembered(cx: &mut TestAppContext) {
+        let (eh, wb, slot, vcx) = boot_fake(cx);
+        let data = tempfile::tempdir().unwrap();
+        eh.update(vcx, |s, _| s.set_data_dir(data.path().to_path_buf()));
+        let stored = || {
+            crate::exthost::storage::ExtensionStorage::new(data.path().join("globalStorage"), None)
+                .initialize(true, PINNED_LANGUAGE_STATUS_KEY)
+        };
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.run_command("workbench.action.files.newUntitledFile", window, cx);
+        });
+        vcx.run_until_parked();
+        let status = |busy: bool| {
+            vec![
+                json!(1),
+                json!({
+                    "id": "acme.py/interpreter",
+                    "name": "Python Interpreter",
+                    "source": "acme",
+                    "selector": [{"$serialized": true, "language": "*"}],
+                    "label": {"value": "3.12.1 ('venv')", "shortValue": "3.12"},
+                    "detail": "recommended",
+                    "severity": 2,
+                    "busy": busy,
+                    "command": {"title": "Select", "tooltip": "Select Interpreter", "id": "py.select", "arguments": []},
+                }),
+            ]
+        };
+        send_req(&slot, vcx, 1, "MainThreadLanguages", "$setLanguageStatus", status(true));
+        assert!(vcx.debug_bounds("language-status-busy").is_some(), "an unpinned busy item spins the {{}} item");
+
+        let click = |vcx: &mut VisualTestContext, selector: &'static str| {
+            let bounds = vcx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} not rendered"));
+            vcx.simulate_click(bounds.center(), Modifiers::none());
+            vcx.run_until_parked();
+        };
+        click(vcx, "status-bar-language-status");
+        click(vcx, "language-status-pin:0");
+        assert!(vcx.debug_bounds("language-status-hover").is_some(), "pinning keeps the hover open");
+        assert!(vcx.debug_bounds("status-bar-ext:acme.py/interpreter").is_some());
+        assert!(vcx.debug_bounds("language-status-busy").is_none(), "a pinned busy item spins only itself");
+        assert_eq!(stored().as_deref(), Some(r#"["acme.py/interpreter"]"#));
+
+        send_req(&slot, vcx, 2, "MainThreadLanguages", "$setLanguageStatus", status(false));
+        let entries = wb.read_with(vcx, |wb, cx| wb.pinned_language_entries(cx));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].text, "3.12");
+        assert_eq!(entries[0].name, "Python Interpreter (Language Status)");
+        assert_eq!(entries[0].tooltip.as_deref(), Some("Select Interpreter"));
+        assert_eq!(entries[0].background.as_deref(), Some(WARNING_BG_KEY));
+        assert_eq!(entries[0].command, Some(("py.select".to_string(), Vec::new())));
+
+        click(vcx, "language-status-pin:0");
+        assert!(vcx.debug_bounds("status-bar-ext:acme.py/interpreter").is_none());
+        assert_eq!(stored(), None, "Code-OSS removes the key when nothing is pinned");
     }
 
     #[gpui::test]

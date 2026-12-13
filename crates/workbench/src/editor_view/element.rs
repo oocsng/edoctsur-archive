@@ -343,6 +343,8 @@ impl EditorView {
         let fg = color(cx, "editor.foreground");
         let font = self.font.clone();
         let line_h = font.line_height;
+        let previous_bounds = self.bounds;
+        let previous_scroll = self.scroll_y;
         self.bounds = b;
         let scale = ui_scale(cx);
         let scrollbar_w = scrollbar_width(scale);
@@ -358,7 +360,7 @@ impl EditorView {
         match self.reveal {
             Reveal::None => {}
             Reveal::Minimal => {
-                let top = head.line as f32 * line_h;
+                let top = self.line_top(head.line);
                 if top < self.scroll_y {
                     self.scroll_y = top;
                 } else if top + line_h > self.scroll_y + h {
@@ -366,29 +368,44 @@ impl EditorView {
                 }
             }
             Reveal::CenterIfOutside(range) => {
-                let top = range.start.line as f32 * line_h;
-                let bottom = (range.end.line + 1) as f32 * line_h;
+                let top = self.line_top(range.start.line);
+                let bottom = self.line_top(range.end.line) + line_h;
                 let fully_visible = top >= self.scroll_y && bottom <= self.scroll_y + h;
                 if !fully_visible {
                     self.scroll_y = (top + bottom - h) * 0.5;
                 }
             }
             Reveal::Center(range) => {
-                let top = range.start.line as f32 * line_h;
-                let bottom = (range.end.line + 1) as f32 * line_h;
+                let top = self.line_top(range.start.line);
+                let bottom = self.line_top(range.end.line) + line_h;
                 self.scroll_y = (top + bottom - h) * 0.5;
             }
             Reveal::AtTop(range) => {
-                self.scroll_y = range.start.line as f32 * line_h;
+                self.scroll_y = self.line_top(range.start.line);
+            }
+            Reveal::Marker => {
+                let top = self.line_top(head.line);
+                if top < self.scroll_y || top + line_h > self.scroll_y + h {
+                    self.scroll_y = top - (h - line_h) * 0.5;
+                }
+                if let Some((under, height)) = self.zone() {
+                    let line = self.line_top(under);
+                    self.scroll_y = self.scroll_y.max((line + line_h + height - h).min(line));
+                }
             }
         }
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
         if self.visible_range() != self.ext_last_visible {
             self.schedule_exthost_properties(cx);
         }
-        let first = (self.scroll_y / line_h).floor() as u32;
-        let end = (((self.scroll_y + h) / line_h).ceil() as u32).min(n);
+        let visible = self.lines_in_view(h);
+        let (first, end) = (visible.start, visible.end);
         let tab = self.state.options.tab_size;
+        // The zone is laid out in `render`, before this paint: draw again when what it sits on has moved.
+        if self.marker.is_some() && (b != previous_bounds || self.scroll_y != previous_scroll) {
+            let me = cx.entity();
+            window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
+        }
 
         // Syntax: feed the edits to the token cache, then tokenize to the last visible line within the frame budget.
         self.lang.sync_edits(&mut self.state.buffer);
@@ -472,7 +489,10 @@ impl EditorView {
         let (origin, lh) = (b.origin, px(line_h));
         let content = Bounds::new(point(origin.x + px(gutter), origin.y), size(px(view_w), b.size.height));
         let text_x = origin.x + px(gutter - self.scroll_x);
-        let y_of = |line: u32| origin.y + px(line as f32 * line_h - self.scroll_y);
+        // Every painted line at its height, worked out once so the closure does not borrow the view.
+        let tops: Vec<f32> = (first..end).map(|line| self.line_top(line)).collect();
+        let scroll_y = self.scroll_y;
+        let y_of = move |line: u32| origin.y + px(tops[(line - first) as usize] - scroll_y);
         let blink_on = (self.last_input.elapsed().as_millis() as u64 / BLINK_MS).is_multiple_of(2);
         // Code-OSS gives lineHighlightBackground no default: themes like Dark+ leave it unset and draw only the border.
         let (hl_bg, hl_border) = (rgba_or(cx, &["editor.lineHighlightBackground"]).map_or(gpui::transparent_black(), hsla), color(cx, "editor.lineHighlightBorder"));
@@ -693,13 +713,8 @@ impl EditorView {
         }
         let line_h = self.font.line_height.max(1.0);
         let h = f32::from(self.bounds.size.height);
-        let n = self.state.buffer.line_count();
-        let first = (self.scroll_y / line_h).floor().max(0.0) as u32;
-        let end = if h > 0.0 {
-            (((self.scroll_y + h) / line_h).ceil() as u32).min(n)
-        } else {
-            n
-        };
+        let visible = self.lines_in_view(h);
+        let (first, end) = (visible.start, if h > 0.0 { visible.end } else { self.state.buffer.line_count() });
         let mut out = Vec::new();
         for line in first..end {
             let decos = decorations::resolved(self, line, cx);
@@ -708,7 +723,7 @@ impl EditorView {
             {
                 let icon_size = glyph_icon_size(d.gutter_icon_size.as_deref(), line_h);
                 let offset = (line_h - icon_size) * 0.5;
-                let top = line as f32 * line_h - self.scroll_y + offset;
+                let top = self.line_top(line) - self.scroll_y + offset;
                 let fit = if d.gutter_icon_size.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("cover")) {
                     ObjectFit::Cover
                 } else {
@@ -748,7 +763,7 @@ impl EditorView {
             move |ev: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left && b.contains(&ev.position) {
                     me.update(cx, |v, cx| {
-                        if !v.hover.contains_point(ev.position) {
+                        if !v.hover.contains_point(ev.position) && !v.zone_contains(ev.position, cx) {
                             v.mouse_down(ev, window, cx);
                         }
                     });
@@ -780,7 +795,7 @@ impl EditorView {
                 let d = ev.delta.pixel_delta(px(line_h));
                 // wheel up is positive; the system's lines-per-notch setting (3 by default) is already in the delta
                 me.update(cx, |v, cx| {
-                    if !v.hover.contains_point(ev.position) {
+                    if !v.hover.contains_point(ev.position) && !v.zone_contains(ev.position, cx) {
                         v.scroll_by(-f32::from(d.x), -f32::from(d.y), cx);
                     }
                 });
@@ -909,8 +924,9 @@ impl EditorView {
         if y_doc < 0.0 {
             return None;
         }
-        let line = (y_doc / line_h).floor() as u32;
-        if line >= self.state.buffer.line_count() {
+        let line = self.line_at(y_doc);
+        // Inside the zone is nobody's text.
+        if y_doc >= self.line_top(line) + line_h || line >= self.state.buffer.line_count() {
             return None;
         }
         let text = self.state.buffer.line(line);
@@ -941,7 +957,7 @@ impl EditorView {
             col_start,
             col_end,
             left: self.gutter + word_x - self.scroll_x,
-            top: line as f32 * line_h - self.scroll_y,
+            top: self.line_top(line) - self.scroll_y,
             line_height: line_h,
         })
     }
@@ -1103,6 +1119,7 @@ impl EditorView {
         let deco_hovers = self.decoration_hovers_at(anchor.position);
         if !diagnostics.is_empty() || !deco_hovers.is_empty() {
             self.hover.show(anchor.clone(), diagnostics, deco_hovers, cx);
+            self.hover_status_start(anchor.position, cx);
         }
 
         let lsp = self

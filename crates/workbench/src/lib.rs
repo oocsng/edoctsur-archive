@@ -26,6 +26,7 @@ pub mod keymap;
 pub mod layout;
 pub mod lsp;
 pub mod markdown;
+pub(crate) mod marker_nav;
 pub(crate) mod modal_editor;
 pub mod notifications;
 pub mod panel;

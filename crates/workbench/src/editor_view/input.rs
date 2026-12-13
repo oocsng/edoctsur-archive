@@ -163,7 +163,7 @@ impl EntityInputHandler for EditorView {
         let x = |col: usize| f32::from(shaped.x_for_index(d.to_display(col_to_byte(&text, col as u32))));
         let (left, right) = (x(range.start), x(range.end));
         Some(Bounds::new(
-            point(element_bounds.left() + px(self.gutter + left - self.scroll_x), element_bounds.top() + px(line as f32 * self.font.line_height - self.scroll_y)),
+            point(element_bounds.left() + px(self.gutter + left - self.scroll_x), element_bounds.top() + px(self.line_top(line) - self.scroll_y)),
             size(px(right - left), px(self.font.line_height)),
         ))
     }

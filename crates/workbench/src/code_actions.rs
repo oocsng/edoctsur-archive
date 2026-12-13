@@ -9,13 +9,14 @@ use crate::scale::ui_scale;
 use edoctsur_editor::Selection;
 use edoctsur_lsp::client::Pending;
 use edoctsur_lsp::uri::path_to_uri;
+use edoctsur_text::Position;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, Styled, Task, div, prelude::*, px,
 };
 use lsp_types::request::{CodeActionRequest, CodeActionResolveRequest, ExecuteCommand};
 use lsp_types::{
-    CodeActionContext, CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability,
+    CodeActionContext, CodeActionKind, CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability,
     CodeActionResponse, CodeActionTriggerKind, Diagnostic, ExecuteCommandParams, ServerCapabilities,
     TextDocumentIdentifier,
 };
@@ -152,6 +153,8 @@ struct MenuModel {
     groups: Vec<(ActionGroup, Range<usize>)>,
     focus: usize,
     stamp: CodeActionStamp,
+    /// Where the menu opens when that is not the cursor (the marker hover's quick fix).
+    at: Option<Position>,
 }
 
 impl MenuModel {
@@ -190,7 +193,7 @@ impl MenuModel {
         if items.is_empty() {
             return None;
         }
-        Some(Self { items, groups, focus: 0, stamp })
+        Some(Self { items, groups, focus: 0, stamp, at: None })
     }
 }
 
@@ -209,11 +212,35 @@ pub(crate) struct CodeActionsState {
     cached: Option<CachedActions>,
     menu: Option<MenuModel>,
     request: Option<Task<()>>,
+    /// Ext host actions the hover's quick fix put in the menu, held until the next one.
+    hover_leases: Vec<(u32, u32)>,
+}
+
+/// The quick fixes for a marker, fetched for its hover.
+pub(crate) struct QuickFixes {
+    stamp: CodeActionStamp,
+    actions: Vec<(ActionSource, CodeActionOrCommand)>,
+}
+
+impl QuickFixes {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.actions.is_empty()
+    }
+
+    pub(crate) fn release(&self, cx: &mut App) {
+        for (handle, cache_id) in collect_ext_leases(&self.actions) {
+            ext_languages::release_code_actions(handle, cache_id, cx);
+        }
+    }
 }
 
 impl CodeActionsState {
     pub(crate) fn is_menu_open(&self) -> bool {
         self.menu.is_some()
+    }
+
+    pub(crate) fn menu_at(&self) -> Option<Position> {
+        self.menu.as_ref()?.at
     }
 
     pub(crate) fn render(
@@ -426,6 +453,7 @@ impl EditorView {
 
     /// Cursor moved or text changed: close menu, drop stale bulb on another line/edit, debounce a fresh query.
     pub(crate) fn code_actions_on_cursor_or_edit(&mut self, cx: &mut Context<Self>) {
+        self.marker_on_cursor();
         self.code_actions.menu = None;
         let head_line = self.state.primary().head.line;
         let buf_version = self.state.buffer.version();
@@ -536,18 +564,52 @@ impl EditorView {
             .collect()
     }
 
-    fn begin_code_actions(
+    /// Asks for the quick fixes over `range`; None when nothing provides code actions.
+    pub(crate) fn request_quick_fixes(&mut self, range: edoctsur_text::Range, cx: &mut Context<Self>) -> Option<Task<QuickFixes>> {
+        let selection = Selection { anchor: range.start, head: range.end };
+        let only = Some(vec![CodeActionKind::QUICKFIX]);
+        let Begun { stamp, lsp, ext, .. } = self.begin_code_actions_for(selection, only, CodeActionTriggerKind::INVOKED, cx)?;
+        Some(cx.spawn(async move |_, _| {
+            let mut actions = await_begun(lsp, ext).await;
+            // A server may ignore `only`; the hover offers quick fixes and nothing else.
+            actions.retain(|(_, a)| match a {
+                CodeActionOrCommand::CodeAction(a) => {
+                    a.kind.as_ref().is_some_and(|k| k.as_str() == "quickfix" || k.as_str().starts_with("quickfix."))
+                }
+                CodeActionOrCommand::Command(_) => false,
+            });
+            QuickFixes { stamp, actions }
+        }))
+    }
+
+    pub(crate) fn open_quick_fixes(&mut self, fixes: QuickFixes, at: Position, cx: &mut Context<Self>) {
+        self.suggest_close(cx);
+        self.hints_close(cx);
+        self.rename_close(cx);
+        for (handle, cache_id) in std::mem::replace(&mut self.code_actions.hover_leases, collect_ext_leases(&fixes.actions)) {
+            ext_languages::release_code_actions(handle, cache_id, cx);
+        }
+        self.code_actions.menu = MenuModel::new(fixes.actions, fixes.stamp).map(|m| MenuModel { at: Some(at), ..m });
+        cx.notify();
+    }
+
+    fn begin_code_actions(&mut self, trigger_kind: CodeActionTriggerKind, cx: &mut Context<Self>) -> Option<Begun> {
+        self.begin_code_actions_for(self.state.primary(), None, trigger_kind, cx)
+    }
+
+    fn begin_code_actions_for(
         &mut self,
+        selection: Selection,
+        only: Option<Vec<CodeActionKind>>,
         trigger_kind: CodeActionTriggerKind,
         cx: &mut Context<Self>,
     ) -> Option<Begun> {
-        let selection = self.state.primary();
         let diagnostics = self.diagnostics_for_selection(selection, cx);
         let start = selection.start();
         let end = selection.end();
         let ctx = CodeActionContext {
             diagnostics,
-            only: None,
+            only,
             trigger_kind: Some(trigger_kind),
         };
 

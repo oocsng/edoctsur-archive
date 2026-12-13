@@ -113,6 +113,10 @@ impl Workbench {
     fn new_view(&mut self, state: EditorState, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Entity<EditorView> {
         let view = cx.new(|cx| EditorView::new(state, path, cx));
         cx.subscribe_in(&view, window, |wb, _, found: &Navigate, window, cx| wb.show_locations(found.kind, found.places.clone(), window, cx)).detach();
+        cx.subscribe_in(&view, window, |wb, view, request: &crate::marker_nav::MarkerRequest, window, cx| {
+            wb.on_marker_request(view, request, window, cx)
+        })
+        .detach();
         view
     }
 
@@ -252,6 +256,15 @@ impl Workbench {
             }
         }
         self.area.content.retain(|id, _| model.get(*id).is_some());
+        // Code-OSS drops the problem zone when the editor shows another file.
+        let active = self.area.active_view().cloned();
+        for c in self.area.content.values() {
+            if let TabContent::Text(v) = c
+                && Some(v) != active.as_ref()
+            {
+                v.update(cx, |v, cx| v.close_marker(cx));
+            }
+        }
         self.drop_closed_extension_pages();
         for v in removed_views {
             v.update(cx, |v, cx| v.close_lsp(cx));

@@ -69,7 +69,10 @@ const MENUS: &[(&str, &[Item])] = &[
             Cmd("Panel", "workbench.action.togglePanel"),
         ],
     ),
-    ("Go", &[]),
+    (
+        "Go",
+        &[Cmd("Next Problem", "editor.action.marker.nextInFiles"), Cmd("Previous Problem", "editor.action.marker.prevInFiles")],
+    ),
     ("Run", &[]),
     ("Terminal", &[Cmd("New Terminal", "workbench.action.terminal.new")]),
     ("Help", &[]),
@@ -485,7 +488,7 @@ impl Workbench {
                 .child(div().opacity(0.8).child(shortcut_text(command, cx)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_menu = None;
-                    this.run_command(command, window, cx);
+                    this.dispatch_command(command, window, cx);
                     cx.notify();
                 }))
                 .into_any_element(),

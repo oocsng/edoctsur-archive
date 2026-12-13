@@ -102,27 +102,30 @@ pub(crate) enum Reveal {
     Center(Range),
     /// Scroll the range's first line to the top of the viewport.
     AtTop(Range),
+    /// Show the cursor's line and the problem zone under it.
+    Marker,
 }
 
 pub struct EditorView {
     pub state: EditorState,
     pub path: Option<PathBuf>,
     focus: FocusHandle,
-    scroll_y: f32,
+    pub(crate) scroll_y: f32,
     scroll_x: f32,
     /// Scroll target for the next paint.
-    reveal: Reveal,
+    pub(crate) reveal: Reveal,
     /// Last key or edit; the cursor blink restarts from it.
-    last_input: Instant,
+    pub(crate) last_input: Instant,
     /// IME composition range on the primary cursor's line.
     marked: Option<Range>,
-    bounds: Bounds<Pixels>,
+    pub(crate) bounds: Bounds<Pixels>,
     gutter: f32,
     drag: Option<Drag>,
+    pub(crate) marker: Option<crate::marker_nav::MarkerZone>,
     slider_hover: bool,
     /// Whether the editor had focus when it was last rendered.
     focused: bool,
-    font: EditorFont,
+    pub(crate) font: EditorFont,
     lang: ViewLanguage,
     lsp_doc: Option<DocId>,
     lsp_buffer_version: u64,
@@ -131,7 +134,7 @@ pub struct EditorView {
     ext_last_visible: Range,
     ext_last_options: (u32, bool),
     ext_props_scheduled: bool,
-    hover: HoverState,
+    pub(crate) hover: HoverState,
     pub(crate) suggest: SuggestState,
     pub(crate) hints: HintsState,
     pub(crate) rename: Option<crate::rename::Rename>,
@@ -227,6 +230,7 @@ impl EditorView {
                     if rev != v.code_actions.diag_rev {
                         v.code_actions.diag_rev = rev;
                         v.code_actions_schedule(cx);
+                        v.marker_on_diagnostics(cx);
                     }
                 }
                 v.semantic_maybe_schedule(cx);
@@ -253,6 +257,7 @@ impl EditorView {
             bounds: Bounds::default(),
             gutter: 0.0,
             drag: None,
+            marker: None,
             font: cx.try_global::<EditorFont>().cloned().unwrap_or_default(),
             slider_hover: false,
             focused: false,
@@ -299,17 +304,10 @@ impl EditorView {
     /// Currently visible line range in the editor viewport.
     pub(crate) fn visible_range(&self) -> Range {
         let n = self.state.buffer.line_count();
-        let line_h = self.font.line_height.max(1.0);
         let h = f32::from(self.bounds.size.height);
-        let first = ((self.scroll_y / line_h).floor().max(0.0) as u32).min(n.saturating_sub(1));
-        let last = if h > 0.0 {
-            (((self.scroll_y + h) / line_h).ceil() as u32)
-                .min(n)
-                .saturating_sub(1)
-                .max(first)
-        } else {
-            n.saturating_sub(1)
-        };
+        let lines = self.lines_in_view(h);
+        let first = lines.start;
+        let last = if h > 0.0 { lines.end - 1 } else { n.saturating_sub(1) };
         Range {
             start: Position { line: first, column: 0 },
             end: Position { line: last, column: self.state.buffer.line_len(last) },
@@ -450,13 +448,49 @@ impl EditorView {
         ))
     }
 
+    /// The top of a line, in pixels from the top of the document; lines under the problem zone sit below it.
+    pub(crate) fn line_top(&self, line: u32) -> f32 {
+        let top = line as f32 * self.font.line_height;
+        match self.zone() {
+            Some((under, height)) if line > under => top + height,
+            _ => top,
+        }
+    }
+
+    /// The line at a height in the document; a height inside the zone belongs to the line it sits under.
+    pub(crate) fn line_at(&self, y: f32) -> u32 {
+        let line_h = self.font.line_height.max(1.0);
+        let mut y = y.max(0.0);
+        if let Some((under, height)) = self.zone() {
+            let top = (under + 1) as f32 * line_h;
+            if y >= top + height {
+                y -= height;
+            } else if y >= top {
+                return under;
+            }
+        }
+        (y / line_h) as u32
+    }
+
+    /// The lines at least partly inside a viewport `height` tall.
+    fn lines_in_view(&self, height: f32) -> std::ops::Range<u32> {
+        let n = self.state.buffer.line_count();
+        let first = self.line_at(self.scroll_y).min(n - 1);
+        let bottom = self.scroll_y + height;
+        let mut end = self.line_at(bottom);
+        if self.line_top(end) < bottom {
+            end += 1;
+        }
+        first..end.clamp(first + 1, n)
+    }
+
     /// Where a text position is, in pixels from the top left of the editor.
     pub(crate) fn point_at(&self, window: &Window, p: Position) -> (f32, f32) {
         let text = self.state.buffer.line(p.line);
         let d = Display::new(&text, self.state.options.tab_size);
         let shaped = element::shape(window, &self.font, &d.text, gpui::transparent_black());
         let x = f32::from(shaped.x_for_index(d.to_display(col_to_byte(&text, p.column))));
-        (self.gutter + x - self.scroll_x, p.line as f32 * self.font.line_height - self.scroll_y)
+        (self.gutter + x - self.scroll_x, self.line_top(p.line) - self.scroll_y)
     }
 
     #[cfg(test)]
@@ -516,6 +550,7 @@ impl EditorView {
         }
         let old_ext_uri = self.ext_doc.uri.clone();
         self.close_lsp(cx);
+        self.close_marker(cx);
         self.semantic_reset();
         self.path = Some(new_path.clone());
         self.lang = ViewLanguage::new(cx.try_global::<SyntaxGlobal>().map(|s| s.0.clone()), &mut self.state, Some(&new_path));
@@ -591,6 +626,7 @@ impl EditorView {
         self.lang.sync_edits(&mut self.state.buffer);
         let (text_changes, is_undoing, is_redoing) = self.state.buffer.take_text_changes();
         let version = self.state.buffer.version();
+        self.marker_on_edit(&text_changes);
         if !text_changes.is_empty() {
             let reg_entity = cx
                 .try_global::<crate::exthost::ExtHostGlobal>()
@@ -690,6 +726,7 @@ impl EditorView {
             self.code_actions_open(cx);
         } else if id == "editor.action.rename" {
             self.rename_start(cx);
+        } else if self.marker_command(id, cx) {
         } else if id == "editor.action.triggerParameterHints" {
             self.hints_request(SignatureHelpTriggerKind::INVOKED, None, cx);
         } else if id == "actions.find" {
@@ -753,6 +790,10 @@ impl EditorView {
         }
         self.hover.hide(cx);
         let key = keystroke_name(&ev.keystroke);
+        if matches!(key.as_str(), "escape" | "shift-escape") && self.close_marker(cx) {
+            cx.stop_propagation();
+            return;
+        }
         let Some(id) = command_for(cx, &key, &ContextKeys::new()).map(str::to_string) else { return };
         let started = trace_latency().then(Instant::now);
         if !self.run_command(&id, window, cx) {
@@ -773,7 +814,7 @@ impl EditorView {
 
     pub(crate) fn max_scroll(&self) -> f32 {
         // scrollBeyondLastLine: the last line can reach the top of the viewport
-        (self.state.buffer.line_count() - 1) as f32 * self.font.line_height
+        self.line_top(self.state.buffer.line_count() - 1)
     }
 
     /// (track height, slider top, slider length), or None when everything fits.
@@ -807,7 +848,7 @@ impl EditorView {
     pub(crate) fn position_at(&self, p: Point<Pixels>, window: &Window) -> Position {
         let last = self.state.buffer.line_count() - 1;
         let y = f32::from(p.y - self.bounds.origin.y) + self.scroll_y;
-        let line = ((y / self.font.line_height).floor().max(0.0) as u32).min(last);
+        let line = self.line_at(y).min(last);
         let x = f32::from(p.x - self.bounds.origin.x) - self.gutter + self.scroll_x;
         let text = self.state.buffer.line(line);
         let d = Display::new(&text, self.state.options.tab_size);
@@ -872,17 +913,21 @@ impl Render for EditorView {
             crate::exthost::documents::notify_active_editor(&cx.entity(), cx);
         }
         let me = cx.entity();
-        let hover = self.hover.render(self.bounds, &self.font, cx);
+        let hover = self.hover.render(self.bounds, &self.font, me.clone(), cx);
         let word_start = self.suggest.word_start().map(|(line, column)| self.point_at(window, Position { line, column }));
         let suggest = self.suggest.render(word_start, self.bounds, &self.font, cx);
         let hints_at = self.hints.model.is_some().then(|| self.point_at(window, self.state.primary().head));
         let hints = self.hints.render(hints_at, self.bounds, &self.font, cx);
         let measure = |t: &str| f32::from(element::shape(window, &self.font, t, gpui::transparent_black()).width);
         let rename = self.rename.as_ref().and_then(|r| r.render(self.point_at(window, r.at), &self.font, &measure, cx));
-        let code_actions_at = self.code_actions.is_menu_open().then(|| self.point_at(window, self.state.primary().head));
+        let code_actions_at = self
+            .code_actions
+            .is_menu_open()
+            .then(|| self.point_at(window, self.code_actions.menu_at().unwrap_or(self.state.primary().head)));
         let code_actions = self.code_actions.render(code_actions_at, self.bounds, &self.font, me.clone(), cx);
         let find = self.render_find_widget(cx);
         let gutter_icons = self.render_gutter_icons(cx);
+        let marker = self.render_marker_zone(window, cx);
         div()
             .id("editor")
             .track_focus(&self.focus)
@@ -897,6 +942,7 @@ impl Render for EditorView {
             }))
             .child(canvas(|_, _, _| (), move |bounds, (), window, cx| me.update(cx, |v, cx| v.paint(bounds, window, cx))).size_full())
             .children(gutter_icons)
+            .children(marker)
             .children(hover)
             .children(suggest)
             .children(hints)

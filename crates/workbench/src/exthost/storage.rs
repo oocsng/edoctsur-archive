@@ -72,6 +72,14 @@ impl ExtensionStorage {
         }
     }
 
+    pub fn remove_value(&mut self, shared: bool, key: &str) {
+        if shared {
+            self.global_dirty |= self.global.remove(key).is_some();
+        } else {
+            self.workspace_dirty |= self.workspace.remove(key).is_some();
+        }
+    }
+
     pub fn schedule_flush(&mut self, cx: &mut Context<super::ExtHostService>) {
         self.flush_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(WRITE_DEBOUNCE).await;
