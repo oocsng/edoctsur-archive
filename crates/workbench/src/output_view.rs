@@ -14,7 +14,7 @@ use crate::scale::ui_scale;
 use crate::text_input::{TextInput, TextInputEvent};
 use edoctsur_exthost::uri::file_uri;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable, HighlightStyle, InteractiveElement, IntoElement,
+    AnyElement, App, AppContext as _, Context, Entity, HighlightStyle, InteractiveElement, IntoElement,
     MouseButton, ParentElement, PathPromptOptions, ScrollStrategy, StatefulInteractiveElement, Styled, StyledText,
     Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
@@ -515,20 +515,20 @@ impl Workbench {
         self.show_output_channel(&id, cx);
     }
 
-    pub(crate) fn render_output_filter(&mut self, width: Option<f32>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_output_filter(&mut self, width: Option<f32>, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
         let entries = !self.more_filter_entries(cx).is_empty();
         let checked = !self.output.hidden.is_empty();
         let fg = color_or(cx, &["icon.foreground", "foreground"]);
         let checked_bg = color(cx, "inputOption.activeBackground");
         let hover = color(cx, "toolbar.hoverBackground");
-        let focused = self.output.filter.focus_handle(cx).is_focused(window);
         div()
             .debug_selector(|| "output-filter".into())
             .relative()
             .flex_none()
             .map(|d| match width {
-                Some(w) => d.w(px(if focused { (w * 2.0).min(400.0 * s) } else { w })),
+                // `views.css:343`: in the panel title even a focused (`.grow`) filter stays within max-width 200px.
+                Some(w) => d.w(px(w)),
                 None => d.w_full(),
             })
             .on_key_down(cx.listener(|wb, ev: &gpui::KeyDownEvent, _, cx| {
@@ -605,7 +605,7 @@ impl Workbench {
     }
 
     /// `filter_in_body`: a narrow panel shows the filter over the text instead of in the title.
-    pub(crate) fn render_output_tab(&mut self, filter_in_body: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_output_tab(&mut self, filter_in_body: bool, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
         let font = cx.try_global::<EditorFont>().cloned().unwrap_or_default();
         sync_lsp_output_channels(cx);
@@ -629,7 +629,7 @@ impl Workbench {
         let scroll = self.output.scroll.clone();
         let match_bg = color_or(cx, &["editor.findMatchHighlightBackground", "editor.findMatchBackground"]);
         let filter_row = filter_in_body.then(|| {
-            div().flex_none().px(px(20.0 * s)).py(px(10.0 * s)).child(self.render_output_filter(None, window, cx))
+            div().flex_none().px(px(20.0 * s)).py(px(10.0 * s)).child(self.render_output_filter(None, cx))
         });
         div()
             .debug_selector(|| "panel-output".into())
@@ -780,6 +780,18 @@ mod tests {
         assert!(vcx.debug_bounds("select-dropdown").is_some());
         click(vcx, "select-option-1");
         assert_eq!(oc.read_with(vcx, |c, _| c.active_id().to_owned()), "Zed Channel");
+    }
+
+    #[gpui::test]
+    fn the_filter_shrinks_before_the_output_tab_leaves(cx: &mut TestAppContext) {
+        let (_wb, _oc, vcx) = open(cx);
+        // Panel widths just above the 600px header-filter threshold, as in a 1200px window.
+        for w in [1000.0, 1040.0, 1080.0, 1120.0] {
+            vcx.simulate_resize(gpui::size(gpui::px(w), gpui::px(700.0)));
+            vcx.run_until_parked();
+            let filter = vcx.debug_bounds("output-filter").map(|b| b.size.width);
+            assert!(vcx.debug_bounds("panel-tab:Output").is_some(), "{w}px: Output tab dropped, filter {filter:?}");
+        }
     }
 
     #[gpui::test]

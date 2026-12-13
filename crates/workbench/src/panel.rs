@@ -348,7 +348,7 @@ impl Workbench {
         // Code-OSS `viewPane.ts` `shouldShowFilterInHeader`.
         let filter_in_body = r.w < 600.0 * s && r.h > 100.0 * s;
         // Code-OSS `views.css:343-347`: max-width 200px, margin-right 10px.
-        let filter_w = 200.0 * s;
+        let mut filter_w = 200.0 * s;
         if self.panel_tab == 1 {
             self.sync_output_picker(cx);
             if !filter_in_body {
@@ -393,6 +393,18 @@ impl Workbench {
         // Panel has 1px border on left/right and pl(2*s) + pr(4*s) on panel-title.
         let content_w = (r.w - 2.0).max(0.0);
         let inner_w = (content_w - 6.0 * s).max(0.0);
+        // `views.css:343-347`: the filter is a flex item between min-width 150px and max-width 200px,
+        // so it shrinks before the active view's tab has to leave the header.
+        if let Some(filter) = view_actions.iter().position(|(a, _)| *a == PanelAction::OutputFilter) {
+            let widths: Vec<f32> = view_actions.iter().map(|(_, w)| *w).collect();
+            let globals: Vec<f32> = global_actions.iter().map(|(_, w)| *w).collect();
+            let (_, _, _, full) = fit_panel_actions(&widths, &globals, has_secondary, f32::INFINITY, ACTION_SIZE * s, SEPARATOR_WIDTH * s, ACTION_GAP * s);
+            let tab_need = tab_widths.get(self.panel_tab).copied().unwrap_or(0.0)
+                + (TAB_OVERFLOW_ACTION_SIZE + COMPOSITE_BAR_PADDING + HEADER_GAP) * s;
+            let excess = (full + tab_need - content_w).clamp(0.0, 50.0 * s);
+            view_actions[filter].1 -= excess;
+            filter_w -= excess;
+        }
         let view_widths: Vec<f32> = view_actions.iter().map(|(_, w)| *w).collect();
         let global_widths: Vec<f32> = global_actions.iter().map(|(_, w)| *w).collect();
         let (_, _, _, full_actions_w) = fit_panel_actions(
@@ -544,7 +556,7 @@ impl Workbench {
             &hidden_actions,
             show_more,
             terminal_label_info,
-            window,
+            filter_w,
             cx,
         );
         let tabs_shown = self.terminals.instance_count() > 1;
@@ -580,7 +592,7 @@ impl Workbench {
                     .child(header_actions),
             )
             .when(self.panel_tab == 0, |d| d.child(self.render_problems_tab(cx)))
-            .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(filter_in_body, window, cx)))
+            .when(self.panel_tab == 1, |d| d.child(self.render_output_tab(filter_in_body, cx)))
             .when(self.panel_tab == 3, |d| d.child(self.render_terminal_tab(cx)))
     }
 
@@ -592,7 +604,7 @@ impl Workbench {
         hidden_actions: &[PanelAction],
         show_more: bool,
         terminal_label: Option<(String, String)>,
-        window: &Window,
+        filter_w: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let s = ui_scale(cx);
@@ -625,7 +637,7 @@ impl Workbench {
         for &action in visible_view {
             match action {
                 PanelAction::OutputFilter => {
-                    let filter = self.render_output_filter(Some(200.0 * s), window, cx);
+                    let filter = self.render_output_filter(Some(filter_w), cx);
                     bar = bar.child(div().flex_none().mr(px(10.0 * s)).child(filter));
                 }
                 PanelAction::OutputChannelPicker => {
