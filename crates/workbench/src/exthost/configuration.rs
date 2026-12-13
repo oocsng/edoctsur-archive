@@ -205,6 +205,17 @@ pub fn init_data(
     workspace: Option<&Value>,
     folder: Option<&Path>,
 ) -> Value {
+    init_data_with_policy(contribs, user, workspace, folder, None)
+}
+
+/// Builds Code-OSS `IConfigurationInitData` with an optional policy layer.
+pub fn init_data_with_policy(
+    contribs: &Contributions,
+    user: &Value,
+    workspace: Option<&Value>,
+    folder: Option<&Path>,
+    policy: Option<&Value>,
+) -> Value {
     let mut defaults = ModelBuilder::default();
     for sdef in &crate::settings_schema::schema().settings {
         defaults.set_entry(&sdef.key, sdef.default.clone());
@@ -234,7 +245,7 @@ pub fn init_data(
 
     json!({
         "defaults": defaults.finish(),
-        "policy": empty_model(),
+        "policy": policy.map(model_from_json).unwrap_or_else(empty_model),
         "application": empty_model(),
         "userLocal": model_from_json(user),
         "userRemote": empty_model(),
@@ -387,7 +398,7 @@ pub fn change(old: &Value, new: &Value) -> Value {
     let mut overrides: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     if is_config_data(old) && is_config_data(new) {
-        for layer in ["defaults", "userLocal", "workspace"] {
+        for layer in ["defaults", "policy", "userLocal", "workspace"] {
             if let (Some(o), Some(n)) = (old.get(layer), new.get(layer)) {
                 compare_models(o, n, &mut keys, &mut overrides);
             }

@@ -320,6 +320,7 @@
    "control": {
     "kind": "complex"
    },
+   "policy": "AllowedExtensions",
    "order": 27
   },
   {
@@ -341,6 +342,7 @@
     ],
     "markdown": false
    },
+   "policy": "ExtensionsAutoUpdate",
    "order": 30
   },
   {
@@ -356,6 +358,7 @@
     "min": 0,
     "max": null
    },
+   "policy": "ExtensionsAutoUpdateDelay",
    "order": 31
   },
   {

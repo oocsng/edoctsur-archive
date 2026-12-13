@@ -1347,7 +1347,15 @@ impl Workbench {
         let Some(default_val) = editor.read_with(cx, |ed, _| ed.setting_def(&key).map(|d| d.default.clone())) else {
             return;
         };
-        let effective_val = editor.read_with(cx, |ed, _| ed.user.get(&key).cloned().unwrap_or(default_val));
+        let (effective_val, is_policy) = editor.read_with(cx, |ed, _| {
+            let val = ed
+                .policy
+                .get(&key)
+                .or_else(|| ed.user.get(&key))
+                .cloned()
+                .unwrap_or(default_val);
+            (val, ed.has_policy(&key))
+        });
         let editor_for_reset = editor.clone();
         let key_reset = key.clone();
         let key_copy_id = key.clone();
@@ -1356,7 +1364,7 @@ impl Workbench {
             crate::context_menu::MenuEntry::Action {
                 label: "Reset Setting".to_string(),
                 keys: None,
-                enabled: true,
+                enabled: !is_policy,
                 run: std::rc::Rc::new(move |wb, window, cx| {
                     editor_for_reset.update(cx, |ed, _| ed.cancel_pending_for(&key_reset));
                     if wb.write_setting(Some(editor_for_reset.clone()), &key_reset, None, window, cx) {
@@ -2216,6 +2224,11 @@ pub fn run(folder: Option<PathBuf>) {
                 eprintln!("edoctsur: {failure}");
             }
         }
+        let policy_source: std::sync::Arc<dyn crate::policy::PolicySource> =
+            std::sync::Arc::new(crate::policy::SystemPolicySource);
+        let policy_values = crate::policy::PolicyValues::load(policy_source.as_ref());
+        cx.set_global(crate::policy::PolicySourceGlobal(policy_source));
+        cx.set_global(policy_values);
         let builtin_dir = crate::resources::resources_dir().join("extensions");
         let fetch: crate::extensions::Fetch = std::sync::Arc::new(edoctsur_import::http_get);
         crate::extensions::init(builtin_dir, user_dir, fetch, folder.clone(), cx);

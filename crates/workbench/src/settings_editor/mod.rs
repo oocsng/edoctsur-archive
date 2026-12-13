@@ -57,6 +57,7 @@ pub(crate) type ExtSettingGroup = (String, String, Vec<String>);
 pub struct SettingsEditor {
     pub query: Entity<TextInput>,
     pub user: Map<String, Value>,
+    pub policy: Map<String, Value>,
     pub(crate) active_query: String,
     pub(crate) search_results: Vec<String>,
     pub(crate) toc_entries: Vec<TocEntry>,
@@ -277,6 +278,7 @@ fn build_extension_settings(
                 markdown,
                 default,
                 control: control_from_schema(prop),
+                policy: None,
                 order: base_order + defs.len(),
             };
             index.insert(key.clone(), defs.len());
@@ -289,8 +291,15 @@ fn build_extension_settings(
     (defs, index, groups)
 }
 
-pub(crate) fn effective_value<'a>(def: &'a SettingDef, user: &'a Map<String, Value>) -> &'a Value {
-    user.get(&def.key).unwrap_or(&def.default)
+pub(crate) fn effective_value<'a>(
+    def: &'a SettingDef,
+    user: &'a Map<String, Value>,
+    policy: &'a Map<String, Value>,
+) -> &'a Value {
+    policy
+        .get(&def.key)
+        .or_else(|| user.get(&def.key))
+        .unwrap_or(&def.default)
 }
 
 pub(crate) fn format_text_or_number(def: &SettingDef, val: &Value) -> String {
@@ -545,6 +554,10 @@ impl SettingsEditor {
             .try_global::<UserSettingsJson>()
             .map(|g| g.0.clone())
             .unwrap_or_else(|| load_user_settings_json().as_object().cloned().unwrap_or_default());
+        let policy = cx
+            .try_global::<crate::policy::PolicyValues>()
+            .map(|g| g.0.clone())
+            .unwrap_or_default();
 
         let query = cx.new(|cx| TextInput::new("Search settings", cx));
         cx.subscribe(&query, |this, _, ev: &TextInputEvent, cx| {
@@ -565,6 +578,13 @@ impl SettingsEditor {
         })
         .detach();
 
+        cx.observe_global_in::<crate::policy::PolicyValues>(window, |this, window, cx| {
+            this.refresh_focused_input(window, cx);
+            let map = cx.global::<crate::policy::PolicyValues>().0.clone();
+            this.set_policy_values(map, cx);
+        })
+        .detach();
+
         let focus = cx.focus_handle();
         window.focus(&query.focus_handle(cx), cx);
 
@@ -576,7 +596,8 @@ impl SettingsEditor {
         for sdef in schema().settings.iter().chain(ext_defs.iter()) {
             let key = sdef.key.as_str();
             let slots: &[bool] = if commonly.contains(key) { &[false, true] } else { &[false] };
-            let val = effective_value(sdef, &user);
+            let locked = policy.contains_key(key);
+            let val = effective_value(sdef, &user, &policy);
             match &sdef.control {
                 Control::Number { .. } | Control::Text => {
                     let initial = format_text_or_number(sdef, val);
@@ -586,6 +607,7 @@ impl SettingsEditor {
                         let input = cx.new(|cx| {
                             let mut ti = TextInput::new("", cx);
                             ti.set_text_at_end(&init, cx);
+                            ti.set_read_only(locked);
                             ti
                         });
                         cx.subscribe(&input, move |this, input, ev: &TextInputEvent, cx| {
@@ -603,7 +625,11 @@ impl SettingsEditor {
                     for &cu in slots {
                         let opts = options.clone();
                         let key_owned = sdef.key.clone();
-                        let sb = cx.new(|cx| SelectBox::new(opts, selected, cx));
+                        let sb = cx.new(|cx| {
+                            let mut box_ = SelectBox::new(opts, selected, cx);
+                            box_.set_disabled(locked, cx);
+                            box_
+                        });
                         cx.subscribe(&sb, move |this, _, ev: &SelectBoxEvent, cx| {
                             let SelectBoxEvent::Changed(idx) = *ev;
                             this.on_select_changed(cu, &key_owned, idx, cx);
@@ -622,6 +648,7 @@ impl SettingsEditor {
         Self {
             query,
             user,
+            policy,
             active_query: String::new(),
             search_results: Vec::new(),
             toc_entries,
@@ -662,6 +689,10 @@ impl SettingsEditor {
             .find_map(|(slot, input)| input.focus_handle(cx).is_focused(window).then(|| slot.clone()));
     }
 
+    pub fn has_policy(&self, key: &str) -> bool {
+        self.policy.contains_key(key)
+    }
+
     pub fn set_user_values(&mut self, user: Map<String, Value>, cx: &mut Context<Self>) {
         self.user = user;
         self.sync_controls(cx);
@@ -673,14 +704,27 @@ impl SettingsEditor {
         }
     }
 
+    pub fn set_policy_values(&mut self, policy: Map<String, Value>, cx: &mut Context<Self>) {
+        self.policy = policy;
+        self.sync_controls(cx);
+        if self.is_searching() {
+            let q = self.active_query.clone();
+            self.apply_search(&q, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     fn sync_controls(&self, cx: &mut Context<Self>) {
         for (slot @ (_, key), input) in &self.text_inputs {
-            if self.focused_input.as_ref() == Some(slot) {
+            let locked = self.has_policy(key);
+            if !locked && self.focused_input.as_ref() == Some(slot) {
                 continue;
             }
             if let Some(sdef) = self.setting_def(key) {
-                let text = format_text_or_number(sdef, effective_value(sdef, &self.user));
+                let text = format_text_or_number(sdef, effective_value(sdef, &self.user, &self.policy));
                 input.update(cx, |ti, cx| {
+                    ti.set_read_only(locked);
                     if ti.text() != text {
                         ti.set_text_at_end(&text, cx);
                     }
@@ -688,20 +732,30 @@ impl SettingsEditor {
             }
         }
         for ((_, key), sb) in &self.select_boxes {
+            let locked = self.has_policy(key);
             if let Some(sdef) = self.setting_def(key) {
-                let (_, selected) = select_options_and_index(sdef, effective_value(sdef, &self.user), cx);
-                sb.update(cx, |s, cx| s.set_selected(selected, cx));
+                let (_, selected) = select_options_and_index(sdef, effective_value(sdef, &self.user, &self.policy), cx);
+                sb.update(cx, |s, cx| {
+                    s.set_disabled(locked, cx);
+                    s.set_selected(selected, cx);
+                });
             }
         }
     }
 
     pub(crate) fn toggle_bool(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.has_policy(key) {
+            return;
+        }
         let Some(sdef) = self.setting_def(key) else { return };
-        let current = effective_value(sdef, &self.user).as_bool().unwrap_or(false);
+        let current = effective_value(sdef, &self.user, &self.policy).as_bool().unwrap_or(false);
         self.schedule_write(key, Value::Bool(!current), SETTING_UPDATE_FAST_DEBOUNCE, cx);
     }
 
     fn on_text_changed(&mut self, source_cu: bool, key: &str, text: &str, cx: &mut Context<Self>) {
+        if self.has_policy(key) {
+            return;
+        }
         let Some(sdef) = self.setting_def(key) else { return };
         match validate(sdef, text) {
             Ok(val) => {
@@ -732,6 +786,9 @@ impl SettingsEditor {
     }
 
     fn on_select_changed(&mut self, source_cu: bool, key: &str, idx: usize, cx: &mut Context<Self>) {
+        if self.has_policy(key) {
+            return;
+        }
         let Some(sdef) = self.setting_def(key) else { return };
         let Some(val) = select_value_at(sdef, idx, cx) else { return };
         if let Some(other) = self.select_boxes.get(&(!source_cu, key.to_owned())) {
@@ -741,6 +798,9 @@ impl SettingsEditor {
     }
 
     fn schedule_write(&mut self, key: &str, new_value: Value, delay: Duration, cx: &mut Context<Self>) {
+        if self.has_policy(key) {
+            return;
+        }
         let Some(default_val) = self.setting_def(key).map(|d| d.default.clone()) else {
             return;
         };
@@ -784,10 +844,13 @@ impl SettingsEditor {
     }
 
     pub(crate) fn apply_reset_local(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.has_policy(key) {
+            return;
+        }
         self.user.remove(key);
         self.validation_errors.remove(key);
         if let Some(sdef) = self.setting_def(key) {
-            let val = effective_value(sdef, &self.user);
+            let val = effective_value(sdef, &self.user, &self.policy);
             let text = format_text_or_number(sdef, val);
             let selected = select_options_and_index(sdef, val, cx).1;
             for &cu in &[false, true] {
@@ -831,12 +894,12 @@ impl SettingsEditor {
                     let mut found = if rest.is_empty() {
                         self.ext_defs.iter().map(|d| d.key.to_string()).collect()
                     } else {
-                        search_settings_with_extras(&rest, &self.user, &self.ext_defs)
+                        search_settings_with_extras(&rest, &self.user, &self.policy, &self.ext_defs)
                     };
                     found.retain(|key| keys.iter().any(|k| k == key));
                     found
                 }
-                None => search_settings_with_extras(query, &self.user, &self.ext_defs),
+                None => search_settings_with_extras(query, &self.user, &self.policy, &self.ext_defs),
             };
             self.rows = self
                 .search_results
@@ -1562,5 +1625,77 @@ mod tests {
         assert_eq!(keys.len(), 5, "all 5 contributed settings should match search: {keys:?}");
         assert!(vcx.debug_bounds("setting-bool-errorLens.enabled").is_some());
         assert!(vcx.debug_bounds("setting-edit-json-errorLens.excludePatterns").is_some());
+    }
+
+    #[gpui::test]
+    fn policy_managed_settings_show_indicator_lock_controls_and_filter_has_policy(cx: &mut TestAppContext) {
+        use crate::policy::{MemoryPolicySource, PolicyValues, RawPolicyValue};
+
+        let dir = temp_user_dir("policy_settings_ui");
+        let settings_path = dir.join("settings.json");
+        std::fs::write(
+            &settings_path,
+            r#"{"extensions.autoUpdate": "on", "extensions.autoUpdateDelay": 5}"#,
+        )
+        .unwrap();
+
+        let mut mem = MemoryPolicySource::new();
+        mem.insert("ExtensionsAutoUpdate", RawPolicyValue::String("off".into()))
+            .insert("ExtensionsAutoUpdateDelay", RawPolicyValue::Number(24.0))
+            .insert("AllowedExtensions", RawPolicyValue::String(r#"{"*": true}"#.into()));
+        let policy_vals = PolicyValues::load(&mem);
+
+        let (wb, vcx) = setup_workbench(cx, dir.clone());
+        vcx.update(|_, cx| cx.set_global(policy_vals));
+        let ed = open_settings_tab(&wb, vcx);
+
+        // Filter to policy-managed settings with @hasPolicy.
+        ed.update(vcx, |ed, cx| ed.search("@hasPolicy", cx));
+        vcx.run_until_parked();
+        let keys = ed.read_with(vcx, |ed, _| ed.visible_keys());
+        assert_eq!(
+            keys,
+            vec!["extensions.allowed", "extensions.autoUpdate", "extensions.autoUpdateDelay"]
+        );
+
+        // Policy indicators render and complex "Edit in settings.json" is hidden.
+        assert!(vcx.debug_bounds("setting-policy-extensions.autoUpdate").is_some());
+        assert!(vcx.debug_bounds("setting-policy-extensions.autoUpdateDelay").is_some());
+        assert!(vcx.debug_bounds("setting-policy-extensions.allowed").is_some());
+        assert!(vcx.debug_bounds("setting-edit-json-extensions.allowed").is_none());
+
+        // Controls reflect policy values (overriding user settings) and are locked.
+        ed.read_with(vcx, |ed, cx| {
+            let sb = ed.select_boxes[&(false, "extensions.autoUpdate".into())].read(cx);
+            assert_eq!(sb.selected(), 1, "policy 'off' must override user 'on'");
+            assert!(sb.is_disabled(), "policy-managed select box must be disabled");
+
+            let ti = ed.text_inputs[&(false, "extensions.autoUpdateDelay".into())].read(cx);
+            assert_eq!(ti.text(), "24", "policy 24 must override user 5");
+        });
+
+        // Programmatic edit / reset attempts on policy-managed settings are ignored.
+        ed.update(vcx, |ed, cx| {
+            ed.on_select_changed(false, "extensions.autoUpdate", 0, cx);
+            ed.on_text_changed(false, "extensions.autoUpdateDelay", "99", cx);
+            ed.apply_reset_local("extensions.autoUpdate", cx);
+            assert!(ed.take_pending_write().is_none(), "policy-managed setting must not schedule writes");
+        });
+
+        // Gear menu Copy Setting as JSON copies the policy value, and Reset Setting is disabled.
+        let gear = vcx
+            .debug_bounds("setting-gear-extensions.autoUpdate")
+            .expect("autoUpdate gear");
+        vcx.simulate_click(gear.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let copy_json = vcx.debug_bounds("context-menu-item-3").expect("Copy Setting as JSON");
+        vcx.simulate_click(copy_json.center(), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()),
+            Some("\"extensions.autoUpdate\": \"off\"".to_string())
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

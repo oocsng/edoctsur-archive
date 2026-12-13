@@ -408,6 +408,7 @@ impl SettingsEditor {
         let key_owned = key.to_owned();
         let s = ui_scale(cx);
         let is_bool = matches!(sdef.control, Control::Bool);
+        let has_policy = self.has_policy(key);
         let is_modified = self.user.contains_key(key);
         let is_hovered = self.hovered_row == Some(row_idx);
         let is_focused = self.focused_row == Some(row_idx);
@@ -423,6 +424,32 @@ impl SettingsEditor {
         let link_active = color(cx, "textLink.activeForeground");
         let toolbar_hover = opt_color(cx, "toolbar.hoverBackground");
 
+        let desc_fg = color(cx, "descriptionForeground");
+        let policy_sel = if commonly_used {
+            format!("setting-policy-cu-{key}")
+        } else {
+            format!("setting-policy-{key}")
+        };
+        let policy_indicator = has_policy.then(|| {
+            div()
+                .id(("setting-policy", row_idx))
+                .debug_selector(move || policy_sel.clone())
+                .ml(px(8.0 * s))
+                .flex()
+                .items_center()
+                .gap(px(4.0 * s))
+                .text_size(px(12.0 * s))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(desc_fg)
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.search("@hasPolicy", cx);
+                }))
+                .child(icon("briefcase", 14.0 * s, desc_fg))
+                .child(crate::policy::MANAGED_BY_ORG_LABEL)
+        });
+
         let title_row = div()
             .w_full()
             .pb(px((TITLE_PAD_BOTTOM + TITLE_STRUT_EXTRA) * s))
@@ -430,7 +457,8 @@ impl SettingsEditor {
             .items_baseline()
             .font_weight(FontWeight::SEMIBOLD)
             .child(div().text_color(fg).opacity(0.9).child(format!("{}: ", sdef.category)))
-            .child(div().text_color(header_fg).child(sdef.label.clone()));
+            .child(div().text_color(header_fg).child(sdef.label.clone()))
+            .children(policy_indicator);
 
         let desc = self.render_description(sdef, row_idx, cx);
         let desc_sel = if commonly_used { format!("setting-desc-cu-{key}") } else { format!("setting-desc-{key}") };
@@ -475,30 +503,32 @@ impl SettingsEditor {
 
         let body: AnyElement = match &sdef.control {
             Control::Bool => {
-                let checked = effective_value(sdef, &self.user).as_bool().unwrap_or(false);
+                let checked = effective_value(sdef, &self.user, &self.policy).as_bool().unwrap_or(false);
                 let bool_sel = if commonly_used { format!("setting-bool-cu-{key}") } else { format!("setting-bool-{key}") };
                 let toggle_key = key_owned.clone();
+                let cb = checkbox(("setting-bool", row_idx), checked, cx)
+                    .debug_selector(move || bool_sel.clone())
+                    .when(has_policy, |d| d.opacity(0.5))
+                    .when(!has_policy, |d| {
+                        d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_bool(&toggle_key, cx);
+                            }))
+                    });
                 div()
                     .w_full()
                     .min_w_0()
                     .mt(px(DESC_MARGIN_TOP * s))
                     .flex()
                     .items_start()
-                    .child(
-                        checkbox(("setting-bool", row_idx), checked, cx)
-                            .debug_selector(move || bool_sel.clone())
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_bool(&toggle_key, cx);
-                            })),
-                    )
+                    .child(cb)
                     .child(
                         div()
                             .debug_selector(move || desc_sel.clone())
                             .flex_1()
                             .min_w_0()
                             .text_color(fg)
-                            .opacity(0.9)
+                            .opacity(if has_policy { 0.5 } else { 0.9 })
                             .child(desc),
                     )
                     .into_any_element()
@@ -526,6 +556,7 @@ impl SettingsEditor {
                             .relative()
                             .w(px(NUMBER_MIN_WIDTH * s))
                             .min_w(px(NUMBER_MIN_WIDTH * s))
+                            .when(has_policy, |d| d.opacity(0.6))
                             .children(control)
                             .children(validation_err.map(render_error)),
                     )
@@ -553,6 +584,7 @@ impl SettingsEditor {
                             .relative()
                             .mt(px(VALUE_MARGIN_TOP * s))
                             .w(px(TEXT_WIDTH * s))
+                            .when(has_policy, |d| d.opacity(0.6))
                             .children(control)
                             .children(validation_err.map(render_error)),
                     )
@@ -585,6 +617,21 @@ impl SettingsEditor {
                     format!("setting-edit-json-{key}")
                 };
                 let edit_key = key_owned.clone();
+                let edit_link = (!has_policy).then(|| {
+                    div()
+                        .id(("setting-edit-json", row_idx))
+                        .debug_selector(move || edit_sel.clone())
+                        .mt(px(VALUE_MARGIN_TOP * s))
+                        .text_color(link_fg)
+                        .opacity(0.9)
+                        .cursor_pointer()
+                        .hover(move |st| st.text_color(link_active).underline())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(SettingsEditorEvent::EditInSettingsJson { key: edit_key.clone() });
+                        }))
+                        .child("Edit in settings.json")
+                });
                 div()
                     .w_full()
                     .min_w_0()
@@ -600,21 +647,7 @@ impl SettingsEditor {
                             .opacity(0.9)
                             .child(desc),
                     )
-                    .child(
-                        div()
-                            .id(("setting-edit-json", row_idx))
-                            .debug_selector(move || edit_sel.clone())
-                            .mt(px(VALUE_MARGIN_TOP * s))
-                            .text_color(link_fg)
-                            .opacity(0.9)
-                            .cursor_pointer()
-                            .hover(move |st| st.text_color(link_active).underline())
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(SettingsEditorEvent::EditInSettingsJson { key: edit_key.clone() });
-                            }))
-                            .child("Edit in settings.json"),
-                    )
+                    .children(edit_link)
                     .into_any_element()
             }
         };

@@ -15,7 +15,9 @@ use gpui::{App, AppContext, Context, Entity, Global, Task, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::app::{ContributionsGlobal, UserSettingsJson, Workbench};
+use crate::app::{ContributionsGlobal, Workbench};
+#[cfg(test)]
+use crate::app::UserSettingsJson;
 use crate::dialog::show_dialog;
 use crate::exthost::{ExtHostGlobal, ExtHostService, ExtensionsGlobal};
 use crate::notifications::{NotificationAction, Severity};
@@ -951,7 +953,7 @@ fn install_update(
 }
 
 fn setting<'a>(cx: &'a App, key: &str) -> Option<&'a Value> {
-    cx.try_global::<UserSettingsJson>()?.0.get(key)
+    crate::policy::effective_setting(cx, key)
 }
 
 fn auto_check(cx: &App) -> bool {

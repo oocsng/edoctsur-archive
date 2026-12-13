@@ -53,7 +53,13 @@ pub fn watch(cx: &mut App, mut current: Settings) {
                 last_ws_path = ws_path;
                 last_ws_stamp = ws_now;
             }
-            if !scale_changed && !file_changed && !kb_changed && !ws_changed {
+            let next_policy = cx
+                .update(|cx| cx.try_global::<crate::policy::PolicySourceGlobal>().map(|g| g.0.clone()))
+                .map(|src| crate::policy::PolicyValues::load(src.as_ref()));
+            let policy_changed = next_policy.as_ref().is_some_and(|next| {
+                cx.update(|cx| cx.try_global::<crate::policy::PolicyValues>() != Some(next))
+            });
+            if !scale_changed && !file_changed && !kb_changed && !ws_changed && !policy_changed {
                 continue;
             }
             let mut reloaded = None;
@@ -114,6 +120,25 @@ pub fn watch(cx: &mut App, mut current: Settings) {
                 }
                 if let Some(r) = &reloaded {
                     apply(cx, &contribs, r);
+                }
+                if policy_changed
+                    && let Some(next_policy) = next_policy
+                {
+                    let old_policy = cx.try_global::<crate::policy::PolicyValues>().cloned().unwrap_or_default();
+                    let allowed_changed = old_policy.get("extensions.allowed") != next_policy.get("extensions.allowed");
+                    let updates_changed = ["extensions.autoUpdate", "extensions.autoUpdateDelay"]
+                        .iter()
+                        .any(|k| old_policy.get(k) != next_policy.get(k));
+                    cx.set_global(next_policy);
+                    if allowed_changed {
+                        crate::extensions::apply_change(cx);
+                    }
+                    if updates_changed {
+                        crate::extensions::check_for_updates(cx);
+                    }
+                    if let Some(eh) = cx.try_global::<crate::exthost::ExtHostGlobal>().map(|g| g.0.clone()) {
+                        eh.update(cx, |svc, cx| svc.notify_configuration_changed(cx));
+                    }
                 }
                 if let Some(user_json) = reloaded_user_json {
                     let updates_changed = cx.try_global::<UserSettingsJson>().is_some_and(|old| {

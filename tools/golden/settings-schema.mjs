@@ -28,9 +28,9 @@ const KEYS = [
 ];
 // Registered by modules that don't import under Node; copied from Code-OSS's sources.
 const HAND = {
-  'extensions.allowed': { type: 'object', default: '*', markdownDescription: 'Specify a list of extensions that are allowed to use. This helps maintain a secure and consistent development environment by restricting the use of unauthorized extensions. For more information on how to configure this setting, please visit the [Configure Allowed Extensions](https://aka.ms/vscode/enterprise/extensions/allowed) section.' },
-  'extensions.autoUpdate': { type: 'string', enum: ['on', 'off'], default: 'on', description: 'Controls the automatic update behavior of extensions. The updates are fetched from Open VSX.', enumDescriptions: ['Download and install updates automatically only for enabled extensions.', 'Extensions are not automatically updated.'] },
-  'extensions.autoUpdateDelay': { type: 'number', default: 12, minimum: 0, markdownDescription: 'Controls the delay in hours after an extension update is published before it is automatically installed. Only applies when `#extensions.autoUpdate#` is set to `on`. This delay helps avoid installing potentially problematic updates immediately after release.' },
+  'extensions.allowed': { type: 'object', default: '*', policy: { name: 'AllowedExtensions' }, markdownDescription: 'Specify a list of extensions that are allowed to use. This helps maintain a secure and consistent development environment by restricting the use of unauthorized extensions. For more information on how to configure this setting, please visit the [Configure Allowed Extensions](https://aka.ms/vscode/enterprise/extensions/allowed) section.' },
+  'extensions.autoUpdate': { type: 'string', enum: ['on', 'off'], default: 'on', policy: { name: 'ExtensionsAutoUpdate' }, description: 'Controls the automatic update behavior of extensions. The updates are fetched from Open VSX.', enumDescriptions: ['Download and install updates automatically only for enabled extensions.', 'Extensions are not automatically updated.'] },
+  'extensions.autoUpdateDelay': { type: 'number', default: 12, minimum: 0, policy: { name: 'ExtensionsAutoUpdateDelay' }, markdownDescription: 'Controls the delay in hours after an extension update is published before it is automatically installed. Only applies when `#extensions.autoUpdate#` is set to `on`. This delay helps avoid installing potentially problematic updates immediately after release.' },
   'extensions.autoCheckUpdates': { type: 'boolean', default: true, description: 'When enabled, automatically checks extensions for updates. If an extension has an update, it is marked as outdated in the Extensions view. The updates are fetched from Open VSX.' },
   'extensions.allowOpenInModalEditor': { type: 'boolean', default: false, description: 'Controls whether extensions and MCP servers open in a modal editor overlay.' },
   'editor.formatOnSave': { type: 'boolean', default: false, markdownDescription: 'Format a file on save. A formatter must be available and the editor must not be shutting down. When `#files.autoSave#` is set to `afterDelay`, the file will only be formatted when saved explicitly.' },
@@ -79,7 +79,8 @@ const settings = KEYS.map((key) => {
   const s = schemaOf(key);
   const { category, label } = settingKeyToDisplayFormat(key);
   const markdown = s.markdownDescription !== undefined;
-  return { key, category, label, description: s.markdownDescription ?? s.description ?? '', markdown, default: s.default ?? null, control: control(key, s), enum: s.enum };
+  const policy = s.policy?.name;
+  return { key, category, label, description: s.markdownDescription ?? s.description ?? '', markdown, default: s.default ?? null, control: control(key, s), ...(policy ? { policy } : {}), enum: s.enum };
 });
 
 const groups = [{ id: 'all', title: 'all', sections: [{ settings: settings.map((s) => ({ key: s.key, tags: [], description: [s.description], value: s.default })) }] }];
