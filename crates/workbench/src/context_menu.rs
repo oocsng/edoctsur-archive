@@ -451,7 +451,6 @@ impl Workbench {
             (width, anchored_origin((view_w, view_h), (width, est_h), rect, a.align_right))
         });
         let left = f32::from(menu.at.x).min((view_w - MIN_WIDTH * s).max(0.0)).max(0.0);
-        let open_above = menu.above || (f32::from(menu.at.y) + est_h > view_h && f32::from(menu.at.y) >= est_h);
 
         let mut container = div()
             .id("context-menu")
@@ -475,10 +474,11 @@ impl Workbench {
 
         container = if let Some((width, (left, top))) = anchored {
             container.w(px(width)).left(px(left)).top(px(top))
-        } else if open_above {
+        } else if menu.above {
             container.bottom(px((view_h - f32::from(menu.at.y)).max(0.0)))
         } else {
-            container.top(px(f32::from(menu.at.y).max(0.0)))
+            // Code-OSS contextview: below the point, else above it, else slid up until it fits.
+            container.top(px(layout_axis(view_h, est_h, f32::from(menu.at.y).max(0.0), 0.0, false, true)))
         };
 
         Some(container)
@@ -501,6 +501,15 @@ mod tests {
         assert_eq!(anchored_origin((1000.0, 750.0), (416.0, 475.0), (790.0, 386.0, 17.0, 26.0), false), (374.0, 275.0));
         // Left-aligned when there is room.
         assert_eq!(anchored_origin((1000.0, 750.0), (200.0, 100.0), (100.0, 100.0, 20.0, 20.0), false), (100.0, 120.0));
+    }
+
+    #[test]
+    fn point_menu_slides_up_when_it_fits_neither_way() {
+        // Below the point when it fits, above it when that fits.
+        assert_eq!(layout_axis(760.0, 300.0, 200.0, 0.0, false, true), 200.0);
+        assert_eq!(layout_axis(760.0, 300.0, 600.0, 0.0, false, true), 300.0);
+        // The extension gear menu: 520 high from y 412 in a 760 window ends at the bottom edge.
+        assert_eq!(layout_axis(760.0, 520.0, 412.0, 0.0, false, true), 240.0);
     }
 
     #[gpui::test]
