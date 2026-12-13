@@ -1,5 +1,6 @@
 use super::*;
 use crate::exthost::lifecycle::handle_logger;
+use crate::lsp::output::MAX_OUTPUT_LINES;
 use edoctsur_exthost::uri::file_uri;
 use gpui::{AppContext as _, TestAppContext};
 use std::path::Path;
@@ -110,8 +111,67 @@ fn log_goes_to_the_loggers_channel(cx: &mut TestAppContext) {
     let path = dir.path().join("a.log");
     register(cx, &path, "a.ext.a.log", "A", Some("a.ext"), false);
     logger_call(cx, "$log", vec![file_uri(&path), json!([[4, "careful"]])]);
-    assert_eq!(lines(&oc, "a.ext.a.log", cx), ["[warning] careful"]);
+    let got = lines(&oc, "a.ext.a.log", cx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    let re = regex::Regex::new(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[warning\] careful$").unwrap();
+    assert!(re.is_match(&got[0]), "unexpected log format: {:?}", got[0]);
+    let on_disk = std::fs::read_to_string(&path).expect("logger file written");
+    assert_eq!(on_disk, format!("{}\n", got[0]));
+    // Polling again does not duplicate the logged line.
+    assert_eq!(lines(&oc, "a.ext.a.log", cx), got);
     assert!(lines(&oc, EXTENSION_HOST_CHANNEL, cx).is_empty());
+
+    // donotUseFormatters writes raw text without timestamp/level prefix.
+    let raw_path = dir.path().join("raw.log");
+    logger_call(
+        cx,
+        "$createLogger",
+        vec![file_uri(&raw_path), json!({"id": "raw.log", "name": "Raw", "donotUseFormatters": true})],
+    );
+    logger_call(cx, "$log", vec![file_uri(&raw_path), json!([[3, "plain text\n"]])]);
+    assert_eq!(std::fs::read_to_string(&raw_path).unwrap(), "plain text\n");
+    assert_eq!(lines(&oc, "raw.log", cx), ["plain text"]);
+}
+
+#[gpui::test]
+fn logger_when_context_gates_channel(cx: &mut TestAppContext) {
+    let oc = channels(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cond.log");
+    let dto = json!({
+        "resource": file_uri(&path),
+        "id": "cond.log",
+        "name": "Conditional",
+        "when": "myExt.showLog"
+    });
+    logger_call(cx, "$registerLogger", vec![dto]);
+    assert!(!names(&oc, cx).contains(&"Conditional".to_string()));
+
+    let mut ctx = crate::when::ContextKeys::new();
+    ctx.set_bool("myExt.showLog", true);
+    oc.update(cx, |c, _| c.sync_when(&ctx));
+    assert!(names(&oc, cx).contains(&"Conditional".to_string()));
+
+    ctx.set_bool("myExt.showLog", false);
+    oc.update(cx, |c, _| c.sync_when(&ctx));
+    assert!(!names(&oc, cx).contains(&"Conditional".to_string()));
+}
+
+#[gpui::test]
+fn long_channel_keeps_lines_past_max_output_lines(cx: &mut TestAppContext) {
+    let oc = channels(cx);
+    let total = MAX_OUTPUT_LINES + 50;
+    let id = oc.update(cx, |c, _| {
+        let id = c.add("Long", ChannelSource::Memory);
+        for i in 0..total {
+            c.append(&id, &format!("line {i}"));
+        }
+        id
+    });
+    let got = lines(&oc, &id, cx);
+    assert_eq!(got.len(), total);
+    assert_eq!(got.first().map(String::as_str), Some("line 0"));
+    assert_eq!(got.last().map(String::as_str), Some(format!("line {}", total - 1).as_str()));
 }
 
 #[gpui::test]

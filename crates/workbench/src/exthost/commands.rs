@@ -81,8 +81,18 @@ fn set_context_from_args(args: &[Value], cx: &mut App) {
         return;
     };
     let val = args.get(1).unwrap_or(&Value::Null);
-    if let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) {
-        eh.update(cx, |svc, _| svc.commands_mut().set_context(key, val));
+    let updated_ctx = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()).map(|eh| {
+        eh.update(cx, |svc, _| {
+            svc.commands_mut().set_context(key, val);
+            svc.commands().context().clone()
+        })
+    });
+    if let (Some(ctx), Some(oc)) = (updated_ctx, cx.try_global::<super::output::OutputChannelsGlobal>().map(|g| g.0.clone())) {
+        oc.update(cx, |c, cx| {
+            if c.sync_when(&ctx) {
+                cx.notify();
+            }
+        });
     }
 }
 

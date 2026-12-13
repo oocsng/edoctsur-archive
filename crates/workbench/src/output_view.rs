@@ -15,8 +15,8 @@ use crate::text_input::{TextInput, TextInputEvent};
 use edoctsur_exthost::uri::file_uri;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, HighlightStyle, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, PathPromptOptions, ScrollStrategy, StatefulInteractiveElement, Styled, StyledText,
-    Task, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    ListAlignment, ListState, MouseButton, ParentElement, PathPromptOptions, StatefulInteractiveElement, Styled,
+    StyledText, Task, Window, div, list, prelude::*, px,
 };
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
@@ -28,6 +28,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 const FILTER_PLACEHOLDER: &str = "Filter (e.g. text, !excludeText, text1,text2)";
+/// Code-OSS `outputView.ts:90` + `memento.ts:19` + `markers.ts:16` (`StorageScope.WORKSPACE`).
+const FILTER_MEMENTO_KEY: &str = "memento/workbench.panel.markers";
 /// `output/common/outputChannelModel.ts` `ThrottledDelayer(500)`.
 const POLL: Duration = Duration::from_millis(500);
 const LEVELS: [(u64, &str, &str); 5] =
@@ -112,9 +114,9 @@ pub(crate) struct OutputView {
     pub(crate) picker: Entity<SelectBox>,
     /// The channel behind each picker option; `None` for a separator.
     picker_ids: Vec<Option<ChannelId>>,
-    scroll: UniformListScrollHandle,
-    /// What was last shown, to reveal the last line when it changes.
-    shown: (u64, String),
+    list: ListState,
+    /// What was last shown `(rev, id/filter/hidden, word_wrap)`, to reset the list and reveal the last line when it changes.
+    shown: (u64, String, bool),
     pub(crate) scroll_lock: bool,
     /// Level names and `[category]`s switched off in More Filters.
     hidden: HashSet<String>,
@@ -126,8 +128,19 @@ pub(crate) struct OutputView {
 
 impl OutputView {
     pub(crate) fn new(cx: &mut Context<Workbench>) -> Self {
-        let filter = cx.new(|cx| TextInput::new(FILTER_PLACEHOLDER, cx).sized(24.0, 24.0));
-        cx.subscribe(&filter, |_, _, _: &TextInputEvent, cx| cx.notify()).detach();
+        let (saved_filter, hidden) = load_filter_state(cx);
+        let filter = cx.new(|cx| {
+            let mut input = TextInput::new(FILTER_PLACEHOLDER, cx).sized(24.0, 24.0);
+            if !saved_filter.is_empty() {
+                input.set_text(&saved_filter, cx);
+            }
+            input
+        });
+        cx.subscribe(&filter, |wb: &mut Workbench, _, _: &TextInputEvent, cx| {
+            wb.save_output_filter_state(cx);
+            cx.notify();
+        })
+        .detach();
         let picker = cx.new(|cx| SelectBox::new(Vec::new(), 0, cx));
         cx.subscribe(&picker, |wb: &mut Workbench, _, ev: &SelectBoxEvent, cx| {
             let SelectBoxEvent::Changed(index) = *ev;
@@ -140,14 +153,44 @@ impl OutputView {
             filter,
             picker,
             picker_ids: Vec::new(),
-            scroll: UniformListScrollHandle::new(),
-            shown: (0, String::new()),
+            list: ListState::new(0, ListAlignment::Top, px(200.0)),
+            shown: (0, String::new(), true),
             scroll_lock: false,
-            hidden: HashSet::new(),
+            hidden,
             visible: None,
             _poll: None,
         }
     }
+}
+
+const LEVEL_STATE_KEYS: [(&str, &str); 5] = [
+    ("trace", "showTrace"),
+    ("debug", "showDebug"),
+    ("info", "showInfo"),
+    ("warning", "showWarning"),
+    ("error", "showError"),
+];
+
+fn load_filter_state(cx: &App) -> (String, HashSet<String>) {
+    let raw = cx
+        .try_global::<ExtHostGlobal>()
+        .and_then(|g| g.0.read(cx).storage().initialize(false, FILTER_MEMENTO_KEY))
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or(Value::Null);
+    let filter = raw["filter"].as_str().unwrap_or_default().to_owned();
+    let mut hidden = HashSet::new();
+    for (level, key) in LEVEL_STATE_KEYS {
+        if raw[key].as_bool() == Some(false) {
+            hidden.insert(level.to_owned());
+        }
+    }
+    if let Some(cats) = raw["categories"].as_str() {
+        for cat in cats.split(',').filter(|s| !s.is_empty()) {
+            let name = cat.rsplit_once(':').map_or(cat, |(_, n)| n);
+            hidden.insert(format!("[{name}]"));
+        }
+    }
+    (filter, hidden)
 }
 
 fn channels(cx: &App) -> Option<Entity<OutputChannels>> {
@@ -296,8 +339,14 @@ impl Workbench {
     }
 
     /// The picker's options follow the channels.
-    pub(crate) fn sync_output_picker(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_output_picker(&mut self, window: &Window, cx: &mut Context<Self>) {
         sync_lsp_output_channels(cx);
+        if let Some(oc) = channels(cx) {
+            let ctx = self.context_keys(window, cx);
+            oc.update(cx, |c, _| {
+                c.sync_when(&ctx);
+            });
+        }
         let active = active_id(cx);
         let entries = grouped(cx);
         let options = entries
@@ -365,8 +414,70 @@ impl Workbench {
 
     pub(crate) fn toggle_output_scroll_lock(&mut self, cx: &mut Context<Self>) {
         self.output.scroll_lock = !self.output.scroll_lock;
-        self.output.shown = (0, String::new());
+        self.output.shown = (0, String::new(), !self.output.shown.2);
         cx.notify();
+    }
+
+    pub(crate) fn toggle_output_filter_hidden(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.output.hidden.remove(&key) {
+            self.output.hidden.insert(key);
+        }
+        self.output.shown = (0, String::new(), !self.output.shown.2);
+        self.save_output_filter_state(cx);
+        cx.notify();
+    }
+
+    fn save_output_filter_state(&self, cx: &mut App) {
+        let Some(eh) = cx.try_global::<ExtHostGlobal>().map(|g| g.0.clone()) else { return };
+        let filter = self.output.filter.read(cx).text();
+        let active = active_id(cx).unwrap_or_default();
+        let mut categories: Vec<String> = self
+            .output
+            .hidden
+            .iter()
+            .filter_map(|k| k.strip_prefix('[').and_then(|k| k.strip_suffix(']')))
+            .map(|cat| format!("{active}:{cat}"))
+            .collect();
+        categories.sort();
+        let categories_str = if categories.is_empty() {
+            String::new()
+        } else {
+            format!(",{},", categories.join(","))
+        };
+        let mut obj = eh
+            .read(cx)
+            .storage()
+            .initialize(false, FILTER_MEMENTO_KEY)
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        obj.insert("filter".into(), json!(filter));
+        for (level, key) in LEVEL_STATE_KEYS {
+            obj.insert(key.into(), json!(!self.output.hidden.contains(level)));
+        }
+        obj.insert("categories".into(), json!(categories_str));
+        eh.update(cx, |svc, _| {
+            svc.storage_mut().set_value(false, FILTER_MEMENTO_KEY.to_owned(), Value::Object(obj));
+            svc.flush_storage();
+        });
+    }
+
+    fn output_user_settings(&self) -> Value {
+        #[cfg(test)]
+        if let Some(dir) = &self.user_dir_override {
+            return std::fs::read_to_string(dir.join("settings.json"))
+                .ok()
+                .map(|t| crate::settings::parse_settings_json(&t))
+                .unwrap_or_else(|| json!({}));
+        }
+        crate::settings::load_user_settings_json()
+    }
+
+    /// Code-OSS `outputView.ts:258, 279-287`: output editors wrap by default unless
+    /// `"[Log]"["editor.wordWrap"] == "off"`.
+    fn output_word_wrap(&self) -> bool {
+        let settings = self.output_user_settings();
+        settings["[Log]"]["editor.wordWrap"].as_str() != Some("off")
     }
 
     /// The whole text of the active channel, after reading what its files gained.
@@ -380,14 +491,18 @@ impl Workbench {
     }
 
     pub(crate) fn open_output_in_editor(&mut self, new_window: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = active_id(cx) else { return };
-        let text = self.output_text(&id, cx);
+        let Some(channels) = channels(cx) else { return };
+        let (id, label, is_log) = {
+            let c = channels.read(cx);
+            let id = c.active_id().to_owned();
+            (id.clone(), c.active_name().to_owned(), c.is_log(&id))
+        };
         if new_window {
             self.open_auxiliary_window("Output", window, cx, move |wb, window, cx| {
-                wb.open_untitled_text(&text, "log", window, cx);
+                wb.open_output_channel_editor(id, label, is_log, window, cx);
             });
         } else {
-            self.open_untitled_text(&text, "log", window, cx);
+            self.open_output_channel_editor(id, label, is_log, window, cx);
         }
     }
 
@@ -534,6 +649,7 @@ impl Workbench {
             .on_key_down(cx.listener(|wb, ev: &gpui::KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "escape" && !wb.output.filter.read(cx).text().is_empty() {
                     wb.output.filter.update(cx, |f, cx| f.set_text("", cx));
+                    wb.save_output_filter_state(cx);
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -581,11 +697,7 @@ impl Workbench {
             checked: !self.output.hidden.contains(&key),
             enabled: true,
             run: Rc::new(move |wb, _, cx| {
-                if !wb.output.hidden.remove(&key) {
-                    wb.output.hidden.insert(key.clone());
-                }
-                wb.output.shown = (0, String::new());
-                cx.notify();
+                wb.toggle_output_filter_hidden(key.clone(), cx);
             }),
         };
         let mut categories: Vec<&str> = Vec::new();
@@ -611,7 +723,9 @@ impl Workbench {
         sync_lsp_output_channels(cx);
         let text = self.output.filter.read(cx).text();
         let filter = Rc::new(OutputFilter::parse(&text));
-        let hidden: Vec<String> = self.output.hidden.iter().cloned().collect();
+        let mut hidden: Vec<String> = self.output.hidden.iter().cloned().collect();
+        hidden.sort();
+        let wrap = self.output_word_wrap();
         // shortcut: filters every line each frame; cache by revision if long logs stutter.
         let (rows, rev, id) = channels(cx).map_or_else(Default::default, |channels| {
             let c = channels.read(cx);
@@ -619,14 +733,16 @@ impl Workbench {
             (Rc::new(filter.keep(&hidden, c.lines(&id))), c.rev(), id)
         });
         let count = rows.len();
-        let shown = (rev, format!("{id}\n{text}"));
-        if shown != self.output.shown && count > 0 {
-            if !self.output.scroll_lock {
-                self.output.scroll.scroll_to_item(count - 1, ScrollStrategy::Bottom);
+        let shown = (rev, format!("{id}\n{text}\n{}", hidden.join(",")), wrap);
+        if shown != self.output.shown {
+            self.output.list.reset(count);
+            if count > 0 && !self.output.scroll_lock {
+                self.output.list.scroll_to_reveal_item(count - 1);
             }
             self.output.shown = shown;
         }
-        let scroll = self.output.scroll.clone();
+        let list_state = self.output.list.clone();
+        let wb = cx.entity();
         let match_bg = color_or(cx, &["editor.findMatchHighlightBackground", "editor.findMatchBackground"]);
         let filter_row = filter_in_body.then(|| {
             div().flex_none().px(px(20.0 * s)).py(px(10.0 * s)).child(self.render_output_filter(None, cx))
@@ -640,50 +756,48 @@ impl Workbench {
             .flex_col()
             .children(filter_row)
             .child(
-                uniform_list(
-                    "panel-output-rows",
-                    count,
-                    cx.processor(move |_this, range: Range<usize>, _window, cx| {
-                        let Some(channels) = channels(cx) else { return Vec::new() };
-                        let lines = channels.read(cx).lines(&id);
-                        range
-                            .filter_map(|row| {
-                                let line = lines.get(*rows.get(row)?)?;
-                                let highlights = filter.highlights(line).into_iter().map(|r| {
-                                    (r, HighlightStyle { background_color: Some(match_bg), ..Default::default() })
-                                });
-                                Some(
-                                    div()
-                                        .id(("output-line", row))
-                                        .debug_selector(move || format!("output-line-{row}"))
-                                        .h(px(font.line_height))
-                                        .px(px(12. * s))
-                                        .flex()
-                                        .items_center()
-                                        .font(font.font.clone())
-                                        .text_size(px(font.size))
-                                        .whitespace_nowrap()
-                                        .child(StyledText::new(line.clone()).with_highlights(highlights))
-                                        // Smart scroll: leaving the last line locks, returning unlocks.
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |wb, _, _, cx| {
-                                                let settings = crate::settings::load_user_settings_json();
-                                                if settings["output.smartScroll.enabled"].as_bool() != Some(false) {
-                                                    wb.output.scroll_lock = row + 1 != count;
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        )
-                                        .into_any_element(),
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&scroll)
+                list(list_state, move |row, _window, cx| {
+                    let Some(channels) = channels(cx) else {
+                        return div().into_any_element();
+                    };
+                    let lines = channels.read(cx).lines(&id);
+                    let Some(line) = rows.get(row).and_then(|&i| lines.get(i)) else {
+                        return div().into_any_element();
+                    };
+                    let highlights = filter.highlights(line).into_iter().map(|r| {
+                        (r, HighlightStyle { background_color: Some(match_bg), ..Default::default() })
+                    });
+                    let wb = wb.clone();
+                    let row_el = div()
+                        .id(("output-line", row))
+                        .debug_selector(move || format!("output-line-{row}"))
+                        .px(px(12. * s))
+                        .font(font.font.clone())
+                        .text_size(px(font.size))
+                        .line_height(px(font.line_height))
+                        .map(|d| {
+                            if wrap {
+                                d.w_full().min_w_0().min_h(px(font.line_height))
+                            } else {
+                                d.h(px(font.line_height)).flex().items_center().whitespace_nowrap()
+                            }
+                        })
+                        .child(StyledText::new(line.clone()).with_highlights(highlights))
+                        // Smart scroll: leaving the last line locks, returning unlocks.
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            wb.update(cx, |wb, cx| {
+                                let settings = wb.output_user_settings();
+                                if settings["output.smartScroll.enabled"].as_bool() != Some(false) {
+                                    wb.output.scroll_lock = row + 1 != count;
+                                    cx.notify();
+                                }
+                            });
+                        });
+                    row_el.into_any_element()
+                })
                 .flex_1()
-                .min_h_0(),
+                .min_h_0()
+                .w_full(),
             )
             .into_any_element()
     }
@@ -825,5 +939,153 @@ mod tests {
                 .collect();
             assert!(toggles.contains(&("Zed Channel", true)) && toggles.contains(&("Extension Host", false)), "{toggles:?}");
         });
+    }
+
+    #[gpui::test]
+    fn open_output_in_editor_is_live_and_read_only(cx: &mut TestAppContext) {
+        let (wb, oc, vcx) = open(cx);
+        oc.update(vcx, |c, cx| {
+            c.append("Extension Host", "first");
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.run_command("workbench.action.openActiveLogOutputFile", window, cx);
+        });
+        vcx.run_until_parked();
+
+        let view = wb.read_with(vcx, |wb, _| {
+            let tab = wb.area.model.tabs().last().expect("editor tab");
+            assert_eq!(tab.title, "Extension Host - Output");
+            assert!(!tab.dirty);
+            wb.area.active_view().expect("active editor").clone()
+        });
+        let text = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |v, _| String::from_utf8(v.state.buffer.to_bytes()).unwrap())
+        };
+        assert_eq!(text(vcx), "first\n");
+
+        // Read-only: typing and deleting do not change text or dirty state.
+        view.update(vcx, |v, cx| {
+            v.run(edoctsur_editor::Command::Type("hack".into()), cx);
+            v.run(edoctsur_editor::Command::DeleteLeft, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(text(vcx), "first\n");
+        wb.update(vcx, |wb, cx| wb.sync_dirty(cx));
+        assert!(!wb.read_with(vcx, |wb, _| wb.area.model.tabs().last().unwrap().dirty));
+
+        // Live: new lines and clear flow into the editor.
+        oc.update(vcx, |c, cx| {
+            c.append("Extension Host", "second");
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(text(vcx), "first\nsecond\n");
+
+        oc.update(vcx, |c, cx| {
+            c.clear("Extension Host");
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(text(vcx), "");
+
+        // Open Output in New Window opens an auxiliary window with a live, read-only editor.
+        let before = vcx.windows().len();
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.run_command("workbench.action.openActiveLogOutputFileInNewWindow", window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(vcx.windows().len(), before + 1);
+        let aux_win = *vcx.windows().last().unwrap();
+        let aux_wb = aux_win.downcast::<Workbench>().unwrap();
+        let aux_view = aux_wb
+            .read_with(vcx, |wb, _| {
+                assert!(wb.auxiliary);
+                let tab = wb.area.model.tabs().last().expect("aux tab");
+                assert_eq!(tab.title, "Extension Host - Output");
+                wb.area.active_view().expect("aux editor").clone()
+            })
+            .unwrap();
+        oc.update(vcx, |c, cx| {
+            c.append("Extension Host", "in-aux");
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        aux_view.update(vcx, |v, cx| {
+            v.run(edoctsur_editor::Command::Type("nope".into()), cx);
+        });
+        assert_eq!(
+            aux_view.read_with(vcx, |v, _| String::from_utf8(v.state.buffer.to_bytes()).unwrap()),
+            "in-aux\n"
+        );
+    }
+
+    #[gpui::test]
+    fn output_filter_and_levels_persist_in_workspace_storage(cx: &mut TestAppContext) {
+        let data = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let oc = cx.new(|_| OutputChannels::new());
+        let eh = cx.new(|_| crate::exthost::ExtHostService::new().with_data_dir(data.path().to_path_buf()));
+        cx.update(|cx| {
+            let theme = crate::resources::resources_dir().join("extensions/theme-defaults/themes/2026-dark.json");
+            cx.set_global(ThemeGlobal(Theme::load(&theme, "vs-dark").unwrap()));
+            cx.set_global(UiScale(1.0));
+            cx.set_global(OutputChannelsGlobal(oc.clone()));
+            cx.set_global(crate::exthost::ExtHostGlobal(eh.clone()));
+        });
+        let (wb, vcx) = cx.add_window_view(|window, cx| Workbench::new(Some(folder.path().to_path_buf()), window, cx));
+        wb.update(vcx, |wb, cx| {
+            wb.layout.panel_visible = true;
+            wb.panel_tab = 1;
+            wb.output.filter.update(cx, |f, cx| f.set_text("warn", cx));
+            wb.toggle_output_filter_hidden("info".into(), cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        // Stored under Code-OSS's workspace memento key.
+        let ws_state = data
+            .path()
+            .join("workspaceStorage")
+            .join(crate::exthost::workspace_id(folder.path()))
+            .join("state.json");
+        let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&ws_state).expect("state.json")).unwrap();
+        let memento = &saved["memento/workbench.panel.markers"];
+        assert_eq!(memento["filter"], "warn");
+        assert_eq!(memento["showInfo"], false);
+        assert_eq!(memento["showError"], true);
+
+        // Restored in a fresh workbench for the same workspace.
+        let (wb2, vcx2) = cx.add_window_view(|window, cx| Workbench::new(Some(folder.path().to_path_buf()), window, cx));
+        vcx2.run_until_parked();
+        wb2.read_with(vcx2, |wb, cx| {
+            assert_eq!(wb.output.filter.read(cx).text(), "warn");
+            assert!(wb.output.hidden.contains("info"));
+            assert!(!wb.output.hidden.contains("error"));
+        });
+    }
+
+    #[gpui::test]
+    fn output_rows_wrap_by_default_and_respect_log_word_wrap_setting(cx: &mut TestAppContext) {
+        let (wb, oc, vcx) = open(cx);
+        let user_dir = tempfile::tempdir().unwrap();
+        wb.update(vcx, |wb, _| wb.user_dir_override = Some(user_dir.path().to_path_buf()));
+        vcx.simulate_resize(gpui::size(gpui::px(360.0), gpui::px(700.0)));
+        oc.update(vcx, |c, cx| {
+            c.append("Extension Host", &"longword ".repeat(40));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let line_h = crate::editor_view::EditorFont::default().line_height;
+        let wrapped = vcx.debug_bounds("output-line-0").expect("wrapped row");
+        assert!(f32::from(wrapped.size.height) > line_h + 1.0, "expected wrapped row > {line_h}, got {:?}", wrapped.size.height);
+
+        std::fs::write(user_dir.path().join("settings.json"), r#"{"[Log]": {"editor.wordWrap": "off"}}"#).unwrap();
+        wb.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        let unwrapped = vcx.debug_bounds("output-line-0").expect("unwrapped row");
+        assert!((f32::from(unwrapped.size.height) - line_h).abs() <= 1.0, "expected unwrapped row ~{line_h}, got {:?}", unwrapped.size.height);
     }
 }
