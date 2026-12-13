@@ -3,6 +3,7 @@ use super::list::{Entry, Pane, install_count, rating_label};
 use super::{PaneData, installed_global};
 use crate::app::Workbench;
 use crate::colors::color;
+use crate::extensions::{EnablementState, not_allowed_install_error};
 use crate::exthost::ExtHostGlobal;
 use crate::icons::icon;
 use crate::notifications::Severity;
@@ -27,15 +28,42 @@ struct Status {
     outdated: bool,
     disabled: bool,
     restart: bool,
+    /// Warning icon tooltip (Code-OSS `ExtensionStatusAction`): disallowed or invalid.
+    warning: Option<String>,
+    /// False when an uninstalled gallery extension is disallowed by `extensions.allowed`.
+    can_install: bool,
     /// Milliseconds the running host took to activate it.
     activation: Option<u64>,
 }
 
-fn status(id: &str, cx: &Context<Workbench>) -> Status {
+fn status(entry: &Entry, cx: &Context<Workbench>) -> Status {
     let Some(installed) = installed_global(cx) else { return Status::default() };
     let state = installed.read(cx);
-    let here = state.all().iter().any(|e| e.id == id);
+    let id = entry.id.as_str();
+    let local = state.all().iter().find(|e| e.id == id);
+    let here = local.is_some();
     let restart = here && state.needs_restart(id, cx);
+    let (warning, can_install) = if let Some(ext) = local {
+        let warn = match state.enablement_state(id, cx) {
+            EnablementState::DisabledByAllowlist => state
+                .is_allowed_extension(ext, cx)
+                .err()
+                .map(|r| format!("This extension is disabled because {r}")),
+            EnablementState::DisabledByInvalidExtension => {
+                let errors = state.validation_errors(id);
+                (!errors.is_empty()).then(|| errors.join(" "))
+            }
+            _ => None,
+        };
+        (warn, true)
+    } else if !entry.unavailable {
+        match state.is_allowed_id(id, Some(&entry.publisher_name), None, false, None, cx) {
+            Ok(()) => (None, true),
+            Err(reason) => (Some(not_allowed_install_error(&reason)), false),
+        }
+    } else {
+        (None, false)
+    };
     Status {
         installed: here,
         installing: state.is_installing(id),
@@ -44,6 +72,8 @@ fn status(id: &str, cx: &Context<Workbench>) -> Status {
         // so a just-disabled extension still running in the host stays undimmed until restart.
         disabled: here && !state.is_enabled(id, cx) && !restart,
         restart,
+        warning,
+        can_install,
         activation: cx.try_global::<ExtHostGlobal>().and_then(|g| g.0.read(cx).activation(id).map(|a| a.total())),
     }
 }
@@ -439,7 +469,7 @@ impl Workbench {
     fn extension_row(&mut self, pane: Pane, entry: &Entry, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let s = ui_scale(cx);
         let id = entry.id.as_str();
-        let state = status(id, cx);
+        let state = status(entry, cx);
         let deprecated = entry.deprecated || self.extensions.details.get(id).is_some_and(|d| d.deprecated);
         let (narrow, mini) = (width <= NARROW, width <= MINI);
         let selected = self.extensions.selected.as_ref().is_some_and(|(p, i)| *p == pane && i == id);
@@ -573,6 +603,18 @@ impl Workbench {
                     .child(entry.publisher_name.clone()),
             );
 
+        let status_icon = state.warning.clone().map(|msg| {
+            part("status", id)
+                .id(gpui::SharedString::from(format!("ext-status:{id}")))
+                .flex_none()
+                .ml(px(6. * s))
+                .size(px(20. * s))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(crate::find_widget::tooltip_text(crate::markdown::plain_text(&msg)))
+                .child(icon("warning", 16. * s, color(cx, "problemsWarningIcon.foreground")))
+        });
         let mut footer = div().h(px(24. * s)).pt(px(2. * s)).pr(px(2. * s)).flex().items_center().overflow_hidden().child(publisher);
         if state.installing {
             footer = footer.child(part("installing", id).flex_none().ml(px(6. * s)).text_size(px(11. * s)).text_color(dim).child("Installing"));
@@ -583,6 +625,9 @@ impl Workbench {
                     cx.stop_propagation();
                     wb.update_listed_extension(&target, window, cx);
                 })));
+            }
+            if let Some(warn) = status_icon {
+                footer = footer.child(warn);
             }
             let target = entry.clone();
             let tool_hover = color(cx, "toolbar.hoverBackground");
@@ -607,16 +652,21 @@ impl Workbench {
         } else if !entry.unavailable {
             let (release, pre) = self.extension_channels(id, cx);
             let (name, label) = if release { ("install", "Install") } else { ("install-pre", "Install Pre-Release") };
-            let split = release && pre;
+            let split = release && pre && state.can_install;
             let target = id.to_string();
-            footer = footer.child(
-                self.extension_button(name, id, label, narrow, cx)
-                    .when(split, |d| d.rounded_r(px(0.)))
-                    .on_click(cx.listener(move |wb, _, window, cx| {
-                        cx.stop_propagation();
-                        wb.install_extension(&target, !release, window, cx);
-                    })),
-            );
+            let mut btn = self.extension_button(name, id, label, narrow, cx).when(split, |d| d.rounded_r(px(0.)));
+            if state.can_install {
+                btn = btn.on_click(cx.listener(move |wb, _, window, cx| {
+                    cx.stop_propagation();
+                    wb.install_extension(&target, !release, window, cx);
+                }));
+            } else {
+                btn = btn.opacity(0.4).cursor_default();
+            }
+            footer = footer.child(btn);
+            if let Some(warn) = status_icon {
+                footer = footer.child(warn);
+            }
             if split {
                 let target = id.to_string();
                 let button_hover = color(cx, "extensionButton.prominentHoverBackground");

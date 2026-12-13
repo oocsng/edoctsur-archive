@@ -21,13 +21,14 @@ const KEYS = [
   'editor.hover.above', 'editor.occurrencesHighlight', 'editor.occurrencesHighlightDelay', 'problems.sortOrder',
   'editor.find.loop', 'editor.find.seedSearchStringFromSelection', 'editor.semanticHighlighting.enabled', 'editor.formatOnSave',
   'files.participants.timeout', 'files.exclude',
-  'extensions.autoUpdate', 'extensions.autoUpdateDelay', 'extensions.autoCheckUpdates', 'extensions.allowOpenInModalEditor',
+  'extensions.allowed', 'extensions.autoUpdate', 'extensions.autoUpdateDelay', 'extensions.autoCheckUpdates', 'extensions.allowOpenInModalEditor',
   'workbench.colorTheme', 'workbench.iconTheme', 'workbench.commandPalette.history',
   'search.exclude', 'search.useIgnoreFiles', 'search.smartCase', 'search.searchOnType', 'search.searchOnTypeDebouncePeriod', 'search.maxResults',
   'terminal.integrated.fontFamily', 'terminal.integrated.fontSize', 'terminal.integrated.lineHeight', 'terminal.integrated.cursorStyle', 'terminal.integrated.cursorBlinking', 'terminal.integrated.scrollback', 'terminal.integrated.copyOnSelection', 'terminal.integrated.rightClickBehavior', 'terminal.integrated.wordSeparators', 'terminal.integrated.defaultProfile.windows', 'terminal.integrated.profiles.windows', 'terminal.integrated.useWslProfiles', 'terminal.integrated.cwd', 'terminal.integrated.commandsToSkipShell',
 ];
 // Registered by modules that don't import under Node; copied from Code-OSS's sources.
 const HAND = {
+  'extensions.allowed': { type: 'object', default: '*', markdownDescription: 'Specify a list of extensions that are allowed to use. This helps maintain a secure and consistent development environment by restricting the use of unauthorized extensions. For more information on how to configure this setting, please visit the [Configure Allowed Extensions](https://aka.ms/vscode/enterprise/extensions/allowed) section.' },
   'extensions.autoUpdate': { type: 'string', enum: ['on', 'off'], default: 'on', description: 'Controls the automatic update behavior of extensions. The updates are fetched from Open VSX.', enumDescriptions: ['Download and install updates automatically only for enabled extensions.', 'Extensions are not automatically updated.'] },
   'extensions.autoUpdateDelay': { type: 'number', default: 12, minimum: 0, markdownDescription: 'Controls the delay in hours after an extension update is published before it is automatically installed. Only applies when `#extensions.autoUpdate#` is set to `on`. This delay helps avoid installing potentially problematic updates immediately after release.' },
   'extensions.autoCheckUpdates': { type: 'boolean', default: true, description: 'When enabled, automatically checks extensions for updates. If an extension has an update, it is marked as outdated in the Extensions view. The updates are fetched from Open VSX.' },

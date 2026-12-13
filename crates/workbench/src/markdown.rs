@@ -5,13 +5,14 @@ use crate::scale::ui_scale;
 use edoctsur_syntax::{FontStyle, TokenStyle};
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement, InteractiveText, IntoElement, ParentElement,
-    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, div, font, img,
+    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, Window, div, font, img,
     prelude::FluentBuilder, px, relative, rgba,
 };
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 // source: .cache/code-oss/src/vs/base/browser/ui/hover/hoverWidget.css
 const BLOCK_MARGIN_Y: f32 = 8.0;
@@ -467,6 +468,8 @@ fn push_inline(stack: &mut [Container], span: Inline) {
     }
 }
 
+type LinkHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 struct RenderPalette {
     fg: Hsla,
     border: Hsla,
@@ -480,6 +483,8 @@ struct RenderPalette {
     /// Set for the Features tab: `code` spans are chips (`extensionEditor.css`), headings the
     /// browser's.
     chips: bool,
+    /// Optional custom link handler (enables `command:` links too).
+    on_link: Option<LinkHandler>,
 }
 
 impl RenderPalette {
@@ -493,6 +498,7 @@ impl RenderPalette {
             document: None,
             links: Cell::new(0),
             chips: false,
+            on_link: None,
         }
     }
 }
@@ -555,20 +561,29 @@ fn render_inlines(inlines: &[Inline], base_bold: bool, code_font: &EditorFont, p
     let mut ranges = Vec::new();
     let mut targets = Vec::new();
     let mut at = 0;
+    let allow_command = p.on_link.is_some();
     for span in inlines {
         let end = at + span.text.len();
-        if let Some(url) = span.link.as_ref().filter(|u| openable(u)) {
+        if let Some(url) = span
+            .link
+            .as_ref()
+            .filter(|u| openable(u) || (allow_command && u.starts_with("command:")))
+        {
             ranges.push(at..end);
             targets.push(url.clone());
         }
         at = end;
     }
-    if p.document.is_none() || ranges.is_empty() {
+    if (p.document.is_none() && p.on_link.is_none()) || ranges.is_empty() {
         return styled.into_any_element();
     }
     let n = p.links.replace(p.links.get() + 1);
+    let handler = p.on_link.clone();
     InteractiveText::new(("md-link", n), styled)
-        .on_click(ranges, move |i, _, cx| cx.open_url(&targets[i]))
+        .on_click(ranges, move |i, window, cx| match &handler {
+            Some(on_link) => on_link(&targets[i], window, cx),
+            None => cx.open_url(&targets[i]),
+        })
         .into_any_element()
 }
 
@@ -891,6 +906,102 @@ pub(crate) fn render_document(blocks: &[Block], images: HashMap<String, PathBuf>
     render_blocks(blocks, code_font, &palette, cx)
 }
 
+/// Renders inline markdown (e.g. status or notification text) with clickable `http(s)` / `command:` links.
+pub(crate) fn render_inline_with_links(
+    text: &str,
+    code_font: &EditorFont,
+    fg: Hsla,
+    on_link: impl Fn(&str, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let blocks = parse(text);
+    let palette = RenderPalette {
+        fg,
+        on_link: Some(Rc::new(on_link)),
+        ..RenderPalette::from_app(cx)
+    };
+    if let [Block::Paragraph(inlines)] = blocks.as_slice() {
+        return render_inlines(inlines, false, code_font, &palette);
+    }
+    render_blocks(&blocks, code_font, &palette, cx)
+}
+
+/// Strips markdown link/formatting syntax to plain text (for tooltips).
+pub(crate) fn plain_text(text: &str) -> String {
+    fn collect(blocks: &[Block], out: &mut String) {
+        for block in blocks {
+            match block {
+                Block::Paragraph(inlines) | Block::Heading(_, inlines) => {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    for span in inlines {
+                        out.push_str(&span.text);
+                    }
+                }
+                Block::Code { code, .. } => out.push_str(code),
+                Block::List { items, .. } => items.iter().for_each(|i| collect(i, out)),
+                Block::Quote(inner) => collect(inner, out),
+                Block::Rule | Block::Images(_) | Block::Table(_) => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    collect(&parse(text), &mut out);
+    out
+}
+
+/// Parses a VS Code `command:<id>?<percent-encoded JSON>` URI.
+pub(crate) fn parse_command_uri(url: &str) -> Option<(&str, Vec<serde_json::Value>)> {
+    let rest = url.strip_prefix("command:")?;
+    let (id, query) = match rest.split_once('?') {
+        Some((id, q)) => (id, Some(q)),
+        None => (rest, None),
+    };
+    if id.is_empty() {
+        return None;
+    }
+    let args = match query {
+        Some(q) if !q.is_empty() => {
+            let decoded = percent_decode(q);
+            match serde_json::from_str::<serde_json::Value>(&decoded).ok()? {
+                serde_json::Value::Array(arr) => arr,
+                other => vec![other],
+            }
+        }
+        _ => Vec::new(),
+    };
+    Some((id, args))
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1017,5 +1128,20 @@ Before <span class=\"x\">inline</span> <!-- comment --> after.
         assert!(joined.contains("Before"));
         assert!(joined.contains("inline"));
         assert!(joined.contains("after."));
+    }
+
+    #[test]
+    fn command_uri_and_plain_text() {
+        let uri = "command:workbench.action.openSettings?%5B%7B%22query%22%3A%22%40id%3Aextensions.allowed%22%7D%5D";
+        assert_eq!(
+            parse_command_uri(uri),
+            Some(("workbench.action.openSettings", vec![serde_json::json!({"query": "@id:extensions.allowed"})]))
+        );
+        assert_eq!(parse_command_uri("command:workbench.action.openSettings"), Some(("workbench.action.openSettings", vec![])));
+        assert_eq!(parse_command_uri("https://example.com"), None);
+        assert_eq!(
+            plain_text(&format!("This extension is disabled because it is not in the [allowed list]({uri})")),
+            "This extension is disabled because it is not in the allowed list"
+        );
     }
 }

@@ -658,7 +658,22 @@ impl Workbench {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_notification_expanded(id, cx);
                             }))
-                            .child(item.message.clone()),
+                            .child(if item.message.contains("](") {
+                                let fg = color_or(cx, &["notifications.foreground", "foreground"]);
+                                let font = cx.try_global::<crate::editor_view::EditorFont>().cloned().unwrap_or_default();
+                                let wb = cx.entity().downgrade();
+                                crate::markdown::render_inline_with_links(
+                                    &item.message,
+                                    &font,
+                                    fg,
+                                    move |url, window, cx| {
+                                        let _ = wb.update(cx, |wb, cx| wb.open_markdown_link(url, window, cx));
+                                    },
+                                    cx,
+                                )
+                            } else {
+                                item.message.clone().into_any_element()
+                            }),
                     )
                     .when(show_toolbar, |d| {
                         // Toolbar 22px tall on the right (notificationsList.css:78-88).

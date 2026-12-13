@@ -121,6 +121,9 @@ pub fn watch(cx: &mut App, mut current: Settings) {
                             .iter()
                             .any(|key| old.0.get(*key) != user_json.get(*key))
                     });
+                    let allowed_changed = cx
+                        .try_global::<UserSettingsJson>()
+                        .is_some_and(|old| old.0.get("extensions.allowed") != user_json.get("extensions.allowed"));
                     let val = serde_json::Value::Object(user_json.clone());
                     let next_term = crate::settings::terminal_settings_from_json(&val);
                     let profiles_changed = cx
@@ -136,6 +139,9 @@ pub fn watch(cx: &mut App, mut current: Settings) {
                     }
                     cx.set_global(next_term);
                     cx.set_global(UserSettingsJson(user_json));
+                    if allowed_changed {
+                        crate::extensions::apply_change(cx);
+                    }
                     if updates_changed {
                         crate::extensions::check_for_updates(cx);
                     }
